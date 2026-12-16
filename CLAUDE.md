@@ -1,0 +1,147 @@
+# CLAUDE.md — ProstateDx-MM
+
+> In the repo, this file lives at the root as `CLAUDE.md` so Claude Code loads it automatically.
+
+You are working on **ProstateDx-MM**: a multimodal model that detects clinically significant prostate cancer (csPCa, ISUP ≥ 2) from **biparametric prostate MRI (T2W, ADC, high-b DWI) + PSA and age**. The model measures the prostate gland volume itself and computes **PSA density** in-graph. It outputs a case-level probability and a lesion detection map, and ships as a containerized, PACS-connectable service that accepts raw DICOM and returns DICOM SEG + SR.
+
+This is a **portfolio project for a clinical-imaging ML job search**. Every artifact must look like something a regulated medical-imaging company would accept: reproducible, provenance-tracked, honestly evaluated, and deployable. It is **research use only — never describe it as clinically validated.**
+
+Full design rationale, verified data facts, and phased roadmap: **`docs/PROJECT_PLAN_ProstateDx-MM.md`** (read §1 "Verified facts" and the current phase before starting work). Architecture decisions live in `docs/adr/`.
+
+---
+
+## Hard rules (never violate)
+
+1. **No data in git.** No MHA/DICOM/NIfTI, arrays, weights, predictions on images, or MLflow runs. Commit only manifests (study IDs, splits, hashes, Zenodo md5s, the pinned `picai_labels` commit) under `data_manifests/`. `.gitignore` and a pre-commit hook enforce this; don't weaken them.
+2. **The test fold is locked.** The internal test set is **official PI-CAI fold 4** (296 studies). Never load, preprocess-for-training, embed, inspect, summarize, or compute anything on fold-4 studies unless `PROSTATEDX_UNLOCK_TEST=1` is set **and** the git tag `sap-v1` exists. The only exceptions are counts and IDs in manifests, and the generic preprocessing QC run that treats all studies identically without looking at labels. The guard lives in `src/prostatedx/utils/test_lock.py`. Never bypass it or mock it in non-test code. Model selection uses out-of-fold predictions from folds 0–3 only.
+3. **Hidden-cohort discipline.** The PI-CAI **tuning leaderboard** may be used at most a few times, as an end-to-end check, never for hyperparameter search. The **testing leaderboard** gets exactly **one** submission: the frozen config retrained on all 1,500 studies. Ask me before any leaderboard submission. **Prostate158** (external fallback test) is locked exactly like fold 4: same unlock condition, never used for training, tuning, calibration or thresholds, and evaluated once per the SAP.
+4. **No leakage features.** Inputs are limited to images, age, PSA, and quantities the model derives itself (gland volume, PSAD). The marksheet columns `histopath_type` (missing ⇒ negative, so it encodes the label), `lesion_PIRADS`, `lesion_GS`, `lesion_ISUP`, `case_ISUP`, `mri_date`, and `center` must **never** reach feature code. They are dropped by the schema in `prostatedx.data.marksheet`. The marksheet's `psad` and `prostate_volume` are allowed **only** in the report-based ablation and the clinical-only comparator, never in the primary model.
+5. **PI-RADS is stratification-only.** Per the dataset maintainers, routine-practice PI-RADS must not be used to benchmark AI. Never write "beats radiologists" from these data.
+6. **Splits are by patient** (official folds are patient-disjoint; keep it that way in any derived split).
+7. **Never fabricate or "estimate" results.** Every number in docs comes from a logged run (MLflow run ID, output file path, or leaderboard URL cited next to it).
+8. **One preprocessing code path.** Training (MHA) and serving (DICOM) converge on the same in-memory images, then call the same `prostatedx.preprocess` functions. Never re-implement preprocessing in `serve/` or `gc/`. Parity and DICOM↔MHA conformance tests must stay green.
+9. **PHI-safe by default.** Treat DICOM as if it held PHI: no patient names, IDs, dates, or raw UIDs in logs (use `utils.logging.safe_id()`). SEG/SR outputs copy only the identifiers needed to link them to the source study.
+10. **Licenses.** PI-CAI images and labels are **CC BY-NC 4.0**, so published weights carry CC BY-NC 4.0 and say so. Our code is Apache-2.0. Record every third-party license in `docs/LICENSES.md`.
+11. **Cost guardrails.** Before any Modal job expected to exceed 1 GPU-hour or $5: print a dry-run cost estimate, set `timeout=`, and ask me to confirm. Log paid runs in `docs/COST_LEDGER.md`. Hard budget: $500; alert at $350.
+12. **Verify, don't guess, external APIs and facts.** Check the installed version's docs or source for MONAI, picai_prep, picai_eval, highdicom, Modal, Orthanc, and the Grand Challenge I/O before coding against them. If the data contradicts PROJECT_PLAN §1, stop and tell me.
+13. **Ask before irreversible or external actions:** pushing to Hugging Face or GHCR, making the repo public, releases or DOIs, deleting Modal Volumes, emailing challenge organizers, or leaderboard submissions.
+
+---
+
+## Environment facts
+
+- **Dev machine:** Mac mini 2018, Intel i5 6-core, 32 GB RAM, **no usable GPU**, 256 GB SSD plus 1 TB external NVMe (data root: `$PROSTATEDX_DATA`, on the NVMe).
+- **PyTorch has no macOS x86_64 wheels after 2.2.** Do **not** install torch natively on the Mac. All Python runs inside the Docker `dev` image (linux/amd64): `make shell`. Docker Desktop has 6 CPUs and ~22 GB RAM.
+- **Local data:** the full PI-CAI dataset (~30 GB zipped) lives on the NVMe, and **all preprocessing runs locally** (overnight is fine).
+- **GPU:** Modal (`infra/modal_app.py`). Modal is only a launcher. Every job is `python -m prostatedx.<command> +experiment=<name>` in the same image. Default GPU: `L40S` for training; `L4` or Mac CPU for test inference.
+- **Data sources:**
+  - PI-CAI images: Zenodo record 6624726, md5-verified.
+  - Labels and marksheet: `DIAGNijmegen/picai_labels` at a pinned commit.
+  - Official splits: `picai_baseline`.
+  - ProstateX DICOM (conformance tests and demo only): IDC via `idc-index` + `s5cmd`.
+  - Prostate158 (external fallback test only; NIfTI, no PSA): Zenodo records 6481141 + 6592345, md5-verified.
+
+## Commands (keep this section current)
+
+```bash
+make shell             # dev container with repo + $PROSTATEDX_DATA mounted
+make lint              # ruff + mypy
+make test              # unit tests (fast, CPU, synthetic data) — run before every commit
+make test-integration  # small real-data subset from development folds
+make test-conformance  # DICOM path vs MHA path on overlapping ProstateX cases
+make data-fetch        # download + md5-verify PI-CAI; pin picai_labels
+make data-facts        # marksheet profile, fold composition, sequence inventory → docs/DATA.md
+make preprocess        # preprocess all studies locally (QC table + montages)
+modal run infra/modal_app.py::train --experiment=<name> --dry-run   # always dry-run first
+make gc-build          # build the Grand Challenge container; gc-test runs it on fixtures
+make serve             # docker compose up: orthanc + inference API
+make demo              # load ProstateX DICOM into Orthanc → predict → SEG + SR back
+```
+
+If a command here doesn't exist yet, create it in the `Makefile` when you build the feature, and update this list.
+
+---
+
+## Architecture (summary — details in PROJECT_PLAN §2)
+
+- **Endpoints:** case-level `case_csPCa` (primary); lesion detection map scored by `picai_eval` AP; ranking score `(AUROC + AP)/2`.
+- **Splits:** official PI-CAI folds; **fold 4 = locked internal test**; folds 0–3 = 4-fold CV; leave-one-center-out within development as a site-shift analysis.
+- **Preprocessing:**
+  - (MHA | DICOM via site sequence map → `picai_prep` conversion) → sequence QC
+  - ADC/HBV resampled to the T2W grid → all at **3.0 × 0.5 × 0.5 mm** (z, y, x)
+  - **gland-centered crop 20 × 256 × 256** (training: mask centroid; inference: two-pass)
+  - per-sequence percentile clip + z-score → NIfTI + JSON provenance sidecar
+- **Model:** a MONAI DynUNet (nnU-Net-style config) with three heads:
+  - **A** lesion segmentation → detection map
+  - **B** whole-gland segmentation (supervised by the Bosma22b AI masks) → volume (mL) → **PSAD = PSA / volume**, computed in-graph
+  - **C** case head: fuses [bottleneck features + lesion-map summary] with the clinical MLP [age, log PSA, PSAD, volume, missing flags] → logit → Platt calibration
+  - Modality dropout on the clinical branch.
+- **Comparators:** clinical-only logistic regression (+ PSAD-threshold rules), image-only model, PI-CAI public baselines. PI-RADS for stratification only.
+- **Serving:** FastAPI + ONNX Runtime (CPU).
+  - `/v1/predict` takes a DICOM zip + JSON (age, PSA).
+  - `/v1/predict/dicomweb` pulls via WADO-RS and returns **DICOM SEG + SR** via STOW-RS, using highdicom.
+  - An input QC gate rejects unmappable or inconsistent studies with reason codes.
+- **Grand Challenge container:** reads the T2W, ADC and HBV images plus the clinical-information JSON from `/input`, and writes the detection map and case likelihood to `/output`. It is a thin adapter over the same package.
+
+## Repo map
+
+`src/prostatedx/{data,io,preprocess,clinical,models,train,evaluate,explain,export,serve,gc,utils}` · `configs/` (Hydra; `sequence_maps/` per site) · `infra/modal_app.py` · `docker/` · `data_manifests/` · `tests/{unit,integration,regression,conformance}` · `docs/` · `notebooks/` (figures only — never the source of truth).
+
+---
+
+## How to work
+
+- **Work phase by phase** following PROJECT_PLAN §6. At the start of a session, read the Phase tracker below and continue from the first unchecked item. Don't start a phase before the previous gate passes. If a gate fails, apply the plan's fallback or stop and propose options; don't silently change scope.
+- **Plan → test → implement.** For non-trivial changes, state a short plan first. Write tests alongside code. Geometry and sequence handling get property-based tests (hypothesis) and synthetic fixtures (`prostatedx.io.synthetic`: multi-b DWI, missing HBV, vendor ADC units, mismatched fields of view).
+- **Small, verifiable steps.**
+  - Prove the training loop on the Mac (tiny crops, 2 batches, `trainer.fast_dev_run`) before any GPU job.
+  - Prove preprocessing on 3 studies, then on 30, then on all.
+  - Run one fold before full CV.
+- **Every run is reproducible.** Hydra config + seed + git SHA + data manifest hash + `picai_labels` commit are logged to MLflow automatically (`utils.provenance`). Refuse to launch from a dirty tree unless `+experiment=scratch`. Use ≥ 3 seeds for any method you'll compare formally (the `picai_eval` permutation test compares across trained instances).
+- **Decisions → ADRs** in `docs/adr/NNNN-title.md`: context, decision, alternatives, consequences.
+- **Docs move with code.** Update DATA, LABELS, PREPROCESSING, SEQUENCE_MAPPING, MODEL_CARD, DEPLOYMENT, etc. in the same commit as behavior changes.
+- **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `exp:`). Never commit secrets (Modal, HF, Grand Challenge, and MLflow tokens come from env or `.env`, which is gitignored).
+- **When unsure about a clinical or statistical choice,** explain the trade-off briefly and ask me rather than picking silently.
+
+## Code conventions
+
+- Python 3.12, `uv` (always update `uv.lock`), ruff (format + lint), mypy strict on `src/`.
+- Type hints and docstrings on public functions. Geometry docstrings state units and axis order (SimpleITK x, y, z vs numpy z, y, x) and the physical spacing.
+- Pure functions for transforms; no hidden global state; randomness via `utils.seeding`.
+- pytest markers: `unit` (default, < 1 s), `integration`, `conformance`, `slow`, `gpu` (skipped on the Mac), `regression`.
+- Logging via `utils.logging` (structured JSON, PHI-safe). No `print` in library code.
+- Service code: Pydantic v2 schemas with units and valid ranges (PSA in ng/mL; reject other units unless converted explicitly); explicit error codes; no stack traces in HTTP responses.
+
+## Domain notes and gotchas (append as you learn)
+
+- **Marksheet:** 1,500 studies / 1,476 patients; 425 positive. Missing: PSA 40, PSAD 451, volume 27. Reported PSAD ≠ PSA/volume exactly (r ≈ 0.66), because of reporting approximations; never "fix" one from the other silently.
+- **Reference standard:** positives are ISUP ≥ 2 on histology. Negatives are histology ISUP ≤ 1 **or** MRI-only PI-RADS ≤ 2 with no biopsy (no follow-up). A patient can have a negative earlier study and a positive later one; labels are per study.
+- **Lesion labels:** the original human annotations carry values 2–5 (= ISUP); the Pooch25 annotations and AI annotations carry binary 1. Binarize to ISUP ≥ 2 consistently and test it.
+- **Prefer `human_expert/resampled`** (on the T2W grid) for training targets. Add Pooch25 for the 205 cases that previously had only AI annotations, and record which source each case uses.
+- **Gland masks (Bosma22b) are AI-derived and can fail** (e.g., case `11050_1001070`). QC them; never trust them blindly.
+- **Spacing:** T2W spacing varies (3.0×0.5×0.5 is most common, then 3.6×0.3×0.3 and 3.0×0.342×0.342). The baseline's naive center crop misses off-center glands; we crop on the gland.
+- **ADC units and HBV availability differ by vendor/site.** Normalize units explicitly. Compute HBV from multi-b DWI only by the documented convention.
+- **ProstateX ⊂ PI-CAI** (328 cases). Use ProstateX DICOM only for conformance tests and demos, never as extra training data or as an "external test."
+- **Prostate158:** Charité Berlin, Siemens 3T, 158 studies, **no PSA**, so it is evaluated through the image-only path. Its lesion annotations follow a different convention (reportedly PI-RADS ≥ 4 lesions only). Derive case labels exactly as documented in `DATA.md`, and don't compare its lesion AP naively with PI-CAI's.
+- `picai_eval` expects detection maps with non-overlapping connected components and **one confidence per component**. Use its lesion-extraction utility to convert softmax maps.
+- Grand Challenge input folder names follow the PI-CAI interface (e.g., `/input/images/transverse-t2-prostate-mri`, `/input/clinical-information-prostate-mri.json`). Copy the exact names and keys from the official baseline container code, not from memory.
+
+## Definition of done (for any feature)
+
+Code + tests green (`make lint test`) · docs updated · provenance logged (if it produces results) · no data/secrets committed · Phase tracker updated.
+
+---
+
+## Phase tracker (update as you go)
+
+- [ ] **P0** Scaffold, Docker dev image, CI, Modal hello-GPU; `make data-fetch` + `make data-facts`; LICENSES; Prostate158 download + metadata/label/license checks; **send the Grand Challenge testing-access request (ask me first)**; ADR-0001..0005 — **GATE 0**
+- [ ] **P1** Marksheet schema with leakage guard; labels; splits + test lock; clinical-only baseline → `LABELS.md` — **GATE 1**
+- [ ] **P2** MHA + DICOM I/O, sequence maps, preprocessing + QC for all studies (local); gland-mask QC; DICOM↔MHA conformance — **GATE 2**
+- [ ] **P3** Lightning module (3 heads); Mac bring-up; one fold image-only vs multimodal on Modal — **GATE 3**
+- [ ] **P4** 4-fold CV × 3 seeds + ablations; GC container + tuning-leaderboard check (ask first); freeze config; write and tag `SAP.md` — **GATE 4**
+- [ ] **P5** Unlock fold 4, evaluate per SAP → `RESULTS.md`; retrain on all 1,500; single hidden-test submission if access was granted (ask first); one-time Prostate158 external check (image-only path) — **GATE 5**
+- [ ] **P6** ONNX + parity, FastAPI, Orthanc compose, DICOM SEG + SR, security scans, HF/GHCR release (ask first) — **GATE 6**
+- [ ] **P7** README, model card, intended use, regulatory notes, TRIPOD+AI and CLAIM checklists, demo
+
+Current notes / blockers:
+- (none yet)
