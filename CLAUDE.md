@@ -52,6 +52,7 @@ make test-integration  # small real-data subset from development folds
 make test-conformance  # DICOM path vs MHA path on overlapping ProstateX cases
 make data-fetch        # download + md5-verify PI-CAI + Prostate158 (pins Zenodo md5s on first run); pin picai_labels
 make data-fetch-p158   # Prostate158 only (md5-verified); data-facts then audits it (counts/metadata only)
+make data-fetch-prostatex # ProstateX DICOM via idc-index+s5cmd (T2W/ADC/HBV/DWI only; ARGS="--limit 20" default, "--dry-run"); pins series digests in data_manifests/external/prostatex.json
 make modal-setup       # one-time Modal login in the dev container (token → host ~/.modal.toml)
 make modal-check       # which Modal credentials the container sees (no secrets printed)
 make modal-hello       # Modal hello-GPU smoke test in the dev container (L4, ~cents)
@@ -134,6 +135,7 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
 - `picai_eval` expects detection maps with non-overlapping connected components and **one confidence per component**. Use its lesion-extraction utility to convert softmax maps.
 - **picai_eval 1.4.13 (verified from installed source):** `import picai_eval` and `import report_guided_annotation` print banners (import via `evaluate.detection._quiet_import`). `Metrics.bootstrap_score_ci` resamples studies, not patients; use `evaluate.detection.bootstrap_detection`. `calculate_counts` overwrites its lowest-threshold point, so `lesion_TPR_at_FPR` under-reports when no lesion is missed; `lesion_sensitivity_at_fp` doesn't. The permutation test is one-sided, on per-run scores. picai_baseline's nnU-Net eval extracts lesions with `threshold="dynamic"`.
 - **picai_prep 2.1.13 (verified from installed source):** `dcm2mha` only maps and converts series (it reads a folder holding one series, sorted by GDCM); it has **no HBV computation** and no multi-b DWI splitting, so both are ours (ADR-0009). `resample_img` takes spacing in (z, y, x) and defaults to B-spline for scans; we always pass the interpolator. `crop_or_pad` crops with `floor((n - w) / 2)`. Its `_collect_metadata_pydicom` fallback keys metadata by tag, not name; we use the SimpleITK header read, which keys by name. `import picai_prep` prints one line to stdout.
+- **ProstateX in IDC v26** (idc-index 0.14.0): 346 patients, 349 studies; MR series license CC BY 3.0 (TCIA DOI 10.7937/K9TCIA.2017.MURS5CL). Fetching only the mapped series is ~190 MB for 20 patients, ~3.5 GB for all (the whole collection is ~16.5 GB, mostly DCE). Some `CALC_BVAL` series are b = 1000 (e.g. ProstateX-0000), most b = 1400. There is no public ProstateX→PI-CAI ID map, so conformance matching may only consider dev-fold (0–3) MHA studies.
 - Two-pass gland cropping is iterated (≤ 3 gland predictions) because a first centre crop that cuts the gland off biases the centroid toward the crop.
 - Grand Challenge input folder names follow the PI-CAI interface (e.g., `/input/images/transverse-t2-prostate-mri`, `/input/clinical-information-prostate-mri.json`). Copy the exact names and keys from the official baseline container code, not from memory.
 

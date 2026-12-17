@@ -204,3 +204,11 @@ def test_config_is_frozen_and_serializable() -> None:
     with pytest.raises(AttributeError):
         cfg.crop_zyx = (1, 1, 1)  # type: ignore[misc]
     assert json.loads(json.dumps(cfg.to_dict()))["crop_zyx"] == [20, 256, 256]
+
+
+def test_low_b_acquired_hbv_is_flagged() -> None:
+    ph = make_phantom()
+    raw = ph.raw()
+    raw.meta["hbv_b_value"] = 1000.0
+    res = preprocess_study(raw, gland_mask=ph.gland)
+    assert res.passed and "HBV_LOW_B" in res.qc.warnings

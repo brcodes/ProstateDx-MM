@@ -1,23 +1,24 @@
-# ProstateX (TCIA/IDC, Siemens 3T) sequence map — STUB, verified: false.
-# Format: picai_prep dcm2mha "mappings" (see prostatedx.io.sequence_map and docs/SEQUENCE_MAPPING.md).
-# The SeriesDescription patterns below are from the ProstateX naming convention as commonly
-# reported; they have NOT been checked against the downloaded DICOM yet. WS2 conformance step:
-# download the overlapping ProstateX cases (idc-index + s5cmd), list SeriesDescription /
-# ImageType / b-values per series, fix these patterns, then set verified: true.
-# Until then the QC gate adds the warning SEQUENCE_MAP_UNVERIFIED to every study read with it.
+# ProstateX (TCIA via IDC, Siemens 3T) sequence map. verified: false until the real DICOM<->MHA
+# conformance test passes (WS2).
+# Format: picai_prep dcm2mha "mappings" (see prostatedx.io.sequence_map, docs/SEQUENCE_MAPPING.md).
+# Checked 17 Dec 2026 against every MR SeriesDescription in the IDC v26 index (idc-index-data
+# 26.0.0): 344 of 349 studies match t2w + adc + hbv + dwi; ProstateX-0227 has no CALC_BVAL
+# series (its DWI holds b=1400, which the HBV rule picks up); 0191 and 0218 have no t2_tse_tra;
+# 0204 and 0205 are DCE-only. Headers of ProstateX-0000 checked: CALC_BVAL is b=1000 there,
+# while a 1-in-25 sample of the other CALC_BVAL series were b=1400 (-> QC warning HBV_LOW_B).
 site: prostatex
 verified: false
 values_match_func: lower_strip_regex
 hbv_target_b: 1400
 mappings:
   t2w:
-    seriesdescription: ["^t2_tse_tra"]
+    seriesdescription: ["^t2_tse_tra$"]
   adc:
-    seriesdescription: ["^ep2d_diff_tra.*_adc$"]
+    seriesdescription: ["diff.*_adc$"]
   hbv:
-    seriesdescription: ["^ep2d_diff_tra.*calc_bval$"]
-  dwi:
-    seriesdescription: ["^ep2d_diff_tra_dyndist$", "^ep2d_diff_tra$"]
+    seriesdescription: ["diff.*calc_bval$"]
+  dwi:  # raw multi-b diffusion: a diffusion series that is not a derived ADC/CALC_BVAL/TRACEW
+    seriesdescription: ["^(?!.*(_adc|_fa|calc_bval|tracew)$)(ep2d|diff)"]
 notes: >
   ProstateX overlaps PI-CAI (328 cases): conformance tests and demo only, never training data
   or an external test (CLAUDE.md).
