@@ -1,0 +1,40 @@
+{
+ "record": "6624726",
+ "files": [
+  {
+   "key": "LICENSE",
+   "size": 19917,
+   "md5": "bd06674082883348303979bec15d9c2c"
+  },
+  {
+   "key": "README.md",
+   "size": 4349,
+   "md5": "3ef8691b42259a6b908c85b68d00e114"
+  },
+  {
+   "key": "picai_public_images_fold0.zip",
+   "size": 5368893021,
+   "md5": "b0cdd8f5fb7733ca585dca3541586a34"
+  },
+  {
+   "key": "picai_public_images_fold1.zip",
+   "size": 5164062415,
+   "md5": "d7c8cd0efc0e7f264df8d5acf860662f"
+  },
+  {
+   "key": "picai_public_images_fold2.zip",
+   "size": 5270275720,
+   "md5": "5ac0caf27cfe94dfc04bb408a971b351"
+  },
+  {
+   "key": "picai_public_images_fold3.zip",
+   "size": 5502916242,
+   "md5": "6602bce3d0882d7b9c2153d880c97e96"
+  },
+  {
+   "key": "picai_public_images_fold4.zip",
+   "size": 5562839222,
+   "md5": "8941720d8a8ee66571691cfb10dbee66"
+  }
+ ]
+}
