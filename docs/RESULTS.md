@@ -24,7 +24,7 @@ predictions. They are not a test result.
 | git SHA | `96955d832a7d297e4a94b53006a8252abc1606a4` (`git_dirty: false`) |
 | picai_labels | `ce4a4723d7c46d882a6cbaacb40ed6c4be86282f` |
 | Split manifest sha256 | `b063aac50fd343ac9204ee81186bc95bb2fbd1d7917804db8fbcf1a7187f6baf` (matches the committed file) |
-| Seed, bootstrap | 20261217; 2,000 patient-clustered replicates |
+| Seed, bootstrap | 20261217; 2,000 patient-clustered replicates (percentile CIs) |
 | Output sha256 | `metrics.json` `872e1eb8…82bb7` · `oof.csv` `6814f3b7…83b9c` · `provenance.json` `e2062be6…d96d` |
 
 Full hashes: `metrics.json`
@@ -50,7 +50,9 @@ Inputs are report-based (marksheet) values, which the clinical comparator is all
 | `lr_age_psa` | age, log PSA | 0.671 (0.636–0.705) | 0.443 (0.391–0.505) | 0.697 / 0.665 / 0.645 / 0.690 | 0.185 | 0.97 |
 | `lr_report` | age, log PSA, log report PSAD, log report volume | 0.765 (0.735–0.795) | 0.547 (0.496–0.605) | 0.739 / 0.749 / 0.783 / 0.800 | 0.166 | 0.94 |
 
-The AUPRC reference (prevalence) is 0.278. Mean predicted risk matches the observed rate to
+CIs are 95% percentile intervals from a patient-clustered bootstrap of the pooled OOF
+predictions with the fitted models held fixed. They don't include refit (training-set)
+variance. The AUPRC reference (prevalence) is 0.278. Mean predicted risk matches the observed rate to
 within 0.001 for all three models.
 
 ### PSAD threshold rules (biopsy if report PSAD ≥ t; missing PSAD ⇒ biopsy)
@@ -61,9 +63,18 @@ within 0.001 for all three models.
 | PSAD ≥ 0.15 | 0.830 | 0.440 | 0.363 | 0.870 | 36.5% | 57 / 335 |
 | PSAD ≥ 0.20 | 0.722 | 0.547 | 0.381 | 0.836 | 47.2% | 93 / 335 |
 
-n = 1,204. 354 studies had no reported PSAD and were referred. The rules have no fitted
-parameters, so they are evaluated on all development studies. No CIs are shown for the rules in
-this entry.
+n = 1,204. 354 studies had no reported PSAD and were referred. Their effect is shown below:
+the same rules restricted to the 850 studies with PSAD (236 csPCa+). Those figures were
+derived from `oof.csv` above by row filtering.
+
+| Rule (PSAD present, n = 850) | Sensitivity | Specificity | PPV | NPV | Biopsies avoided | csPCa missed |
+|---|---|---|---|---|---|---|
+| PSAD ≥ 0.10 | 0.941 | 0.340 | 0.354 | 0.937 | 26.2% | 14 / 236 |
+| PSAD ≥ 0.15 | 0.758 | 0.622 | 0.436 | 0.870 | 51.6% | 57 / 236 |
+| PSAD ≥ 0.20 | 0.606 | 0.774 | 0.507 | 0.836 | 66.8% | 93 / 236 |
+
+The rules have no fitted parameters, so they are evaluated on all development studies rather
+than per fold. No CIs are shown for the rules in this entry.
 
 ### GATE 1 sanity check (`gate1_sanity`, pre-specified in LABELS.md §5)
 
@@ -73,8 +84,11 @@ this entry.
 | `lr_report` ≥ raw PSAD AUROC − 0.05, on studies with PSAD | 0.801 vs 0.767 (n = 850) | pass |
 | `lr_report` < 0.90 (leakage ceiling) | 0.765 | pass |
 
-These are consistent with the PROJECT_PLAN §1.2 profile on all 1,500 studies: PSA 0.63, PSAD
-0.77 (n = 1,049).
+Compared like for like with the PROJECT_PLAN §1.2 profile on all 1,500 studies:
+- `lr_psa` (0.629) vs raw PSA (0.633 here; 0.63 in §1.2).
+- `lr_report` on studies with PSAD (0.801) vs raw PSAD (0.767 here; 0.77 in §1.2, n = 1,049).
+
+The pooled `lr_report` AUROC (0.765) also covers the 354 studies without PSAD.
 
 ### Independent checks of this run (cloud session, 2026-12-17)
 
@@ -82,8 +96,6 @@ These are consistent with the PROJECT_PLAN §1.2 profile on all 1,500 studies: P
   with separate code (scikit-learn `roc_auc_score`, plain counting). All of them match `metrics.json`.
 - Fold assignments in `oof.csv` match the committed split manifest. No study key is in fold 4,
   and no key is duplicated.
-- The OOF predictions match a cloud re-run of the same code on the same pinned marksheet to
-  within 8 × 10⁻¹⁶. The pipeline is deterministic across machines.
 
 ### Limitations and observations (read before using these numbers)
 
