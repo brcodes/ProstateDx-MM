@@ -1,0 +1,291 @@
+"""The one preprocessing path (CLAUDE.md hard rule 8): RawStudy -> QC -> tensors + sidecar.
+
+Steps (PROJECT_PLAN §2.5):
+
+1. Sequence QC: required sequences present, 3-D, axial T2W, slice thickness, finite values,
+   ADC units detected and harmonized to 1e-6 mm^2/s, ADC/HBV cover the region of interest.
+2. Resample ADC and HBV onto the T2W grid (linear; masks nearest), then everything to
+   3.0 x 0.5 x 0.5 mm (z, y, x).
+3. Crop 20 x 256 x 256 (z, y, x): ``gland`` = centred on the whole-gland mask centroid
+   (training); ``two_pass`` = centre crop -> gland predictor -> recentre (inference); ``center``
+   = picai_prep-compatible centre crop (ablation).
+4. Per-sequence percentile clip (0.5-99.5) and z-score over the crop.
+5. Sidecar with provenance and sha256 of every output array.
+
+Training (MHA) and serving (DICOM) call exactly this function.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import SimpleITK as sitk
+
+from prostatedx.io.study import SEQUENCES, RawStudy
+from prostatedx.preprocess import geometry as geo
+from prostatedx.preprocess.config import CropStrategy, PreprocessConfig
+from prostatedx.preprocess.intensity import (
+    AdcUnitError,
+    NormStats,
+    clip_zscore,
+    harmonize_adc_units,
+)
+from prostatedx.preprocess.qc import QCReport, Reason
+from prostatedx.preprocess.sidecar import SIDECAR_SCHEMA, array_sha256, code_version, geometry
+
+#: Pass-1 gland predictor for ``two_pass`` cropping: takes the normalized (3, z, y, x) float32
+#: centre crop and an image carrying that crop's geometry, and returns a (z, y, x) mask
+#: (non-zero = gland) on the same grid.
+GlandPredictor = Callable[[np.ndarray, sitk.Image], np.ndarray]
+
+_IO_CODES = {r.value for r in Reason}
+
+
+@dataclass
+class PreprocessedStudy:
+    """Output of :func:`preprocess_study`.
+
+    ``image`` is (3, z, y, x) float32 with channels (t2w, adc, hbv), or None if QC failed.
+    ``masks`` are uint8 (z, y, x) on the same crop grid. ``reference`` is a float32 image that
+    carries the crop grid's geometry (for writing NIfTI and mapping predictions back).
+    """
+
+    key: str
+    image: np.ndarray | None
+    masks: dict[str, np.ndarray]
+    reference: sitk.Image | None
+    qc: QCReport
+    sidecar: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def passed(self) -> bool:
+        return self.qc.passed
+
+
+def _center_start(image: sitk.Image, crop_zyx: tuple[int, int, int]) -> tuple[int, int, int]:
+    """Start index (x, y, z) matching picai_prep ``crop_or_pad`` (crop floor, pad floor-low)."""
+    out = []
+    for n, w in zip(image.GetSize(), crop_zyx[::-1], strict=True):
+        out.append((n - w) // 2 if n >= w else -((w - n) // 2))
+    return (out[0], out[1], out[2])
+
+
+def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, sitk.Image]:
+    for code in raw.meta.get("io_issues", []):
+        if code in _IO_CODES:
+            qc.add(code, "reader")
+    if raw.source == "dicom" and not raw.meta.get("sequence_map_verified", False):
+        qc.add(Reason.SEQUENCE_MAP_UNVERIFIED, str(raw.meta.get("sequence_map", "")))
+    if raw.meta.get("hbv_source") == "computed":
+        qc.add(Reason.HBV_COMPUTED, f"b={raw.meta.get('hbv_b_value')}")
+    present: dict[str, sitk.Image] = {}
+    for seq, img in raw.images().items():
+        if img is None:
+            if not any(i.code == Reason.HBV_NOT_COMPUTABLE for i in qc.issues) or seq != "hbv":
+                qc.add(f"MISSING_{seq.upper()}")
+            continue
+        if img.GetDimension() != 3 or min(img.GetSize()) < 2:
+            qc.add(Reason.NOT_3D, seq)
+            continue
+        arr = sitk.GetArrayViewFromImage(img)
+        if not np.all(np.isfinite(arr)):
+            qc.add(Reason.NON_FINITE, seq)
+            continue
+        if img.GetSpacing()[2] > cfg.max_slice_thickness_mm + 1e-6:
+            qc.add(Reason.SLICE_TOO_THICK, f"{seq}: {img.GetSpacing()[2]:.2f} mm")
+        if float(arr.max()) == float(arr.min()):
+            qc.add(Reason.CONSTANT_IMAGE, seq)
+        present[seq] = sitk.Cast(img, sitk.sitkFloat32)
+    t2w = present.get("t2w")
+    if t2w is not None and geo.slice_normal_cosine(t2w) < cfg.min_axial_cosine:
+        qc.add(Reason.NOT_AXIAL, f"|cos|={geo.slice_normal_cosine(t2w):.2f}")
+    return present
+
+
+def preprocess_study(
+    raw: RawStudy,
+    cfg: PreprocessConfig | None = None,
+    *,
+    crop: CropStrategy = "gland",
+    gland_mask: sitk.Image | None = None,
+    extra_masks: Mapping[str, sitk.Image] | None = None,
+    gland_predictor: GlandPredictor | None = None,
+) -> PreprocessedStudy:
+    """Run QC, resampling, cropping and normalization on one study.
+
+    Args:
+        raw: the study from :mod:`prostatedx.io.mha` or :mod:`prostatedx.io.dicom`.
+        cfg: settings (default :class:`PreprocessConfig`).
+        crop: ``gland`` (needs ``gland_mask``), ``two_pass`` (needs ``gland_predictor``) or
+            ``center``.
+        gland_mask: whole-gland mask (any grid; resampled nearest onto T2W). Also used for the
+            FOV-coverage ROI and the crop-truncation check when given.
+        extra_masks: other label maps (e.g. lesion annotations) to carry through with nearest
+            interpolation and the same crop. Values are preserved (no binarization here).
+        gland_predictor: pass-1 model for ``two_pass``.
+    """
+    cfg = cfg or PreprocessConfig()
+    qc = QCReport()
+    present = _input_qc(raw, cfg, qc)
+    side: dict[str, Any] = {
+        "schema": SIDECAR_SCHEMA,
+        "study_key": raw.key,
+        "source_format": raw.source,
+        "config": cfg.to_dict(),
+        "crop_strategy": crop,
+        "code": code_version(),
+        "inputs": {seq: geometry(img) for seq, img in present.items()},
+        "reader_meta": {k: v for k, v in raw.meta.items() if k not in ("io_issues",)},
+    }
+
+    def done(
+        image: np.ndarray | None = None,
+        masks: dict[str, np.ndarray] | None = None,
+        ref: sitk.Image | None = None,
+    ) -> PreprocessedStudy:
+        side["qc"] = qc.to_dict()
+        return PreprocessedStudy(raw.key, image, masks or {}, ref, qc, side)
+
+    if crop == "gland" and gland_mask is None:
+        raise ValueError("crop='gland' needs gland_mask")
+    if crop == "two_pass" and gland_predictor is None:
+        raise ValueError("crop='two_pass' needs gland_predictor")
+    if not qc.passed:
+        return done()
+
+    t2w = present["t2w"]
+    # ADC units
+    try:
+        adc, units = harmonize_adc_units(present["adc"])
+    except AdcUnitError as e:
+        qc.add(Reason.ADC_UNITS_UNKNOWN, str(e))
+        return done()
+    side["adc_units"] = {
+        "detected": units.unit,
+        "scale_to_1e-6_mm2_s": units.scale,
+        "median_positive": round(units.median_positive, 6),
+    }
+    if units.scale != 1.0:
+        qc.add(Reason.ADC_UNITS_CONVERTED, units.unit)
+    hbv = present["hbv"]
+
+    # masks onto the T2W grid
+    masks_t2: dict[str, sitk.Image] = {}
+    if gland_mask is not None:
+        masks_t2["gland"] = geo.resample_to_reference(
+            sitk.Cast(gland_mask > 0, sitk.sitkUInt8), t2w, geo.NEAREST, 0
+        )
+    for name, m in (extra_masks or {}).items():
+        masks_t2[name] = geo.resample_to_reference(
+            sitk.Cast(m, sitk.sitkUInt8), t2w, geo.NEAREST, 0
+        )
+    gland_arr = sitk.GetArrayViewFromImage(masks_t2["gland"]) > 0 if "gland" in masks_t2 else None
+    if gland_arr is not None and not gland_arr.any():
+        if crop == "gland":
+            qc.add(Reason.GLAND_MASK_EMPTY)
+        gland_arr = None
+
+    # field-of-view coverage of ADC/HBV over the ROI (gland if known, else central box)
+    roi = gland_arr if gland_arr is not None else geo.central_roi(t2w)
+    side["fov_coverage"] = {}
+    for seq, img in (("adc", adc), ("hbv", hbv)):
+        cov = geo.coverage(img, t2w, roi)
+        side["fov_coverage"][seq] = round(cov, 4)
+        if cov < cfg.min_fov_coverage:
+            qc.add(Reason.FOV_MISMATCH, f"{seq}: {cov:.3f}")
+    if not qc.passed:
+        return done()
+
+    # resample: ADC/HBV -> T2W grid -> target spacing
+    vols = {
+        "t2w": t2w,
+        "adc": geo.resample_to_reference(adc, t2w, geo.LINEAR),
+        "hbv": geo.resample_to_reference(hbv, t2w, geo.LINEAR),
+    }
+    vols = {k: geo.resample_to_spacing(v, cfg.spacing_zyx, geo.LINEAR) for k, v in vols.items()}
+    masks_rs = {
+        k: geo.resample_to_spacing(m, cfg.spacing_zyx, geo.NEAREST) for k, m in masks_t2.items()
+    }
+    grid = vols["t2w"]
+
+    def crop_all(start: tuple[int, int, int]) -> tuple[np.ndarray, list[NormStats]]:
+        chans, stats = [], []
+        for seq in SEQUENCES:
+            arr = sitk.GetArrayFromImage(geo.crop_at(vols[seq], start, cfg.crop_zyx))
+            z, st = clip_zscore(arr, cfg.clip_percentiles)
+            chans.append(z)
+            stats.append(st)
+        return np.stack(chans), stats
+
+    # crop
+    start = _center_start(grid, cfg.crop_zyx)
+    center_mm: tuple[float, float, float] | None = None
+    if crop == "gland" and "gland" in masks_rs:
+        center_mm = geo.centroid_physical(masks_rs["gland"])
+    elif crop == "two_pass" and gland_predictor is not None:
+        # Pass 1 on the centre crop, then re-centre on the predicted gland. If the first crop
+        # cut the gland off, its centroid is biased toward the crop, so repeat (at most
+        # cfg.max_gland_passes predictions) until the crop stops moving.
+        n_pred = 0
+        while n_pred < cfg.max_gland_passes:
+            try:
+                x, _ = crop_all(start)
+            except ValueError as e:
+                qc.add(Reason.CONSTANT_IMAGE, f"gland pass {n_pred + 1}: {e}")
+                return done()
+            ref_i = geo.crop_at(grid, start, cfg.crop_zyx)
+            pred = np.asarray(gland_predictor(x, ref_i))
+            n_pred += 1
+            if pred.shape != x.shape[1:]:
+                raise ValueError(f"gland predictor returned {pred.shape}, expected {x.shape[1:]}")
+            pred_img = sitk.GetImageFromArray((pred > 0).astype(np.uint8))
+            pred_img.CopyInformation(ref_i)
+            c = geo.centroid_physical(pred_img)
+            if c is None:
+                if center_mm is None:
+                    qc.add(Reason.GLAND_NOT_FOUND, "pass 1 empty; centre crop kept")
+                break
+            center_mm = c
+            new_start = geo.crop_start_for_center(grid, c, cfg.crop_zyx)
+            if new_start == start:
+                break
+            start = new_start
+        side["gland_predictions"] = n_pred
+    if center_mm is not None:
+        start = geo.crop_start_for_center(grid, center_mm, cfg.crop_zyx)
+    side["crop"] = {
+        "start_index_xyz": list(start),
+        "center_lps_mm": None if center_mm is None else [round(v, 3) for v in center_mm],
+        "size_zyx": list(cfg.crop_zyx),
+        "resampled_size_xyz": list(grid.GetSize()),
+    }
+    if "gland" in masks_rs:
+        out_frac = geo.fraction_outside(masks_rs["gland"], start, cfg.crop_zyx)
+        side["crop"]["gland_fraction_outside"] = round(out_frac, 5)
+        if out_frac > cfg.max_gland_truncation:
+            qc.add(Reason.CROP_TRUNCATES_GLAND, f"{out_frac:.3f}")
+
+    try:
+        image, stats = crop_all(start)
+    except ValueError as e:
+        qc.add(Reason.CONSTANT_IMAGE, str(e))
+        return done()
+    ref = geo.crop_at(grid, start, cfg.crop_zyx)
+    masks = {
+        k: sitk.GetArrayFromImage(geo.crop_at(m, start, cfg.crop_zyx)).astype(np.uint8)
+        for k, m in masks_rs.items()
+    }
+    side["normalization"] = {
+        seq: {k: round(v, 6) for k, v in vars(st).items()}
+        for seq, st in zip(SEQUENCES, stats, strict=True)
+    }
+    side["output_geometry"] = geometry(ref)
+    side["sha256"] = {
+        **{seq: array_sha256(image[i]) for i, seq in enumerate(SEQUENCES)},
+        **{k: array_sha256(v) for k, v in masks.items()},
+        "image": array_sha256(image),
+    }
+    return done(image, masks, ref)

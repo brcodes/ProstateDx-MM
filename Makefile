@@ -27,7 +27,7 @@ RUN := $(DOCKER_RUN) uv run --frozen
 endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
-        data-fetch data-fetch-p158 data-facts hooks modal-setup modal-check modal-hello lock
+        data-fetch data-fetch-p158 data-facts preprocess hooks modal-setup modal-check modal-hello lock
 
 help:  ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -70,6 +70,10 @@ data-fetch-p158:  ## Prostate158 only (Zenodo 6481141 + 6592345, ~3 GB, md5-veri
 data-facts:  ## profile data -> docs/DATA.md (fold 4 + Prostate158: counts only)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.data.facts
+
+preprocess:  ## preprocess PI-CAI MHA -> $$DATA/preprocessed/v<ver> + qc_table.csv (ARGS="--limit 3", then 30, then all)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.preprocess $(ARGS)
 
 hooks:  ## install pre-commit hooks (host)
 	pre-commit install

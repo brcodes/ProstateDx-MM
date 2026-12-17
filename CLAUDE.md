@@ -56,7 +56,7 @@ make modal-setup       # one-time Modal login in the dev container (token → ho
 make modal-check       # which Modal credentials the container sees (no secrets printed)
 make modal-hello       # Modal hello-GPU smoke test in the dev container (L4, ~cents)
 make data-facts        # marksheet profile, fold composition, sequence inventory → docs/DATA.md
-make preprocess        # preprocess all studies locally (QC table + montages)
+make preprocess        # preprocess locally: ARGS="--limit 3", then 30, then all (+ --workers 4); writes NIfTI + sidecars + qc_table.csv
 modal run infra/modal_app.py::train --experiment=<name> --dry-run   # always dry-run first
 make gc-build          # optional: build the GC-format container; gc-test runs it locally on fixtures (never submitted)
 make serve             # docker compose up: orthanc + inference API
@@ -130,6 +130,8 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
 - **ProstateX ⊂ PI-CAI** (328 cases). Use ProstateX DICOM only for conformance tests and demos, never as extra training data or as an "external test."
 - **Prostate158:** Charité Berlin, Siemens 3T, 158 studies, **no PSA**, so it is evaluated through the image-only path. Per the data article (PMC9679750): 102 histologically verified PCa patients + 56 controls; grade groups reported only in aggregate (GGG1 11, GGG2 37, GGG3 24, GGG4 21, GGG5 9), **no per-case ISUP**; tumor masks only for PI-RADS ≥ 4 lesions; DWI is b = 1000 only (PI-CAI HBV is usually higher); data sharing prohibited. So an exact ISUP ≥ 2 case label is not derivable. **ADR-0007 (accepted):** primary external analyses are gland segmentation (vs reader-1 zonal masks) and detection of annotated PI-RADS ≥ 4 lesions; a case-level metric (any-grade PCa with PI-RADS ≥ 4 lesion vs control) only if the audit finds exactly 102 non-empty tumor masks; never call any of it csPCa validation. The only pre-unlock reader is `prostatedx.data.external.audit_prostate158` (IDs + aggregate counts); everything else uses `load_case`, which requires the unlock. Don't compare its lesion AP naively with PI-CAI's.
 - `picai_eval` expects detection maps with non-overlapping connected components and **one confidence per component**. Use its lesion-extraction utility to convert softmax maps.
+- **picai_prep 2.1.13 (verified from installed source):** `dcm2mha` only maps and converts series (it reads a folder holding one series, sorted by GDCM); it has **no HBV computation** and no multi-b DWI splitting, so both are ours (ADR-0009). `resample_img` takes spacing in (z, y, x) and defaults to B-spline for scans; we always pass the interpolator. `crop_or_pad` crops with `floor((n - w) / 2)`. Its `_collect_metadata_pydicom` fallback keys metadata by tag, not name; we use the SimpleITK header read, which keys by name. `import picai_prep` prints one line to stdout.
+- Two-pass gland cropping is iterated (≤ 3 gland predictions) because a first centre crop that cuts the gland off biases the centroid toward the crop.
 - Grand Challenge input folder names follow the PI-CAI interface (e.g., `/input/images/transverse-t2-prostate-mri`, `/input/clinical-information-prostate-mri.json`). Copy the exact names and keys from the official baseline container code, not from memory.
 
 ## Definition of done (for any feature)
@@ -148,4 +150,5 @@ Current notes / blockers:
 - 17 Dec 2026: dropped all PI-CAI leaderboard submissions and the access request (ADR-0006). Evidence = locked fold 4 + Prostate158.
 - Prostate158 WS0 code in (fetch target, lock, audit, ADR-0007 proposed). ADR-0007 accepted (what Prostate158 validates). Open: run `make data-fetch-p158 && make data-facts` after PI-CAI finishes and commit `data_manifests/external/prostate158.json`, `data_manifests/zenodo/*`, `docs/DATA.md`.
 - Docker Desktop on macOS needs Full Disk Access to bind-mount `/Volumes/...` (README).
+- WS2 (17 Dec 2026, branch `ws2-imaging`, provisional on GATE 0): `prostatedx.io` (MHA + DICOM readers, sequence maps, HBV) and `prostatedx.preprocess` (QC gate, resample, gland/two-pass/center crop, normalization, sidecars, CLI) built and tested on synthetic data only. HBV/ADC conventions in ADR-0009 (proposed). Not yet run on real data.
 - Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.
