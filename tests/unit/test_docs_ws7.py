@@ -9,6 +9,10 @@ import pytest
 
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 
+# The Docker images exclude docs/ (.dockerignore); these repository-content checks run in the
+# CI lint-test job on the git checkout.
+pytestmark = pytest.mark.skipif(not DOCS.is_dir(), reason="docs/ not present (Docker image)")
+
 WS7_DOCS = [
     "INTENDED_USE.md",
     "PRIVACY_SECURITY.md",
@@ -78,13 +82,13 @@ STATUSES = re.compile(r"\b(ready|PENDING|N/A)\b")
 
 
 def _first_cells(path: Path) -> list[str]:
-    rows = [ln for ln in path.read_text().splitlines() if ln.startswith("| ")]
+    rows = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.startswith("| ")]
     return [r.split("|")[1].strip() for r in rows[1:]]  # skip header row
 
 
 @pytest.mark.parametrize("name", WS7_DOCS)
 def test_research_use_notice(name: str) -> None:
-    assert "Research use only" in (DOCS / name).read_text()
+    assert "Research use only" in (DOCS / name).read_text(encoding="utf-8")
 
 
 def test_tripod_ai_items_complete_and_in_order() -> None:
@@ -99,7 +103,9 @@ def test_claim_items_complete_and_in_order() -> None:
 @pytest.mark.parametrize("name", ["checklists/TRIPOD_AI.md", "checklists/CLAIM_2024.md"])
 def test_every_checklist_row_has_a_status(name: str) -> None:
     # Separator rows start with "|-", so [1:] skips only the header and keeps item 1.
-    rows = [ln for ln in (DOCS / name).read_text().splitlines() if ln.startswith("| ")][1:]
+    rows = [
+        ln for ln in (DOCS / name).read_text(encoding="utf-8").splitlines() if ln.startswith("| ")
+    ][1:]
     assert rows[0].split("|")[1].strip() == "1"
     for row in rows:
         assert STATUSES.search(row.split("|")[-2]), row
@@ -107,7 +113,12 @@ def test_every_checklist_row_has_a_status(name: str) -> None:
 
 def _gate5_passed() -> bool:
     """GATE 5 counts as passed only when the STATUS.md gate log records it (an explicit signal)."""
-    log = (DOCS / "STATUS.md").read_text().split("## Gate log", 1)[1].split("\n## ", 1)[0]
+    log = (
+        (DOCS / "STATUS.md")
+        .read_text(encoding="utf-8")
+        .split("## Gate log", 1)[1]
+        .split("\n## ", 1)[0]
+    )
     return any(
         "GATE 5" in row and re.search(r"\bpassed\b", row, re.IGNORECASE)
         for row in log.splitlines()
@@ -117,7 +128,7 @@ def _gate5_passed() -> bool:
 
 def _model_card_result_rows() -> list[list[str]]:
     """Data rows of the model card's §7 tables (header and separator rows dropped)."""
-    text = (DOCS / "MODEL_CARD.md").read_text()
+    text = (DOCS / "MODEL_CARD.md").read_text(encoding="utf-8")
     section = text.split("## 7. Quantitative analyses", 1)[1].split("## 8.", 1)[0]
     rows: list[list[str]] = []
     lines = section.splitlines()
