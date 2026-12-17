@@ -214,7 +214,8 @@ def check_locked(prov: dict[str, Any], results_root: Path, repo: Path = REPO_ROO
     A run must declare ``locked_cohorts`` (``provenance.collect`` always writes it). Runs from
     before the key existed may omit it only if they predate the ``sap-v1`` tag: before that tag
     the loaders' test lock could not open, so such a run cannot have touched a locked cohort.
-    A run made with the lock open (``test_unlocked``) must declare its cohorts explicitly.
+    ``test_unlocked`` is copied into ``PUBLISHED.json`` for the reader; it does not refuse a run,
+    since development runs made while the flag is set are legitimate.
     """
     if "locked_cohorts" not in prov:
         tag = sap_tag_time(repo)
@@ -230,11 +231,6 @@ def check_locked(prov: dict[str, Any], results_root: Path, repo: Path = REPO_ROO
     if unknown:
         raise PublishError(f"unknown locked cohort(s) {unknown}; known: {sorted(LOCKED_COHORTS)}")
     experiment = str(prov["experiment"])
-    if not raw and prov.get("test_unlocked") is True:
-        raise PublishError(
-            "the run was made with the test lock open but declares no locked_cohorts; "
-            "refusing rather than guessing"
-        )
     if not raw and LOCKED_NAME_HINT.search(experiment):
         raise PublishError(
             f"experiment {experiment!r} looks like a locked-test run but provenance declares no "
@@ -327,6 +323,7 @@ def publish(run_dir: Path, results_root: Path = RESULTS_ROOT, repo: Path = REPO_
         "source_run_dir": run_dir.name,
         "git_sha": p.provenance["git_sha"],
         "locked_cohorts": p.locked_cohorts,
+        "test_unlocked": p.provenance.get("test_unlocked"),
         "published_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "files_sha256": p.files,
         **withheld_record(p.withheld),

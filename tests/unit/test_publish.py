@@ -296,13 +296,18 @@ def test_withheld_study_key_names_are_collapsed(tmp_path: Path, repo: Path) -> N
     assert not pub.STUDY_KEY.search(text)
 
 
-def _tag_sap(repo: Path) -> None:
+def _tag_sap(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Fixed tag time, after the helper's 2026-12-17T22:45:11Z run (no wall-clock dependence).
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-20T00:00:00Z")
     _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "tag", "-a", "sap-v1", "-m", "sap")
 
 
-def test_missing_locked_cohorts_ok_only_before_sap_tag(tmp_path: Path, repo: Path) -> None:
+def test_missing_locked_cohorts_ok_only_before_sap_tag(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = _make_run(tmp_path / "a", repo)  # helper omits locked_cohorts (pre-convention run)
-    _tag_sap(repo)  # tagged "now", after the run's 2026-12-17 created_utc
+    _tag_sap(repo, monkeypatch)
+    assert pub.sap_tag_time(repo) == "2026-12-20T00:00:00Z"
     _publish(run, tmp_path, repo)
     late = _make_run(tmp_path / "b", repo, {"created_utc": "2999-01-01T00:00:00Z"})
     with pytest.raises(pub.PublishError, match="no locked_cohorts"):
@@ -313,15 +318,16 @@ def test_missing_locked_cohorts_ok_only_before_sap_tag(tmp_path: Path, repo: Pat
     _publish(declared, tmp_path, repo)
 
 
-def test_unlocked_run_must_declare_cohorts(tmp_path: Path, repo: Path) -> None:
+def test_dev_run_made_while_unlocked_is_published_and_flagged(tmp_path: Path, repo: Path) -> None:
     run = _make_run(tmp_path, repo, {"test_unlocked": True, "locked_cohorts": []})
-    with pytest.raises(pub.PublishError, match="lock open"):
-        _publish(run, tmp_path, repo)
+    p = _publish(run, tmp_path, repo)
+    assert json.loads((p.dest / "PUBLISHED.json").read_text())["test_unlocked"] is True
 
 
-def test_collect_records_lock_state() -> None:
+def test_collect_records_lock_state(monkeypatch: pytest.MonkeyPatch) -> None:
     from prostatedx.utils import provenance
 
+    monkeypatch.delenv(test_lock.UNLOCK_ENV, raising=False)
     p = provenance.collect("unit", 1)
     assert p["locked_cohorts"] == [] and p["test_unlocked"] is False
     assert provenance.collect("u", 1, {"locked_cohorts": ["prostate158"]})["locked_cohorts"] == [
