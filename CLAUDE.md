@@ -164,6 +164,7 @@ Code + tests green (`make lint test`) · docs updated · provenance logged (if i
 Current notes / blockers:
 - WS0 (17 Dec 2026): scaffold, dev Dockerfile, CI, pre-commit data guard, `data-fetch`, `data-facts`, LICENSES, ADR-0001..0005, leakage guard + test lock (with unit tests) are in. Plan §1 re-verified against picai_labels @ ce4a4723 and picai_baseline folds (counts and patient-disjointness match).
 - 17 Dec 2026: **GATE 0 passed** (data pinned + verified on the Mac, DATA.md regenerated, Prostate158 102-mask check passed; evidence in `docs/STATUS.md` gate log). WS0 left (not gating): confirm `make modal-hello`.
+- 17 Dec 2026: **GATE 1 passed** (clinical-only CV, `docs/RESULTS.md` R1). PSAD is missing for ~99% of PCNN dev studies: report-PSAD comparators are center-dependent.
 - 17 Dec 2026: dropped all PI-CAI leaderboard submissions and the access request (ADR-0006). Evidence = locked fold 4 + Prostate158.
 - Prostate158 WS0 code in (fetch target, lock, audit, ADR-0007 proposed). ADR-0007 accepted (what Prostate158 validates). Open: run `make data-fetch-p158 && make data-facts` after PI-CAI finishes and commit `data_manifests/external/prostate158.json`, `data_manifests/zenodo/*`, `docs/DATA.md`.
 - Docker Desktop on macOS needs Full Disk Access to bind-mount `/Volumes/...` (README).
