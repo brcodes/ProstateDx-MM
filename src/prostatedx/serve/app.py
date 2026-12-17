@@ -20,6 +20,7 @@ Configuration is environment-only (:class:`Settings`).
 
 from __future__ import annotations
 
+import hmac
 import os
 import shutil
 import tempfile
@@ -37,6 +38,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
+from starlette.routing import Match
 
 from prostatedx import __version__ as PACKAGE_VERSION  # noqa: N812
 from prostatedx.io.dicom import read_dicom_study
@@ -404,6 +406,40 @@ class Service:
         }
 
 
+#: Multipart framing and the clinical JSON on top of the zip itself.
+_BODY_OVERHEAD_BYTES = 1_000_000
+
+
+def _route_template(app: FastAPI, request: Request) -> str:
+    """The matched route's path template, or a constant: raw paths are client-controlled and
+    could carry identifiers (e.g. a UID pasted into the URL)."""
+    for r in app.router.routes:
+        match, _ = r.matches(request.scope)
+        if match == Match.FULL:
+            return str(getattr(r, "path", "<route>"))
+    return "<unmatched>"
+
+
+def _early_reject(settings: Settings, request: Request) -> JSONResponse | None:
+    """Reject /v1 requests without a valid token, and POST bodies that are too large or have no
+    Content-Length, before the body is read."""
+    if not request.url.path.startswith("/v1/"):
+        return None
+    rid = request.state.request_id
+    token = settings.api_token
+    if token is not None:
+        auth = request.headers.get("authorization")
+        if auth is None or not hmac.compare_digest(auth, f"Bearer {token}"):
+            return _error(401, "UNAUTHORIZED", "missing or invalid bearer token", rid)
+    if request.method == "POST":
+        length = request.headers.get("content-length")
+        if length is None or not length.isdigit():
+            return _error(411, "LENGTH_REQUIRED", "Content-Length is required", rid)
+        if int(length) > settings.max_upload_mb * 1_000_000 + _BODY_OVERHEAD_BYTES:
+            return _error(413, "PAYLOAD_TOO_LARGE", "request body exceeds the limit", rid)
+    return None
+
+
 def create_app(settings: Settings | None = None, *, pacs: PacsClient | None = None) -> FastAPI:
     """Build the app (settings from the environment when not given)."""
     service = Service(settings or Settings.from_env(), pacs=pacs)
@@ -422,8 +458,11 @@ def create_app(settings: Settings | None = None, *, pacs: PacsClient | None = No
     ) -> Response:
         request.state.request_id = uuid.uuid4().hex
         t0 = time.perf_counter()
+        route = _route_template(app, request)
         try:
-            response = await call_next(request)
+            # auth and size are checked before FastAPI parses (and spools) a multipart body
+            early = _early_reject(service.settings, request)
+            response = early if early is not None else await call_next(request)
         except Exception as e:  # last resort: never leak a stack trace
             log.error(
                 "unhandled error",
@@ -435,7 +474,7 @@ def create_app(settings: Settings | None = None, *, pacs: PacsClient | None = No
             "request",
             extra=log_fields(
                 request=request.state.request_id,
-                route=request.url.path,
+                route=route,  # the route template, never the client's raw path
                 status=response.status_code,
                 ms=round(1000 * (time.perf_counter() - t0)),
             ),
@@ -462,8 +501,6 @@ def create_app(settings: Settings | None = None, *, pacs: PacsClient | None = No
         token = service.settings.api_token
         if token is None:
             return
-        import hmac
-
         if authorization is None or not hmac.compare_digest(authorization, f"Bearer {token}"):
             raise ServiceError(401, "UNAUTHORIZED", "missing or invalid bearer token")
 

@@ -105,3 +105,17 @@ def test_onnx_runtime_outputs_match_torch_on_the_bundle(tiny_bundle_dir: Path) -
     # the gland head does not see the clinical inputs
     np.testing.assert_array_equal(with_psa.gland_prob, no_psa.gland_prob)
     assert b.calibrate(0.0) == pytest.approx(0.5)
+
+
+def test_checkpoint_export_requires_preprocessing_settings(tmp_path: Path) -> None:
+    from prostatedx.export.__main__ import load_preprocess_config, main
+
+    with pytest.raises(SystemExit):
+        main(["--checkpoint", str(tmp_path / "x.ckpt"), "--out", str(tmp_path / "o")])
+    sidecar = {"config": PreprocessConfig(crop_zyx=(16, 128, 128)).to_dict(), "qc": {}}
+    (tmp_path / "s.json").write_text(json.dumps(sidecar))
+    assert load_preprocess_config(tmp_path / "s.json").crop_zyx == (16, 128, 128)
+    bad = {**sidecar["config"], "version": "0.0.0"}
+    (tmp_path / "b.json").write_text(json.dumps(bad))
+    with pytest.raises(ValueError, match="preprocessing"):
+        load_preprocess_config(tmp_path / "b.json")

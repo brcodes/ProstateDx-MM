@@ -38,6 +38,7 @@ mean, std), `output_geometry`, `sha256` of every output array (dtype+shape+bytes
 | HBV_NOT_COMPUTABLE | error | no acquired HBV and < 2 DWI b-values ≥ 50 |
 | NOT_3D | error | fewer than 2 slices or not 3-D |
 | NON_UNIFORM_SLICES / DUPLICATE_SLICES | error | DICOM slice positions uneven / repeated |
+| MIXED_STUDIES | error | the selected DICOM series do not share one StudyInstanceUID and PatientID |
 | NON_FINITE | error | NaN or Inf voxels |
 | CONSTANT_IMAGE | error | no intensity variation (input or crop) |
 | SLICE_TOO_THICK | error | z spacing > 4 mm in any sequence |

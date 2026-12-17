@@ -22,7 +22,7 @@ from prostatedx.evaluate.detection import EXTRACTION_THRESHOLD, _quiet_import
 from prostatedx.io.study import RawStudy
 from prostatedx.preprocess import geometry as geo
 from prostatedx.preprocess.pipeline import preprocess_study
-from prostatedx.serve.bundle import GLAND_THRESHOLD, ModelBundle
+from prostatedx.serve.bundle import GLAND_THRESHOLD, ModelBundle, stable_sigmoid
 from prostatedx.utils.logging import get_logger, log_fields
 
 log = get_logger(__name__)
@@ -131,7 +131,7 @@ def analyze_study(
     lesions, labels = extract_lesions(
         out.lesion_prob, pre.reference, bundle.voxel_volume_ml, bundle.lesion_threshold
     )
-    score = float(1.0 / (1.0 + np.exp(-out.case_logit)))
+    score = stable_sigmoid(out.case_logit)
     log.info(
         "study analysed",
         extra=log_fields(

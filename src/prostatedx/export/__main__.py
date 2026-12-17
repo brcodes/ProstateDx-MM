@@ -5,8 +5,9 @@ Usage::
     # untrained, randomly initialised model: service tests and the PACS demo only
     python -m prostatedx.export --random-init --out $PROSTATEDX_DATA/models/dummy-untrained
     # a trained Lightning checkpoint (after GATE 5; calibration and operating points from OOF)
-    python -m prostatedx.export --checkpoint last.ckpt --calibration platt.json \\
-        --operating-points op.json --name mm-v1 --out $PROSTATEDX_DATA/models/mm-v1
+    python -m prostatedx.export --checkpoint last.ckpt --preprocess <training sidecar>.json \\
+        --calibration platt.json --operating-points op.json --name mm-v1 \\
+        --out $PROSTATEDX_DATA/models/mm-v1
 """
 
 from __future__ import annotations
@@ -14,11 +15,14 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Sequence
+from dataclasses import fields
 from pathlib import Path
+from typing import Any
 
 from prostatedx.evaluate.detection import EXTRACTION_THRESHOLD
 from prostatedx.export.onnx import sha256_file, write_bundle
 from prostatedx.models.prostatedx_mm import ModelConfig, ProstateDxMM
+from prostatedx.preprocess.config import PREPROCESS_VERSION, PreprocessConfig
 from prostatedx.utils.logging import get_logger, log_fields
 from prostatedx.utils.seeding import seed_everything
 
@@ -32,6 +36,24 @@ def _load_checkpoint(path: Path) -> ProstateDxMM:
     return module.net
 
 
+def load_preprocess_config(path: Path) -> PreprocessConfig:
+    """PreprocessConfig from a sidecar (``config`` block) or a bare config JSON.
+
+    Raises if the version differs from this code's: the service would refuse the bundle anyway.
+    """
+    doc = json.loads(path.read_text())
+    doc = doc.get("config", doc)
+    names = {f.name for f in fields(PreprocessConfig)}
+    unknown = set(doc) - names
+    if unknown:
+        raise ValueError(f"unknown preprocessing keys {sorted(unknown)}")
+    kw: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in doc.items()}
+    cfg = PreprocessConfig(**kw)
+    if cfg.version != PREPROCESS_VERSION:
+        raise ValueError(f"preprocessing {cfg.version} != code {PREPROCESS_VERSION}")
+    return cfg
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """CLI entry point."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -40,12 +62,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     src.add_argument("--checkpoint", type=Path, help="Lightning checkpoint of a trained run")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--name", default=None, help="model name (default: dummy-untrained)")
+    ap.add_argument(
+        "--preprocess",
+        type=Path,
+        help="preprocessing settings the model was trained on: a sidecar JSON of its training "
+        "data (its `config` block) or a PreprocessConfig JSON. Required with --checkpoint.",
+    )
     ap.add_argument("--calibration", type=Path, help="PlattCalibrator JSON (train.calibration)")
     ap.add_argument("--operating-points", type=Path, help="JSON list of operating points")
     ap.add_argument("--mlflow-run-id", default=None)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args(argv)
 
+    if args.checkpoint and not args.preprocess:
+        ap.error("--checkpoint needs --preprocess (the training data's preprocessing settings)")
     seed_everything(args.seed)
     source: dict[str, object]
     if args.random_init:
@@ -68,6 +98,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     bundle = write_bundle(
         net,
         args.out,
+        preprocess=load_preprocess_config(args.preprocess) if args.preprocess else None,
         trained=not args.random_init,
         model_name=name,
         calibration=calibration,

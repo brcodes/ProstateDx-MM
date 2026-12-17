@@ -40,6 +40,14 @@ class RawOutputs:
     case_logit: float
 
 
+def stable_sigmoid(z: float) -> float:
+    """1 / (1 + e^-z) without overflow for large |z|."""
+    if z >= 0:
+        return 1.0 / (1.0 + math.exp(-z))
+    e = math.exp(z)
+    return e / (1.0 + e)
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -159,7 +167,7 @@ class ModelBundle:
         cal = self.meta.get("calibration")
         if not cal:
             return None
-        return 1.0 / (1.0 + math.exp(-(float(cal["a"]) * logit + float(cal["b"]))))
+        return stable_sigmoid(float(cal["a"]) * logit + float(cal["b"]))
 
     def operating_points(self) -> list[dict[str, Any]]:
         """Pre-specified operating points on the calibrated probability."""
