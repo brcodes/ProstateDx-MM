@@ -51,6 +51,7 @@ make test              # unit tests (fast, CPU, synthetic data) — run before e
 make test-integration  # small real-data subset from development folds
 make test-conformance  # DICOM path vs MHA path on overlapping ProstateX cases
 make data-fetch        # download + md5-verify PI-CAI + Prostate158 (pins Zenodo md5s on first run); pin picai_labels
+make data-fetch-p158   # Prostate158 only (md5-verified); data-facts then audits it (counts/metadata only)
 make modal-setup       # one-time Modal login in the dev container (token → host ~/.modal.toml)
 make modal-check       # which Modal credentials the container sees (no secrets printed)
 make modal-hello       # Modal hello-GPU smoke test in the dev container (L4, ~cents)
@@ -126,7 +127,7 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
 - **Spacing:** T2W spacing varies (3.0×0.5×0.5 is most common, then 3.6×0.3×0.3 and 3.0×0.342×0.342). The baseline's naive center crop misses off-center glands; we crop on the gland.
 - **ADC units and HBV availability differ by vendor/site.** Normalize units explicitly. Compute HBV from multi-b DWI only by the documented convention.
 - **ProstateX ⊂ PI-CAI** (328 cases). Use ProstateX DICOM only for conformance tests and demos, never as extra training data or as an "external test."
-- **Prostate158:** Charité Berlin, Siemens 3T, 158 studies, **no PSA**, so it is evaluated through the image-only path. Its lesion annotations follow a different convention (reportedly PI-RADS ≥ 4 lesions only). Derive case labels exactly as documented in `DATA.md`, and don't compare its lesion AP naively with PI-CAI's.
+- **Prostate158:** Charité Berlin, Siemens 3T, 158 studies, **no PSA**, so it is evaluated through the image-only path. Per the data article (PMC9679750): 102 histologically verified PCa patients + 56 controls; grade groups reported only in aggregate (GGG1 11, GGG2 37, GGG3 24, GGG4 21, GGG5 9), **no per-case ISUP**; tumor masks only for PI-RADS ≥ 4 lesions; DWI is b = 1000 only (PI-CAI HBV is usually higher); data sharing prohibited. So an exact ISUP ≥ 2 case label is not derivable: see ADR-0007. The only pre-unlock reader is `prostatedx.data.external.audit_prostate158` (IDs + aggregate counts); everything else uses `load_case`, which requires the unlock. Don't compare its lesion AP naively with PI-CAI's.
 - `picai_eval` expects detection maps with non-overlapping connected components and **one confidence per component**. Use its lesion-extraction utility to convert softmax maps.
 - Grand Challenge input folder names follow the PI-CAI interface (e.g., `/input/images/transverse-t2-prostate-mri`, `/input/clinical-information-prostate-mri.json`). Copy the exact names and keys from the official baseline container code, not from memory.
 
@@ -151,5 +152,6 @@ Current notes / blockers:
 - P0 (17 Dec 2026): scaffold, dev Dockerfile, CI, pre-commit data guard, `data-fetch`, `data-facts`, LICENSES, ADR-0001..0005, leakage guard + test lock (with unit tests) are in. Plan §1 re-verified against picai_labels @ ce4a4723 and picai_baseline folds (counts and patient-disjointness match).
 - P0 remaining: run `make build && make data-fetch && make data-facts` on the Mac (commit the pinned `data_manifests/zenodo/*.json` and regenerated `docs/DATA.md`); confirm Prostate158 license, label derivation, positives and b-values; `make modal-hello`.
 - 17 Dec 2026: dropped all PI-CAI leaderboard submissions and the access request (ADR-0006). Evidence = locked fold 4 + Prostate158.
+- Prostate158 P0 code in (fetch target, lock, audit, ADR-0007 proposed). Open: B's choice of the Prostate158 case label (ADR-0007); run `make data-fetch-p158 && make data-facts` after PI-CAI finishes and commit `data_manifests/external/prostate158.json`, `data_manifests/zenodo/*`, `docs/DATA.md`.
 - Docker Desktop on macOS needs Full Disk Access to bind-mount `/Volumes/...` (README).
 - Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.

@@ -216,49 +216,50 @@ def inventory_images(images_dir: Path, folds: dict[int, list[str]]) -> str:
     )
 
 
-def _nii(path: Path) -> Any:
-    """Lazy NIfTI load (header + memory-mapped data); nibabel's stubs are incomplete."""
-    import nibabel as nib
-
-    return nib.load(path)
-
-
 def prostate158_facts(root: Path) -> str:
-    """Phase 0 open items for Prostate158: inventory, license, positives, DWI/ADC header facts.
+    """Phase 0 open items for Prostate158 via the sanctioned audit (counts and metadata only).
 
-    Positives = cases whose tumor mask has any foreground voxel (count only). The case-level
-    csPCa (ISUP >= 2) derivation must still be confirmed against the data article and README.
+    Also writes the commit-safe external manifest (case IDs + license fields).
     """
-    out = ["## Prostate158 (LOCKED external test — counts and metadata only)\n"]
-    for part in ("train", "test"):
-        d = root / "prostate158" / part
-        if not d.exists():
-            out.append(f"- `{part}`: not downloaded\n")
-            continue
-        csvs = sorted(d.rglob("*.csv"))
-        out.append(f"### {part}\n")
-        for c in csvs:
-            df = pd.read_csv(c)
-            out.append(f"- `{c.relative_to(d)}`: {len(df)} rows; columns {list(df.columns)}\n")
-        cases = sorted({p.parent for p in d.rglob("*.nii*")})
-        out.append(f"- case folders with NIfTI files: {len(cases)}\n")
-        n_pos = n_tumor_files = 0
-        dwi_shapes: Counter[str] = Counter()
-        for case in cases:
-            tumors = [p for p in case.glob("*tumor*.nii*")]
-            n_tumor_files += bool(tumors)
-            if any(np.asarray(_nii(t).dataobj).any() for t in tumors):
-                n_pos += 1
-            for dwi in case.glob("dwi*.nii*"):
-                dwi_shapes[str(_nii(dwi).header.get_data_shape())] += 1
-        out.append(
-            f"- cases with a tumor mask file: {n_tumor_files}; with non-empty tumor mask: "
-            f"{n_pos}\n- DWI header shapes: {dict(dwi_shapes)} (4th dim > 1 ⇒ multi-b)\n"
-        )
+    from prostatedx.data.external import audit_prostate158, write_manifest
+
+    audits, ids = audit_prostate158(root)
+    lic: dict[str, Any] = {}
     for rec in ("6481141", "6592345"):
-        lic = MANIFEST_DIR / "zenodo" / f"{rec}.license.json"
-        if lic.exists():
-            out.append(f"- Zenodo {rec} license (record metadata): `{lic.read_text().strip()}`\n")
+        f = MANIFEST_DIR / "zenodo" / f"{rec}.license.json"
+        if f.exists():
+            lic[rec] = json.loads(f.read_text()).get("license")
+    out = ["## Prostate158 (LOCKED external test — counts and metadata only)\n"]
+    if not ids:
+        out.append("_not downloaded (`make data-fetch-p158`)_\n")
+        return "\n".join(out)
+    write_manifest(ids, lic)
+    out.append(
+        f"Case IDs: `data_manifests/external/prostate158.json`. Zenodo license field: `{lic}`.\n"
+    )
+    rows = [
+        {
+            "split": a.split,
+            "cases": a.n_cases,
+            "any reader-1 tumor mask (PI-RADS >= 4)": a.n_any_tumor_reader1,
+            "reader 1 and 2": a.n_tumor_reader1_and_reader2,
+            "DWI ndim": a.dwi_ndim,
+            "missing images": a.missing_images or "none",
+        }
+        for a in audits
+    ]
+    out.append(md_table(rows))
+    for a in audits:
+        out.append(
+            f"\n**{a.split}** — tumor files present: {a.tumor_file_present}; CSVs: {a.csv_files}; "
+            f"spacing (x,y,z mm): {a.spacing_mm}; NIfTI descrip: {a.nifti_descrip or 'empty'}; "
+            f"other files: {a.other_files or 'none'}\n"
+        )
+    out.append(
+        "\nLabel derivation is NOT final: per-case Gleason grade groups are not published, and "
+        "tumor masks cover PI-RADS >= 4 lesions only. The SAP fixes the case label (see "
+        "`docs/adr/0007-prostate158-case-label.md`).\n"
+    )
     return "\n".join(out)
 
 

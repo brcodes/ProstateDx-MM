@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import zipfile
 from pathlib import Path
@@ -181,6 +182,9 @@ def main(argv: list[str] | None = None) -> None:
     root = data_root()
     with requests.Session() as session:
         session.headers["User-Agent"] = "prostatedx-data-fetch"
+        token = os.environ.get("ZENODO_TOKEN", "").strip()
+        if token:  # only needed if a record turns out to be restricted; never logged
+            session.params = {"access_token": token}
         for name in args.only:
             if name == "picai_labels":
                 fetch_picai_labels(sources["picai_labels"], root)

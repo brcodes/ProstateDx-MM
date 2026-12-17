@@ -6,7 +6,7 @@
 | PI-CAI labels + marksheet | `DIAGNijmegen/picai_labels` @ `ce4a4723` | CC BY-NC 4.0 | LICENSE file at pinned commit (17 Dec 2026) | Same as above |
 | picai_baseline (official splits) | GitHub @ `2f31d8e7` | Apache-2.0 | LICENSE file at pinned commit (17 Dec 2026) | Split IDs copied to `data_manifests/splits/` with attribution |
 | picai_prep, picai_eval | GitHub | Apache-2.0 | Plan §1; re-check when added (P2/P4) | Library use |
-| Prostate158 images | Zenodo 6481141 + 6592345 | **To confirm**: the Zenodo record page shows no license text (checked 17 Dec 2026); data article is CC BY 4.0; code repo `kbressem/prostate158` is MIT | `make data-fetch` records the API license field | External evaluation only; no redistribution of data |
+| Prostate158 images + masks | Zenodo 6481141 + 6592345 | **No data license stated.** The Zenodo record page shows none (checked 17 Dec 2026); the data article (PMC9679750) is CC BY 4.0 as an *article* and states that sharing of the data is prohibited. Code repo `kbressem/prostate158` is MIT. | `make data-fetch` records the Zenodo API license field in `data_manifests/zenodo/<record>.license.json`; re-check then | Evaluation use only. Never redistribute images, masks or derived per-case outputs; publish only aggregate metrics with citation of the data article and Adams et al. 2022 (Comput Biol Med 148:105817). |
 | ProstateX DICOM | TCIA / IDC | **To verify on TCIA** (P2) | — | Conformance tests and demo only |
 | Bosma22b gland masks | in `picai_labels` | CC BY-NC 4.0 | as labels | Training target for the gland head |
 

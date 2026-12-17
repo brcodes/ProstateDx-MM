@@ -85,6 +85,7 @@ Notes:
   - **No PSA**, so it tests the image-only path, which modality dropout makes possible.
   - Its lesion annotations follow a different convention from PI-CAI's ISUP ≥ 2 delineations; reportedly only PI-RADS ≥ 4 lesions are annotated.
   - Phase 0 must confirm: the dataset license, how a case-level csPCa (ISUP ≥ 2) label can be derived, the number of positives, and the DWI b-values (for HBV).
+  - Checked 17 Dec 2026 against the data article (PMC9679750): 102 histology-verified PCa + 56 controls; grade groups only in aggregate (GGG1 11, GGG2 37, GGG3 24, GGG4 21, GGG5 9), no per-case ISUP; tumor masks for PI-RADS ≥ 4 lesions only; DWI kept at b = 1000 only; no data license, sharing prohibited. **An exact ISUP ≥ 2 case label is not derivable from the release**; the case label is decided in ADR-0007. Counts on the downloaded files come from `make data-facts`.
 
 ---
 
