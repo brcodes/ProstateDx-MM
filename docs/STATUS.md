@@ -53,7 +53,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   (`make train-targets`, parity-tested against the pipeline), Platt calibration, Hydra configs +
   experiments, MLflow (SQLite) + provenance + dataset fingerprint, Modal `train` entrypoint
   (dry run by default, cost guardrail, timeout) and dev-only data upload. `fast_dev_run` on
-  synthetic data runs in CI. ADR-0010 (architecture + recipe) proposed. Open: after GATE 2 run
+  synthetic data runs in CI. ADR-0010 (architecture + recipe) accepted by B. Open: after GATE 2 run
   `make train-targets` and `make train-bringup` on the Mac (measure s/step), upload dev-fold data
   to Modal, then ask for cost approval for `mm_fold0` + `img_fold0`; GATE 3 review (recipe,
   gland-volume tolerance in ADR-0003, multimodal vs image-only on fold 0).

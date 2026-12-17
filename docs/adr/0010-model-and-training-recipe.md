@@ -1,8 +1,9 @@
 # 0010 — Model architecture and starting training recipe (WS3)
 
-- Status: proposed (provisional on GATE 2; the recipe is confirmed or changed by the WS3 fold-0
-  GPU runs before GATE 3)
+- Status: accepted (the recipe may still be tuned by the WS3 fold-0 GPU runs before GATE 3; any
+  change is recorded here)
 - Date: 2026-12-17
+- Decided by: B (approved ADR-0010, 17 Dec 2026)
 
 ## Context
 PROJECT_PLAN §2.4 fixes the model's shape (one 3D U-Net, lesion head A, gland head B → volume →
