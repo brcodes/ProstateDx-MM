@@ -166,3 +166,12 @@ def test_dry_run_downloads_nothing(tmp_path: Path) -> None:
     )
     assert s["n_patients"] == 3 and s["n_series"] == 7 and client.downloads == []
     assert not (tmp_path / "p.json").exists()
+
+
+def test_fetch_rejects_a_revised_idc_version_of_a_pinned_series(tmp_path: Path) -> None:
+    pin = tmp_path / "pin.json"
+    px.fetch(tmp_path / "px", patients=["ProstateX-0001"], pin_path=pin, client=FakeClient())
+    revised = FakeClient()
+    revised.index.loc[revised.index.SeriesInstanceUID == "se1a", "crdc_series_uuid"] = "uuid-v2"
+    with pytest.raises(px.IntegrityError, match="already pinned under IDC uuid uuid-se1a"):
+        px.fetch(tmp_path / "px", patients=["ProstateX-0001"], pin_path=pin, client=revised)

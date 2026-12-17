@@ -143,6 +143,17 @@ def pin_or_check(pin: dict[str, Any], uuid: str, entry: dict[str, Any]) -> str:
     """Add a new series to ``pin`` or check it against its pin. Returns "pinned" or "ok"."""
     old = pin["series"].get(uuid)
     if old is None:
+        clash = [
+            u
+            for u, e in pin["series"].items()
+            if e.get("SeriesInstanceUID") == entry.get("SeriesInstanceUID")
+        ]
+        if clash:
+            raise IntegrityError(
+                f"series is already pinned under IDC uuid {clash[0]}; IDC now serves it as "
+                f"{uuid} (a revised version). Stop and review (CLAUDE.md rule 12) before "
+                "re-pinning."
+            )
         pin["series"][uuid] = entry
         return "pinned"
     for key in ("SeriesInstanceUID", "n_files", "digest_sha256"):
