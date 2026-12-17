@@ -146,3 +146,11 @@ def test_delong_and_bootstrap_variances_agree_for_independent_studies() -> None:
 def test_delong_needs_both_classes() -> None:
     with pytest.raises(ValueError):
         delong_covariance(np.ones(5), np.arange(5.0))
+
+
+def test_delong_rejects_singleton_class() -> None:
+    """One study in a class makes the covariance undefined, not zero."""
+    with pytest.raises(ValueError):
+        delong_paired_test(np.array([1, 0]), np.array([0.9, 0.1]), np.array([0.1, 0.9]))
+    with pytest.raises(ValueError):
+        delong_auc_ci(np.array([1, 0, 0, 0]), np.array([0.9, 0.1, 0.2, 0.3]))

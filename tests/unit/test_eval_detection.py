@@ -117,3 +117,25 @@ def test_duplicate_subject_ids_rejected() -> None:
     dets, labels, _ = _three_cases()
     with pytest.raises(ValueError):
         evaluate_detection(dets, labels, ["a", "a", "b"])
+
+
+def test_count_mismatch_rejected() -> None:
+    """picai_eval zips its inputs; a missing prediction must not silently shrink the cohort."""
+    dets, labels, ids = _three_cases()
+    with pytest.raises(ValueError, match="count mismatch"):
+        evaluate_detection(dets[:2], labels, ids)
+
+
+def test_sensitivity_at_fp_with_ties_matches_brute_force() -> None:
+    rng = np.random.default_rng(0)
+    flat = [(int(rng.random() < 0.4), float(np.round(rng.random(), 1)), 0.0) for _ in range(300)]
+    flat += [(1, 0.0, 0.0)] * 5  # missed lesions
+    arr = np.array(flat)
+    n_les = int(arr[:, 0].sum())
+    for f in (0.0, 0.1, 0.5, 2.0):
+        best = 0.0
+        for th in np.unique(arr[arr[:, 1] > 0, 1]):
+            above = arr[:, 1] >= th
+            if ((above) & (arr[:, 0] == 0)).sum() / 100 <= f:
+                best = max(best, ((above) & (arr[:, 0] == 1)).sum() / n_les)
+        assert lesion_sensitivity_at_fp(flat, 100, f) == pytest.approx(best)

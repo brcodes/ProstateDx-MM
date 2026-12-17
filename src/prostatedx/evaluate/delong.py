@@ -47,8 +47,9 @@ def _structural_components(
     """AUCs (k,), V10 (k, m) over positives and V01 (k, n) over negatives for k score rows."""
     pos = np.asarray(y).astype(bool)
     m, n = int(pos.sum()), int((~pos).sum())
-    if m == 0 or n == 0:
-        raise ValueError("DeLong needs at least one positive and one negative study")
+    if m < 2 or n < 2:
+        # with one study in a class the structural-component covariance is undefined
+        raise ValueError("DeLong needs at least two positive and two negative studies")
     k = scores.shape[0]
     aucs = np.empty(k)
     v10 = np.empty((k, m))
@@ -69,8 +70,8 @@ def delong_covariance(
     s = np.vstack([np.asarray(sc, dtype=np.float64) for sc in scores])
     aucs, v10, v01 = _structural_components(np.asarray(y), s)
     m, n = v10.shape[1], v01.shape[1]
-    s10 = np.atleast_2d(np.cov(v10)) if m > 1 else np.zeros((len(aucs), len(aucs)))
-    s01 = np.atleast_2d(np.cov(v01)) if n > 1 else np.zeros((len(aucs), len(aucs)))
+    s10 = np.atleast_2d(np.cov(v10))
+    s01 = np.atleast_2d(np.cov(v01))
     return aucs, s10 / m + s01 / n
 
 

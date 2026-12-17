@@ -48,7 +48,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   patient-clustered bootstrap, DeLong, `picai_eval` wrappers (AP, ranking score, lesion
   sensitivity at FP/case, permutation test), OOF-fixed operating points, calibration, decision
   curves, subgroup / PSA-availability / PI-RADS 3 analyses, biopsies avoided vs the PSAD
-  rule, gland Dice / HD95 / Bland–Altman, Prostate158 metrics per ADR-0007, figures; 51
+  rule, gland Dice / HD95 / Bland–Altman, Prostate158 metrics per ADR-0007, figures; 56
   known-answer unit tests. Open: WS4 4-fold CV × 3 seeds and ablations (after GATE 3), the
   CV/OOF driver that writes these outputs with provenance, `docs/SAP.md` freezing the
   choices listed in EVALUATION.md, `sap-v1`; WS5 the one-time runs after unlock.

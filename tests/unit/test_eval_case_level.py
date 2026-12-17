@@ -175,3 +175,18 @@ def test_case_level_report_and_compare_models() -> None:
     assert comp[0]["a"] == "image_only" and comp[0]["b"] == "multimodal"
     assert comp[0]["paired_bootstrap"]["delta"] == pytest.approx(comp[0]["delong"]["delta"])
     assert comp[0]["paired_bootstrap"]["delta"] > 0
+
+
+def test_calibration_fit_near_zero_and_one_converges() -> None:
+    """Review finding: an undamped Newton step diverged here. Not separable, so the
+    intercept is finite: 3.749 (with slope fixed at 1)."""
+    p = np.r_[np.full(10, 0.99), np.full(10, 0.01)]
+    y = np.r_[[1] * 7 + [0] * 3, [1] * 6 + [0] * 4]
+    c = calibration_report(y, p)
+    assert c["calibration_fit_converged"] is True
+    assert c["calibration_intercept"] == pytest.approx(3.749, abs=1e-3)
+
+
+def test_reliability_curve_constant_predictions_keep_one_bin() -> None:
+    t = reliability_curve([0, 1], [0.5, 0.5])
+    assert len(t) == 1 and t["n"].iloc[0] == 2 and t["observed_rate"].iloc[0] == 0.5

@@ -35,23 +35,40 @@ def logistic_fit(
     max_iter: int = 100,
     tol: float = 1e-10,
 ) -> npt.NDArray[np.float64]:
-    """Unpenalized logistic regression by IRLS. ``x`` must include an intercept column.
+    """Unpenalized logistic regression by damped Newton-Raphson (IRLS with step-halving on the
+    log-likelihood). ``x`` must include an intercept column.
 
     Returns coefficients. Raises if the fit does not converge (e.g. perfect separation).
     """
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
     off = np.zeros(len(y)) if offset is None else np.asarray(offset, dtype=float)
+
+    def loglik(b: npt.NDArray[np.float64]) -> float:
+        eta = x @ b + off
+        return float(np.sum(y * eta - np.logaddexp(0.0, eta)))
+
     beta = np.zeros(x.shape[1])
+    ll = loglik(beta)
     for _ in range(max_iter):
-        eta = np.clip(x @ beta + off, -30, 30)
-        mu = 1 / (1 + np.exp(-eta))
+        mu = 1 / (1 + np.exp(-(x @ beta + off)))
         w = mu * (1 - mu)
         grad = x.T @ (y - mu)
         hess = x.T @ (x * w[:, None])
         step = np.linalg.solve(hess, grad)
-        beta = beta + step
-        if np.max(np.abs(step)) < tol:
+        # Step-halving on the log-likelihood: a full Newton step can overshoot badly when
+        # predictions sit near 0 or 1 (e.g. all p in {0.01, 0.99}).
+        t = 1.0
+        while t > 1e-10:
+            cand = beta + t * step
+            ll_cand = loglik(cand)
+            if ll_cand >= ll - 1e-12:
+                break
+            t /= 2
+        else:
+            raise RuntimeError("logistic fit: no ascent step found")
+        beta, ll = cand, ll_cand
+        if np.max(np.abs(t * step)) < tol:
             return beta
     raise RuntimeError("logistic fit did not converge (separation?)")
 
@@ -112,6 +129,8 @@ def reliability_curve(
     p = np.asarray(prob, dtype=float)
     if strategy == "quantile":
         edges = np.unique(np.quantile(p, np.linspace(0, 1, n_bins + 1)))
+        if edges.size < 2:  # constant predictions: one bin holding every study
+            edges = np.array([edges[0], edges[0]])
     elif strategy == "uniform":
         edges = np.linspace(0, 1, n_bins + 1)
     else:

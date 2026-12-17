@@ -86,11 +86,18 @@ def evaluate_detection(
     """
     pe = _quiet_import("picai_eval")
     subjects = list(subject_ids)
+    dets, trues = list(y_det), list(y_true)
     if len(set(subjects)) != len(subjects):
         raise ValueError("subject_ids must be unique")
+    if not (len(dets) == len(trues) == len(subjects)):
+        # picai_eval zips its inputs and would silently drop studies past the shortest one
+        raise ValueError(
+            f"count mismatch: {len(dets)} detection maps, {len(trues)} labels, "
+            f"{len(subjects)} subject IDs"
+        )
     metrics = pe.evaluate(
-        y_det=list(y_det),
-        y_true=list(y_true),
+        y_det=dets,
+        y_true=trues,
         subject_list=subjects,
         min_overlap=min_overlap,
         num_parallel_calls=num_parallel_calls,
@@ -120,12 +127,16 @@ def lesion_sensitivity_at_fp(
     n_lesions = int(is_lesion.sum())
     if n_lesions == 0 or n_cases == 0:
         return float("nan")
-    best = 0.0
-    for th in np.unique(conf[conf > 0]):
-        above = conf >= th
-        fp = int((above & ~is_lesion).sum())
-        if fp / n_cases <= fp_per_case:
-            best = max(best, int((above & is_lesion).sum()) / n_lesions)
+    # Sort once (descending); evaluate only at the last row of each tied-confidence block.
+    keep = conf > 0
+    c, les = conf[keep], is_lesion[keep]
+    order = np.argsort(-c, kind="stable")
+    c, les = c[order], les[order]
+    tp = np.cumsum(les)
+    fp = np.cumsum(~les)
+    block_end = np.r_[c[1:] != c[:-1], True] if c.size else np.zeros(0, dtype=bool)
+    ok = block_end & (fp / n_cases <= fp_per_case)
+    best = float(tp[ok].max()) / n_lesions if ok.any() else 0.0
     return best
 
 
