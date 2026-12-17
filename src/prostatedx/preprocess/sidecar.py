@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from functools import cache
 from pathlib import Path
@@ -52,6 +53,13 @@ def code_version(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
 
     sha = git("rev-parse", "HEAD")
     status = git("status", "--porcelain", "--untracked-files=no")
+    if sha is None and os.environ.get("PROSTATEDX_GIT_SHA"):
+        # images built without .git (serve) record the SHA as a build arg
+        return {
+            "package_version": PACKAGE_VERSION,
+            "git_sha": os.environ["PROSTATEDX_GIT_SHA"],
+            "git_dirty": None,
+        }
     return {
         "package_version": PACKAGE_VERSION,
         "git_sha": sha or "unknown",

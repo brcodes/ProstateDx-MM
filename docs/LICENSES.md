@@ -20,6 +20,13 @@
 | Hydra 1.3.8 / OmegaConf 2.3 | PyPI | MIT / BSD-3-Clause | Installed package metadata (WS3) | Library use (configs) |
 | MLflow 3.18 | PyPI `mlflow` | Apache-2.0 | Installed package metadata (WS3) | Library use (tracking; telemetry disabled by default in `prostatedx/__init__.py`) |
 | PI-CAI U-Net baseline recipe (focal loss, Adam/poly LR, augmentation ranges) | `picai_baseline` @ `2f31d8e7` | Apache-2.0 | Source files at the pinned commit (17 Dec 2026, WS3) | Hyperparameters re-used (ADR-0010); no code copied |
+| FastAPI 0.168, Uvicorn 0.58, python-multipart 0.0.36 | PyPI | MIT / BSD-3-Clause / Apache-2.0 | Installed package metadata (17 Dec 2026, WS6) | Library use (serving) |
+| ONNX Runtime 1.32 (CPU) | PyPI `onnxruntime` | MIT | Installed package metadata (WS6) | Library use (inference in the serve image) |
+| ONNX 1.23, onnxscript 0.7 | PyPI | Apache-2.0 / MIT | Installed package metadata (WS6) | Export only (dev image) |
+| highdicom 0.29.1 | PyPI | MIT | Installed package metadata (WS6) | Library use (DICOM SEG + SR writing) |
+| dicomweb-client 0.61.2 | PyPI | MIT | Installed package metadata (WS6) | Library use (WADO-RS / STOW-RS / QIDO-RS) |
+| httpx2 2.18 | PyPI | BSD-3-Clause | Installed package metadata (WS6) | Dev only (Starlette test client) |
+| Orthanc (`orthancteam/orthanc:26.12.0` Docker image, with its DICOMweb and OHIF plugins) | Docker Hub | Orthanc core GPL-3.0; plugins GPL/AGPL family, OHIF viewer MIT (from the Orthanc project's published licensing; **not re-checked from the image in this session**) | Check the image's bundled license files on first `make serve` | Run unmodified as a separate container in the local sandbox and talked to over HTTP only; never linked into or shipped with our code or images |
 | Bosma22b gland masks | in `picai_labels` | CC BY-NC 4.0 | as labels | Training target for the gland head |
 
 ## Our outputs
@@ -28,4 +35,4 @@
 - **Model weights** (Hugging Face, WS6): CC BY-NC 4.0, inherited from PI-CAI. The model card will say so.
 - **Docs/figures**: Apache-2.0 unless they reproduce dataset content, in which case CC BY-NC 4.0 with attribution.
 
-Python dependency licenses are listed from `uv.lock` in WS6 (SBOM via `syft`).
+Python dependency licenses of the serve image are listed in its SPDX SBOM, which CI writes with `anchore/sbom-action` (syft) on every run (job `docker-serve`, artifact `prostatedx-serve.spdx.json`).

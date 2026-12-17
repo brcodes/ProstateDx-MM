@@ -207,6 +207,17 @@ def load_dicom_study(root: Path, seq_map: SequenceMap, key: str | None = None) -
     Missing or unreadable sequences become ``None`` with a reason code in
     ``meta["io_issues"]``; the preprocessing QC gate turns them into rejections.
     """
+    return read_dicom_study(root, seq_map, key)[0]
+
+
+def read_dicom_study(
+    root: Path, seq_map: SequenceMap, key: str | None = None
+) -> tuple[RawStudy, dict[str, DicomSeries]]:
+    """Like :func:`load_dicom_study`, but also return the selected series (by mapping name).
+
+    The service needs the T2W series' files to write DICOM SEG/SR that reference the source
+    instances; everything else uses :func:`load_dicom_study`.
+    """
     series = scan_dicom_dir(root)
     chosen = select_series(series, seq_map)
     issues: list[str] = []
@@ -263,7 +274,7 @@ def load_dicom_study(root: Path, seq_map: SequenceMap, key: str | None = None) -
         "dicom study read",
         extra=log_fields(study=study_key, mapped=sorted(chosen), issues=issues),
     )
-    return RawStudy(
+    raw = RawStudy(
         key=study_key,
         t2w=images["t2w"],
         adc=images["adc"],
@@ -271,3 +282,4 @@ def load_dicom_study(root: Path, seq_map: SequenceMap, key: str | None = None) -
         source="dicom",
         meta=meta,
     )
+    return raw, chosen
