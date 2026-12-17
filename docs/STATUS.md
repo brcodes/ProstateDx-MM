@@ -17,7 +17,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS6 | Serving and deployment | 60% | provisional | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serving` | 2026-12-17 |
-| WS7 | Docs and presentation | 10% | in progress | GATE 5 for any reported result | — | `ws7-docs` | 2026-12-17 |
+| WS7 | Docs and presentation | 40% | in progress (result cells provisional) | GATE 5 for any reported result | — | `ws7-docs` | 2026-12-17 |
 
 ## What is done / open per workstream
 
@@ -79,7 +79,20 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   OHIF overlay), pin base images by digest, CPU latency on the Mac mini, then after GATE 5:
   trained bundle with calibration + operating points, GATE 6 run, and (with B's go-ahead)
   Hugging Face weights, GHCR images, release + DOI.
-- **WS7** — done: README skeleton. Open: everything else.
+- **WS7** — done (structure and design content; every result cell is `PENDING` until GATE 5):
+  `INTENDED_USE.md` (intended-use statement, context of use, why it would be SaMD, claims the
+  evidence can and cannot support), `PRIVACY_SECURITY.md` (data inventory, STRIDE threat model
+  with in-place vs WS6-planned controls, PHI rules, HIPAA/GDPR obligations),
+  `REGULATORY_NOTES.md` (GMLP 10-principle mapping, IEC 62304 / ISO 14971 awareness, hazard
+  table H1–H11, PCCP-style change plan, EU AI Act timing; guidance versions checked 17 Dec
+  2026), `MODEL_CARD.md` (skeleton with placeholders), `checklists/TRIPOD_AI.md` (52 subitems)
+  and `checklists/CLAIM_2024.md` (44 items) mapped to where each will be answered, README
+  restructure (60-second summary, results table placeholder, architecture, docs index), and
+  `tests/unit/test_docs_ws7.py` (notice present, checklists complete, no numbers in the model
+  card before RESULTS.md). Open: fill results after GATE 5 (README, model card, checklists),
+  demo GIF (after WS6), optional technical report and video, final regulatory/hazard review
+  once fold-4 numbers exist; the GATE 3 gland-volume tolerance referenced in the hazard table
+  is not yet written down (ADR-0003).
 
 ## Gate log (dated; passes and failures)
 
