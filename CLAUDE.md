@@ -59,7 +59,7 @@ make modal-hello       # Modal hello-GPU smoke test in the dev container (L4, ~c
 make data-facts        # marksheet profile, fold composition, sequence inventory → docs/DATA.md
 make labels-flow       # check case labels (dev folds) + write the study flow into docs/LABELS.md (after GATE 0)
 make clinical-baseline # clinical-only LR + PSAD rules, folds 0–3 CV → $PROSTATEDX_DATA/runs (clean tree; ARGS="--experiment scratch" otherwise)
-make publish-results RUN_DIR=<run dir>  # aggregates of an official run -> results/<exp>/<run_id>/ (ARGS="--dry-run"); then a RESULTS.md entry, one commit
+make publish-results RUN_DIR=runs/<experiment>/<run_id>  # aggregates of an official run -> results/<exp>/<run_id>/ (ARGS="--dry-run"); then a RESULTS.md entry, one commit
 make preprocess        # preprocess locally: ARGS="--limit 3", then 30, then all (+ --workers 4); writes NIfTI + sidecars + qc_table.csv
 make train-targets     # lesion targets on the crop grid, dev folds only (after preprocess)
 make train-smoke       # CPU fast_dev_run on synthetic data (experiment=scratch)
@@ -116,7 +116,7 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
   - Prove the training loop on the Mac (tiny crops, 2 batches, `trainer.fast_dev_run`) before any GPU job.
   - Prove preprocessing on 3 studies, then on 30, then on all.
   - Run one fold before full CV.
-- **Publish official run summaries to git** (`results/README.md`). When a run you produced or asked B to run is official (not scratch, `git_dirty: false`) and its numbers will be cited, end your reply with: "Run ready to publish: `make publish-results RUN_DIR=$PROSTATEDX_DATA/runs/<experiment>/<run_id>`", then add the `docs/RESULTS.md` entry citing the `results/...` path and commit both as `exp: publish <experiment> <run_id>`. Only aggregates are committed (allowlist enforced by the publisher and `check_no_data.py`); per-case outputs, checkpoints and images stay in `$PROSTATEDX_DATA/runs`. Fold-4 and Prostate158 results are published exactly once, after `sap-v1`, with `locked_cohorts` (`picai_fold4`, `prostate158`) declared in the run's provenance.
+- **Publish official run summaries to git** (`results/README.md`). When a run you produced or asked B to run is official (not scratch, `git_dirty: false`) and its numbers will be cited, end your reply with: "Run ready to publish: `make publish-results RUN_DIR=runs/<experiment>/<run_id>`", then add the `docs/RESULTS.md` entry citing the `results/...` path and commit both as `exp: publish <experiment> <run_id>`. Only aggregates are committed (allowlist enforced by the publisher and `check_no_data.py`); per-case outputs, checkpoints and images stay in `$PROSTATEDX_DATA/runs`. Fold-4 and Prostate158 results are published exactly once, after `sap-v1`, with `locked_cohorts` (`picai_fold4`, `prostate158`) declared in the run's provenance.
 - **Every run is reproducible.** Hydra config + seed + git SHA + data manifest hash + `picai_labels` commit are logged to MLflow automatically (`utils.provenance`). Refuse to launch from a dirty tree unless `+experiment=scratch`. Use ≥ 3 seeds for any method you'll compare formally (the `picai_eval` permutation test compares across trained instances).
 - **Decisions → ADRs** in `docs/adr/NNNN-title.md`: context, decision, alternatives, consequences.
 - **Docs move with code.** Update DATA, LABELS, PREPROCESSING, SEQUENCE_MAPPING, MODEL_CARD, DEPLOYMENT, etc. in the same commit as behavior changes.

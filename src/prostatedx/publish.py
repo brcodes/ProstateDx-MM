@@ -32,6 +32,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -49,8 +50,9 @@ log = get_logger(__name__)
 
 #: Aggregate files that may be committed. Anything else in a run directory is withheld (hashed).
 ALLOWED_FILES = ("metrics.json", "provenance.json", "timing.json", "mlflow.json")
-#: Files a run must have to be published.
-REQUIRED_FILES = ("metrics.json", "provenance.json")
+#: Files a run must have to be published, plus at least one other allowlisted file (an eval or
+#: baseline run has ``metrics.json``; a training run has ``timing.json`` / ``mlflow.json``).
+REQUIRED_FILES = ("provenance.json",)
 #: Name of the record the publisher writes next to the copied files.
 RECORD = "PUBLISHED.json"
 #: Largest allowed file (bytes). Aggregates are small; a big file is a per-case table.
@@ -157,19 +159,25 @@ def check_aggregate(path: Path) -> None:
     size = path.stat().st_size
     if size > MAX_FILE_BYTES:
         raise PublishError(f"{path.name}: {size} bytes > {MAX_FILE_BYTES} (per-case table?)")
-    text = path.read_text(encoding="utf-8")
+    check_aggregate_text(path.read_text(encoding="utf-8"), path.name)
+
+
+def check_aggregate_text(text: str, name: str) -> None:
+    """:func:`check_aggregate` on JSON text already in memory (``name`` is for messages)."""
+    if len(text.encode()) > MAX_FILE_BYTES:
+        raise PublishError(f"{name}: larger than {MAX_FILE_BYTES} bytes (per-case table?)")
     try:
         obj = json.loads(text)
     except json.JSONDecodeError as e:
-        raise PublishError(f"{path.name}: not valid JSON ({e.msg})") from None
+        raise PublishError(f"{name}: not valid JSON ({e.msg})") from None
     if STUDY_KEY.search(text):
-        raise PublishError(f"{path.name}: contains a PI-CAI study key (per-case content)")
+        raise PublishError(f"{name}: contains a PI-CAI study key (per-case content)")
     key = _per_case_key(obj)
     if key:
-        raise PublishError(f"{path.name}: {key} is a per-case field")
+        raise PublishError(f"{name}: {key} is a per-case field")
     where = _too_big(obj)
     if where:
-        raise PublishError(f"{path.name}: {where} has > {MAX_ITEMS} entries (per-case content?)")
+        raise PublishError(f"{name}: {where} has > {MAX_ITEMS} entries (per-case content?)")
 
 
 def run_id_from(prov: dict[str, Any]) -> str:
@@ -190,8 +198,31 @@ def _published_locked(results_root: Path) -> dict[str, Path]:
     return seen
 
 
-def check_locked(prov: dict[str, Any], results_root: Path) -> list[str]:
-    """Validate ``locked_cohorts``; enforce the test lock and publish-once. Returns the cohorts."""
+def sap_tag_time(repo: Path = REPO_ROOT) -> str | None:
+    """UTC creation time (``YYYY-MM-DDTHH:MM:SSZ``) of the ``sap-v1`` tag, or None if absent."""
+    out = _git(
+        repo, "for-each-ref", f"refs/tags/{test_lock.SAP_TAG}", "--format=%(creatordate:unix)"
+    ).stdout.strip()
+    if not out:
+        return None
+    return datetime.fromtimestamp(int(out), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def check_locked(prov: dict[str, Any], results_root: Path, repo: Path = REPO_ROOT) -> list[str]:
+    """Validate ``locked_cohorts``; enforce the test lock and publish-once. Returns the cohorts.
+
+    A run must declare ``locked_cohorts`` (``provenance.collect`` always writes it). Runs from
+    before the key existed may omit it only if they predate the ``sap-v1`` tag: before that tag
+    the loaders' test lock could not open, so such a run cannot have touched a locked cohort.
+    A run made with the lock open (``test_unlocked``) must declare its cohorts explicitly.
+    """
+    if "locked_cohorts" not in prov:
+        tag = sap_tag_time(repo)
+        if tag is not None and str(prov.get("created_utc", "")) >= tag:
+            raise PublishError(
+                "provenance has no locked_cohorts and the run is not older than sap-v1; "
+                "re-run with current code (provenance.collect records it)"
+            )
     raw = prov.get("locked_cohorts", [])
     if not isinstance(raw, list) or not all(isinstance(c, str) for c in raw):
         raise PublishError("provenance locked_cohorts must be a list of strings")
@@ -199,6 +230,11 @@ def check_locked(prov: dict[str, Any], results_root: Path) -> list[str]:
     if unknown:
         raise PublishError(f"unknown locked cohort(s) {unknown}; known: {sorted(LOCKED_COHORTS)}")
     experiment = str(prov["experiment"])
+    if not raw and prov.get("test_unlocked") is True:
+        raise PublishError(
+            "the run was made with the test lock open but declares no locked_cohorts; "
+            "refusing rather than guessing"
+        )
     if not raw and LOCKED_NAME_HINT.search(experiment):
         raise PublishError(
             f"experiment {experiment!r} looks like a locked-test run but provenance declares no "
@@ -220,6 +256,9 @@ def plan(run_dir: Path, results_root: Path = RESULTS_ROOT, repo: Path = REPO_ROO
     missing = [f for f in REQUIRED_FILES if not (run_dir / f).is_file()]
     if missing:
         raise PublishError(f"run directory lacks {missing}")
+    others = [f for f in ALLOWED_FILES if f not in REQUIRED_FILES]
+    if not any((run_dir / f).is_file() for f in others):
+        raise PublishError(f"run directory has none of {others}: nothing to publish")
     try:
         prov = json.loads((run_dir / "provenance.json").read_text())
     except json.JSONDecodeError as e:
@@ -245,7 +284,7 @@ def plan(run_dir: Path, results_root: Path = RESULTS_ROOT, repo: Path = REPO_ROO
             f"commit {sha[:7]} is not in this checkout's history (git fetch, or publish from "
             "a branch that contains it)"
         )
-    locked = check_locked(prov, results_root)
+    locked = check_locked(prov, results_root, repo)
 
     run_id = run_id_from(prov)
     dest = results_root / experiment / run_id
@@ -266,15 +305,23 @@ def plan(run_dir: Path, results_root: Path = RESULTS_ROOT, repo: Path = REPO_ROO
     return p
 
 
+def withheld_record(withheld: dict[str, str]) -> dict[str, Any]:
+    """Withheld files by name, or (if names could be per-case IDs, or there are many) a count
+    plus one sha256 over the sorted ``name  hash`` lines, so no study key reaches git."""
+    names = "\n".join(withheld)
+    if len(withheld) <= MAX_ITEMS and not STUDY_KEY.search(names):
+        return {"withheld_sha256": withheld}
+    listing = "".join(f"{n}  {h}\n" for n, h in sorted(withheld.items()))
+    return {
+        "withheld_n_entries": len(withheld),
+        "withheld_listing_sha256": hashlib.sha256(listing.encode()).hexdigest(),
+    }
+
+
 def publish(run_dir: Path, results_root: Path = RESULTS_ROOT, repo: Path = REPO_ROOT) -> Plan:
     """Copy the allowlisted aggregates of ``run_dir`` and write ``PUBLISHED.json``."""
     p = plan(run_dir, results_root, repo)
-    p.dest.mkdir(parents=True)
-    for name in p.files:
-        (p.dest / name).write_bytes((run_dir / name).read_bytes())
-        if sha256(p.dest / name) != p.files[name]:
-            raise PublishError(f"{name}: copy does not match the source hash")
-    record = {
+    record: dict[str, Any] = {
         "experiment": p.experiment,
         "run_id": p.run_id,
         "source_run_dir": run_dir.name,
@@ -282,11 +329,27 @@ def publish(run_dir: Path, results_root: Path = RESULTS_ROOT, repo: Path = REPO_
         "locked_cohorts": p.locked_cohorts,
         "published_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "files_sha256": p.files,
-        "withheld_sha256": p.withheld,
+        **withheld_record(p.withheld),
         "note": "Aggregates only. Withheld files stay in $PROSTATEDX_DATA/runs (hard rule 1). "
         "Research use only.",
     }
-    (p.dest / RECORD).write_text(json.dumps(record, indent=2) + "\n")
+    text = json.dumps(record, indent=2) + "\n"
+    check_aggregate_text(text, RECORD)
+    # Build in a temporary sibling and rename, so a failure never leaves a partial folder
+    # that would block the retry ("never edited").
+    p.dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.dest.parent / f".{p.run_id}.partial"
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        tmp.mkdir()
+        for name in p.files:
+            (tmp / name).write_bytes((run_dir / name).read_bytes())
+            if sha256(tmp / name) != p.files[name]:
+                raise PublishError(f"{name}: copy does not match the source hash")
+        (tmp / RECORD).write_text(text)
+        tmp.rename(p.dest)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     return p
 
 

@@ -95,8 +95,9 @@ else
 RUN_PATH = $(patsubst $(DATA)/%,/data/%,$(RUN_DIR))
 endif
 
-publish-results:  ## run summary (aggregates only) -> results/<exp>/<run_id>/ for git: RUN_DIR=<run dir> [ARGS="--dry-run"]
-	@test -n "$(RUN_DIR)" || (echo 'Usage: make publish-results RUN_DIR=$$PROSTATEDX_DATA/runs/<experiment>/<run_id>' && exit 1)
+publish-results:  ## run summary (aggregates only) -> results/<exp>/<run_id>/ for git: RUN_DIR=runs/<exp>/<id> [ARGS="--dry-run"]
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	@test -n "$(RUN_DIR)" || (echo 'Usage: make publish-results RUN_DIR=runs/<experiment>/<run_id>  (relative to PROSTATEDX_DATA)' && exit 1)
 	$(RUN) python -m prostatedx.publish "$(RUN_PATH)" $(ARGS)
 
 preprocess:  ## preprocess PI-CAI MHA -> $$DATA/preprocessed/v<ver> + qc_table.csv (ARGS="--limit 3", then 30, then all)

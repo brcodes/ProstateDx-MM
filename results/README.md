@@ -7,9 +7,9 @@ Layout: `results/<experiment>/<run_id>/` with at most
 
 | File | What |
 |---|---|
-| `metrics.json` | the run's aggregate metrics (required) |
-| `provenance.json` | git SHA (clean tree), seed, data pins, split hash (required) |
-| `timing.json`, `mlflow.json` | training-run timing and the MLflow run ID, when present |
+| `provenance.json` | git SHA (clean tree), seed, data pins, split hash, `locked_cohorts` (required) |
+| `metrics.json` | the run's aggregate metrics (baseline and evaluation runs) |
+| `timing.json`, `mlflow.json` | training-run timing and the MLflow run ID (training runs) |
 | `PUBLISHED.json` | written by the publisher: sha256 of every copied file **and** of every withheld file |
 
 `run_id` = provenance `created_utc` as `YYYYMMDDTHHMMSSZ` + `_` + the 7-character git SHA.
@@ -19,13 +19,16 @@ weights, images, MLflow stores. They stay in `$PROSTATEDX_DATA/runs/` (hard rule
 sha256 in `PUBLISHED.json` still pins them. `scripts/check_no_data.py` (pre-commit + CI) refuses
 any other file name, any PI-CAI study key and any non-JSON content under `results/`.
 
-**How to publish** (on the Mac): `make publish-results RUN_DIR=$PROSTATEDX_DATA/runs/<experiment>/<run_id>`
-(add `ARGS="--dry-run"` to check first), then add a `docs/RESULTS.md` entry that cites the
+**How to publish** (on the Mac): `make publish-results RUN_DIR=runs/<experiment>/<run_id>`
+(the path is relative to `$PROSTATEDX_DATA`; training runs are under `runs/train/<experiment>/`;
+add `ARGS="--dry-run"` to check first), then add a `docs/RESULTS.md` entry that cites the
 `results/...` path, and commit both together:
 `exp: publish <experiment> <run_id>`. The publisher (`prostatedx.publish`) refuses scratch runs,
 dirty-tree runs, runs whose commit is not in the branch's history, per-case content, re-publishing
 an existing run ID, and locked-cohort runs (fold 4, Prostate158) unless the test lock is open and
-that cohort has never been published. Locked results are published exactly once, after `sap-v1`.
+that cohort has never been published. Runs declare their locked cohorts in provenance
+(`provenance.collect` writes `locked_cohorts` and `test_unlocked`); an evaluation on fold 4 or
+Prostate158 must pass `locked_cohorts=["picai_fold4"]` / `["prostate158"]`. Locked results are published exactly once, after `sap-v1`.
 
 Research use only. Development-fold CV numbers are not test results.
 

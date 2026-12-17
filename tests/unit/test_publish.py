@@ -135,7 +135,7 @@ def test_invalid_json_and_missing_files(tmp_path: Path, repo: Path) -> None:
     (run / "metrics.json").write_text("{not json")
     with pytest.raises(pub.PublishError, match="not valid JSON"):
         _publish(run, tmp_path, repo)
-    (run / "metrics.json").unlink()
+    (run / "provenance.json").unlink()
     with pytest.raises(pub.PublishError, match="lacks"):
         _publish(run, tmp_path, repo)
 
@@ -246,3 +246,84 @@ def test_guard_checks_content(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert "study key" in guard.violations(["results/exp/run/metrics.json"])[0]
     (d / "metrics.json").write_text("a,b\n1,2\n")
     assert "JSON" in guard.violations(["results/exp/run/metrics.json"])[0]
+
+
+# --- review fixes: training runs, atomic writes, withheld names, locked declaration ------------
+
+
+def test_training_run_without_metrics_publishes(tmp_path: Path, repo: Path) -> None:
+    run = _make_run(tmp_path, repo)
+    (run / "metrics.json").unlink()
+    (run / "timing.json").write_text('{"sec_per_step": 0.8}')
+    p = _publish(run, tmp_path, repo)
+    assert (p.dest / "timing.json").is_file() and not (p.dest / "metrics.json").exists()
+
+
+def test_provenance_alone_is_refused(tmp_path: Path, repo: Path) -> None:
+    run = _make_run(tmp_path, repo)
+    (run / "metrics.json").unlink()
+    with pytest.raises(pub.PublishError, match="nothing to publish"):
+        _publish(run, tmp_path, repo)
+
+
+def test_failed_copy_leaves_nothing_behind(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _make_run(tmp_path, repo)
+    real = pub.sha256
+    calls = {"n": 0}
+
+    def flaky(path: Path) -> str:
+        calls["n"] += 1
+        return "0" * 64 if ".partial" in str(path) else real(path)
+
+    monkeypatch.setattr(pub, "sha256", flaky)
+    with pytest.raises(pub.PublishError, match="copy does not match"):
+        _publish(run, tmp_path, repo)
+    exp_dir = tmp_path / "results" / "clinical_baseline"
+    assert list(exp_dir.iterdir()) == []
+    monkeypatch.setattr(pub, "sha256", real)
+    _publish(run, tmp_path, repo)  # the retry is not blocked
+
+
+def test_withheld_study_key_names_are_collapsed(tmp_path: Path, repo: Path) -> None:
+    run = _make_run(tmp_path, repo)
+    (run / "10000_1000000_pred.json").write_text("{}")
+    p = _publish(run, tmp_path, repo)
+    text = (p.dest / "PUBLISHED.json").read_text()
+    rec = json.loads(text)
+    assert "withheld_sha256" not in rec and rec["withheld_n_entries"] == 3
+    assert not pub.STUDY_KEY.search(text)
+
+
+def _tag_sap(repo: Path) -> None:
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "tag", "-a", "sap-v1", "-m", "sap")
+
+
+def test_missing_locked_cohorts_ok_only_before_sap_tag(tmp_path: Path, repo: Path) -> None:
+    run = _make_run(tmp_path / "a", repo)  # helper omits locked_cohorts (pre-convention run)
+    _tag_sap(repo)  # tagged "now", after the run's 2026-12-17 created_utc
+    _publish(run, tmp_path, repo)
+    late = _make_run(tmp_path / "b", repo, {"created_utc": "2999-01-01T00:00:00Z"})
+    with pytest.raises(pub.PublishError, match="no locked_cohorts"):
+        _publish(late, tmp_path, repo)
+    declared = _make_run(
+        tmp_path / "c", repo, {"created_utc": "2999-01-02T00:00:00Z", "locked_cohorts": []}
+    )
+    _publish(declared, tmp_path, repo)
+
+
+def test_unlocked_run_must_declare_cohorts(tmp_path: Path, repo: Path) -> None:
+    run = _make_run(tmp_path, repo, {"test_unlocked": True, "locked_cohorts": []})
+    with pytest.raises(pub.PublishError, match="lock open"):
+        _publish(run, tmp_path, repo)
+
+
+def test_collect_records_lock_state() -> None:
+    from prostatedx.utils import provenance
+
+    p = provenance.collect("unit", 1)
+    assert p["locked_cohorts"] == [] and p["test_unlocked"] is False
+    assert provenance.collect("u", 1, {"locked_cohorts": ["prostate158"]})["locked_cohorts"] == [
+        "prostate158"
+    ]

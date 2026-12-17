@@ -97,7 +97,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 ## Publishing run summaries (all workstreams)
 
 Official runs (not scratch, clean tree) get their aggregate summary committed under
-`results/<experiment>/<run_id>/` with `make publish-results RUN_DIR=<run dir>`, in the same
+`results/<experiment>/<run_id>/` with `make publish-results RUN_DIR=runs/<experiment>/<run_id>`, in the same
 commit as their `docs/RESULTS.md` entry (`results/README.md`). Whoever produces or requests a
 run tells B when it is ready to publish. Per-case outputs never enter git; their hashes do.
 Fold-4 and Prostate158 results are published once, after `sap-v1`.
