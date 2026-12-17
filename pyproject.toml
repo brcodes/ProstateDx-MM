@@ -15,6 +15,10 @@ dependencies = [
     "pyyaml>=6.0",
     "pydicom>=3.0",
     "picai-prep==2.1.13",
+    "picai-eval==1.4.13",
+    "report-guided-annotation==0.3.4",
+    "scipy>=1.13",
+    "matplotlib>=3.9",
     "torch>=2.8,<2.16",  # 2.16 drops torch.jit.interface, which monai 1.6.2 imports,
     "monai>=1.6",
     "lightning>=2.6",
@@ -71,7 +75,7 @@ strict = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["SimpleITK.*", "nibabel.*", "sklearn.*", "torch.*", "picai_prep.*"]
+module = ["SimpleITK.*", "nibabel.*", "sklearn.*", "torch.*", "picai_prep.*", "scipy", "scipy.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

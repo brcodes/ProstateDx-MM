@@ -14,8 +14,8 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS1 | Labels, splits, clinical baseline | 70% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
 | WS2 | Imaging I/O, preprocessing, DICOM conformance | 50% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
-| WS4 | CV, ablations, SAP | 0% | not started | GATE 3 | GATE 4 (`sap-v1`) | `ws4-cv-sap` | — |
-| WS5 | Locked internal + external evaluation | 0% | not started | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws5-eval` | — |
+| WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
+| WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS6 | Serving and deployment | 0% | not started | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serve` | — |
 | WS7 | Docs and presentation | 10% | in progress | GATE 5 for any reported result | — | `ws7-docs` | 2026-12-17 |
 
@@ -57,6 +57,15 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `make train-targets` and `make train-bringup` on the Mac (measure s/step), upload dev-fold data
   to Modal, then ask for cost approval for `mm_fold0` + `img_fold0`; GATE 3 review (recipe,
   gland-volume tolerance in ADR-0003, multimodal vs image-only on fold 0).
+- **WS4 / WS5** — done (provisional on GATE 3 for real predictions, GATE 4 for any test
+  number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):
+  patient-clustered bootstrap, DeLong, `picai_eval` wrappers (AP, ranking score, lesion
+  sensitivity at FP/case, permutation test), OOF-fixed operating points, calibration, decision
+  curves, subgroup / PSA-availability / PI-RADS 3 analyses, biopsies avoided vs the PSAD
+  rule, gland Dice / HD95 / Bland–Altman, Prostate158 metrics per ADR-0007, figures; 56
+  known-answer unit tests. Open: WS4 4-fold CV × 3 seeds and ablations (after GATE 3), the
+  CV/OOF driver that writes these outputs with provenance, `docs/SAP.md` freezing the
+  choices listed in EVALUATION.md, `sap-v1`; WS5 the one-time runs after unlock.
 - **WS7** — done: README skeleton. Open: everything else.
 
 ## Gate log (dated; passes and failures)
