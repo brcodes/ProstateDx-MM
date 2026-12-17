@@ -56,6 +56,8 @@ make modal-setup       # one-time Modal login in the dev container (token → ho
 make modal-check       # which Modal credentials the container sees (no secrets printed)
 make modal-hello       # Modal hello-GPU smoke test in the dev container (L4, ~cents)
 make data-facts        # marksheet profile, fold composition, sequence inventory → docs/DATA.md
+make labels-flow       # check case labels (dev folds) + write the study flow into docs/LABELS.md (after GATE 0)
+make clinical-baseline # clinical-only LR + PSAD rules, folds 0–3 CV → $PROSTATEDX_DATA/runs (clean tree; ARGS="--experiment scratch" otherwise)
 make preprocess        # preprocess all studies locally (QC table + montages)
 modal run infra/modal_app.py::train --experiment=<name> --dry-run   # always dry-run first
 make gc-build          # optional: build the GC-format container; gc-test runs it locally on fixtures (never submitted)
