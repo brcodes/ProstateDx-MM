@@ -1,0 +1,12 @@
+{
+  "experiment": "clinical_baseline",
+  "seed": 20261217,
+  "git_sha": "96955d832a7d297e4a94b53006a8252abc1606a4",
+  "git_dirty": false,
+  "picai_labels_commit": "ce4a4723d7c46d882a6cbaacb40ed6c4be86282f",
+  "picai_baseline_commit": "2f31d8e7fec4c7ec26729edb1cb7057834bac116",
+  "splits_manifest_sha256": "b063aac50fd343ac9204ee81186bc95bb2fbd1d7917804db8fbcf1a7187f6baf",
+  "python": "3.12.16",
+  "created_utc": "2026-12-17T22:45:11Z",
+  "n_boot": 2000
+}

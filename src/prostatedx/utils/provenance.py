@@ -3,6 +3,10 @@
 Every run that produces a number records :func:`collect` in its output. MLflow logging is
 added with the training stack (WS3); until then the provenance is written next to the
 run's outputs (``provenance.json``), which hard rule 7 accepts as a citable output path.
+
+A run that evaluates a locked cohort (after ``sap-v1``) passes
+``extra={"locked_cohorts": ["picai_fold4"]}`` (or ``"prostate158"``) to :func:`collect`, so
+``prostatedx.publish`` can enforce the test lock and publish its summary exactly once.
 """
 
 from __future__ import annotations

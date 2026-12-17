@@ -25,7 +25,8 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `data-facts`, LICENSES, ADR-0001..0008, Prostate158 fetch/lock/audit; Mac runs of
   `data-fetch`, `data-fetch-p158`, `data-facts` with Zenodo md5s pinned in
   `data_manifests/zenodo/` and `docs/DATA.md` regenerated (17 Dec 2026). **GATE 0 passed**
-  (see gate log). Open (not gating): confirm `make modal-hello` ran on the Mac.
+  (see gate log). Run-summary publishing: `make publish-results` (`prostatedx.publish`) and the
+  `results/` data guard (17 Dec 2026). Open (not gating): confirm `make modal-hello` ran on the Mac.
 - **WS1** — done: marksheet schema + leakage guard; case-label consistency check and
   lesion-label binarization per source (`data/labels.py`); dev-fold CV splits with patient and
   fold-4 re-checks (`data/splits.py`, `test_lock.assert_none_locked`); `docs/LABELS.md` with the
@@ -92,6 +93,18 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   demo GIF (after WS6), optional technical report and video, final regulatory/hazard review
   once fold-4 numbers exist; the GATE 3 gland-volume tolerance referenced in the hazard table
   is not yet written down (ADR-0003).
+
+## Publishing run summaries (all workstreams)
+
+Official runs (not scratch, clean tree) get their aggregate summary committed under
+`results/<experiment>/<run_id>/` with `make publish-results RUN_DIR=<run dir>`, in the same
+commit as their `docs/RESULTS.md` entry (`results/README.md`). Whoever produces or requests a
+run tells B when it is ready to publish. Per-case outputs never enter git; their hashes do.
+Fold-4 and Prostate158 results are published once, after `sap-v1`.
+
+| Published run | Workstream | RESULTS.md | Date |
+|---|---|---|---|
+| `clinical_baseline/20261217T224511Z_96955d8` | WS1 | R1 | 2026-12-17 |
 
 ## Gate log (dated; passes and failures)
 
