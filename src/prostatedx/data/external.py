@@ -9,7 +9,7 @@ exist only for PI-RADS >= 4 lesions; per-case Gleason grade groups are not publi
 Access policy:
 
 * :func:`audit_prostate158` is the ONE sanctioned pre-unlock reader. It returns case IDs and
-  aggregate counts/metadata only (Phase 0 open items: license, label derivation, number of
+  aggregate counts/metadata only (WS0 open items: license, label derivation, number of
   positives, b-values) and never per-case labels or pixel statistics.
 * Everything else goes through :func:`load_case`, which requires the test-set unlock.
 """
@@ -81,7 +81,7 @@ def case_dirs(split_dir: Path) -> list[Path]:
 
 
 def audit_prostate158(root: Path) -> tuple[list[SplitAudit], dict[str, list[str]]]:
-    """Phase 0 metadata audit. Returns (per-split aggregates, {split: case IDs}).
+    """WS0 metadata audit. Returns (per-split aggregates, {split: case IDs}).
 
     Reads tumor masks only to count cases with any foreground voxel (the "number of
     positives" open item); reads image headers only (no pixel data) for b-value and spacing.

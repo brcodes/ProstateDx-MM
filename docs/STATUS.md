@@ -1,0 +1,43 @@
+# STATUS — single tracker for all workstreams (ADR-0008)
+
+Update the row (and the log) in the same PR that changes a workstream. **States:** not started ·
+in progress · provisional (built ahead of an unpassed upstream gate) · blocked · gate passed ·
+gate failed. "% done" is the share of the workstream's plan items (PROJECT_PLAN §6) that are
+done, rounded to 10%.
+
+Gates guard results and spend, not code: numbers, GPU spend beyond bring-up, the `sap-v1` tag,
+test unlocks and releases wait for the upstream gate; code, tests and docs may run ahead.
+
+| WS | Workstream | % done | State | Needs (upstream gate) | Own gate | Branch | Last update |
+|---|---|---|---|---|---|---|---|
+| WS0 | Foundation: scaffold, data, licenses | 80% | in progress | — | GATE 0 | `phase0-scaffold` | 2026-12-17 |
+| WS1 | Labels, splits, clinical baseline | 20% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 0% | not started | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | — |
+| WS3 | Model and training | 0% | not started | GATE 2 for real-data GPU runs; code can start on synthetic data | GATE 3 | `ws3-model` | — |
+| WS4 | CV, ablations, SAP | 0% | not started | GATE 3 | GATE 4 (`sap-v1`) | `ws4-cv-sap` | — |
+| WS5 | Locked internal + external evaluation | 0% | not started | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws5-eval` | — |
+| WS6 | Serving and deployment | 0% | not started | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serve` | — |
+| WS7 | Docs and presentation | 10% | in progress | GATE 5 for any reported result | — | `ws7-docs` | 2026-12-17 |
+
+## What is done / open per workstream
+
+- **WS0** — done: scaffold, dev image definition, CI, pre-commit data guard, `data-fetch`,
+  `data-facts`, LICENSES, ADR-0001..0008, Prostate158 fetch/lock/audit. Open: Mac runs of
+  `make build`, `make data-fetch`, `make data-fetch-p158`, `make data-facts` (commit manifests +
+  DATA.md); `make modal-hello`; confirm Prostate158 audit (102-mask gate).
+- **WS1** — done (provisional on GATE 0): marksheet schema + leakage guard, fold-4 test lock and
+  official split manifest, all unit-tested. Open: lesion-label binarization, `LABELS.md`,
+  clinical-only baseline (its numbers wait for GATE 0).
+- **WS7** — done: README skeleton. Open: everything else.
+
+## Gate log (dated; passes and failures)
+
+| Date | Gate | Result | Evidence |
+|---|---|---|---|
+| — | — | — | — |
+
+## Rework / sunk-cost log
+
+| Date | Failed gate | Dependent work affected | Action (reworked / dropped) | Cost (hours / $) |
+|---|---|---|---|---|
+| — | — | — | — | — |

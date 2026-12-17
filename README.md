@@ -12,7 +12,7 @@ per-case grade, so it externally validates gland segmentation and detection of e
 PI-RADS ≥ 4 lesions, not csPCa classification (`docs/adr/0007-prostate158-case-label.md`). No PI-CAI leaderboard
 submissions are made (see `docs/adr/0006-no-leaderboard-submissions.md`).
 
-**Status:** Phase 0 (scaffold and data). No results yet. Every number
+**Status:** see `docs/STATUS.md` (parallel workstreams WS0–WS7; WS0 foundation in progress). No results yet. Every number
 that appears here later will cite the logged run it came from.
 
 ## Quickstart (dev)

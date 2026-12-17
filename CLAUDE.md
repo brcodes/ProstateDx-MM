@@ -96,7 +96,8 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
 
 ## How to work
 
-- **Work phase by phase** following PROJECT_PLAN §6. At the start of a session, read the Phase tracker below and continue from the first unchecked item. Don't start a phase before the previous gate passes. If a gate fails, apply the plan's fallback or stop and propose options; don't silently change scope.
+- **Work in parallel workstreams; gates guard results and spend, not code** (ADR-0008). At the start of a session, read `docs/STATUS.md`. Code, tests, configs and docs may advance in any workstream whose inputs exist (synthetic fixtures count). Still wait for the upstream gate: any reported number (DATA, LABELS, RESULTS, README, model card), GPU jobs beyond bring-up/hello-world, the `sap-v1` tag, test unlocks, releases. Mark work built ahead of an unpassed gate **provisional** in STATUS.md with its dependency; if the gate fails, rework or drop it and log it in the sunk-cost log. If a gate fails, apply the plan's fallback or stop and propose options; don't silently change scope.
+- **Branches:** one per workstream (`ws1-labels`, `ws2-imaging`, …) off `master`, merged through PRs with green CI; each PR updates its STATUS.md row.
 - **Plan → test → implement.** For non-trivial changes, state a short plan first. Write tests alongside code. Geometry and sequence handling get property-based tests (hypothesis) and synthetic fixtures (`prostatedx.io.synthetic`: multi-b DWI, missing HBV, vendor ADC units, mismatched fields of view).
 - **Small, verifiable steps.**
   - Prove the training loop on the Mac (tiny crops, 2 batches, `trainer.fast_dev_run`) before any GPU job.
@@ -133,25 +134,18 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
 
 ## Definition of done (for any feature)
 
-Code + tests green (`make lint test`) · docs updated · provenance logged (if it produces results) · no data/secrets committed · Phase tracker updated.
+Code + tests green (`make lint test`) · docs updated · provenance logged (if it produces results) · no data/secrets committed · `docs/STATUS.md` row updated (mark provisional work and its gate).
 
 ---
 
-## Phase tracker (update as you go)
+## Status tracker
 
-- [ ] **P0** Scaffold, Docker dev image, CI, Modal hello-GPU; `make data-fetch` + `make data-facts`; LICENSES; Prostate158 download + metadata/label/license checks; ADR-0001..0006 — **GATE 0**
-- [ ] **P1** Marksheet schema with leakage guard; labels; splits + test lock; clinical-only baseline → `LABELS.md` — **GATE 1**
-- [ ] **P2** MHA + DICOM I/O, sequence maps, preprocessing + QC for all studies (local); gland-mask QC; DICOM↔MHA conformance — **GATE 2**
-- [ ] **P3** Lightning module (3 heads); Mac bring-up; one fold image-only vs multimodal on Modal — **GATE 3**
-- [ ] **P4** 4-fold CV × 3 seeds + ablations; optional GC-format container tested locally; freeze config; write and tag `SAP.md` (incl. Prostate158 label derivation) — **GATE 4**
-- [ ] **P5** Unlock fold 4, evaluate per SAP → `RESULTS.md`; retrain on all 1,500; one-time Prostate158 external test (image-only path) — **GATE 5**
-- [ ] **P6** ONNX + parity, FastAPI, Orthanc compose, DICOM SEG + SR, security scans, HF/GHCR release (ask first) — **GATE 6**
-- [ ] **P7** README, model card, intended use, regulatory notes, TRIPOD+AI and CLAIM checklists, demo
+**`docs/STATUS.md` is the single tracker** (per-workstream % done, state, gate dependency, gate log, sunk-cost log). Workstreams WS0–WS7 = former Phases 0–7 (ADR-0008); their content and gates are in PROJECT_PLAN §6.
 
 Current notes / blockers:
-- P0 (17 Dec 2026): scaffold, dev Dockerfile, CI, pre-commit data guard, `data-fetch`, `data-facts`, LICENSES, ADR-0001..0005, leakage guard + test lock (with unit tests) are in. Plan §1 re-verified against picai_labels @ ce4a4723 and picai_baseline folds (counts and patient-disjointness match).
-- P0 remaining: run `make build && make data-fetch && make data-facts` on the Mac (commit the pinned `data_manifests/zenodo/*.json` and regenerated `docs/DATA.md`); confirm Prostate158 license, label derivation, positives and b-values; `make modal-hello`.
+- WS0 (17 Dec 2026): scaffold, dev Dockerfile, CI, pre-commit data guard, `data-fetch`, `data-facts`, LICENSES, ADR-0001..0005, leakage guard + test lock (with unit tests) are in. Plan §1 re-verified against picai_labels @ ce4a4723 and picai_baseline folds (counts and patient-disjointness match).
+- WS0 remaining: run `make build && make data-fetch && make data-facts` on the Mac (commit the pinned `data_manifests/zenodo/*.json` and regenerated `docs/DATA.md`); confirm Prostate158 license, label derivation, positives and b-values; `make modal-hello`.
 - 17 Dec 2026: dropped all PI-CAI leaderboard submissions and the access request (ADR-0006). Evidence = locked fold 4 + Prostate158.
-- Prostate158 P0 code in (fetch target, lock, audit, ADR-0007 proposed). ADR-0007 accepted (what Prostate158 validates). Open: run `make data-fetch-p158 && make data-facts` after PI-CAI finishes and commit `data_manifests/external/prostate158.json`, `data_manifests/zenodo/*`, `docs/DATA.md`.
+- Prostate158 WS0 code in (fetch target, lock, audit, ADR-0007 proposed). ADR-0007 accepted (what Prostate158 validates). Open: run `make data-fetch-p158 && make data-facts` after PI-CAI finishes and commit `data_manifests/external/prostate158.json`, `data_manifests/zenodo/*`, `docs/DATA.md`.
 - Docker Desktop on macOS needs Full Disk Access to bind-mount `/Volumes/...` (README).
 - Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.

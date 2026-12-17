@@ -4,7 +4,7 @@ Test-lock policy (CLAUDE.md hard rules 2-3): for PI-CAI fold 4 and Prostate158 t
 reports **counts and IDs only** (study counts, positives, centers, file presence). Every
 distribution, missingness profile, single-variable AUROC, spacing inventory and PI-RADS
 profile is computed on development folds 0-3 only. Prostate158 checks are limited to the
-Phase 0 open items: file inventory, license, positives count, DWI/ADC header facts.
+WS0 open items: file inventory, license, positives count, DWI/ADC header facts.
 
 Usage: ``python -m prostatedx.data.facts [--out docs/DATA.md]``
 """
@@ -217,7 +217,7 @@ def inventory_images(images_dir: Path, folds: dict[int, list[str]]) -> str:
 
 
 def prostate158_facts(root: Path) -> str:
-    """Phase 0 open items for Prostate158 via the sanctioned audit (counts and metadata only).
+    """WS0 open items for Prostate158 via the sanctioned audit (counts and metadata only).
 
     Also writes the commit-safe external manifest (case IDs + license fields).
     """

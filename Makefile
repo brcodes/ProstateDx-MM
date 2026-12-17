@@ -56,7 +56,7 @@ test:  ## fast unit tests (CPU, synthetic data)
 test-integration:  ## small real-data subset from development folds (needs $$PROSTATEDX_DATA)
 	$(RUN) pytest -q -m integration
 
-test-conformance:  ## DICOM vs MHA path (Phase 2)
+test-conformance:  ## DICOM vs MHA path (WS2)
 	$(RUN) pytest -q -m conformance
 
 data-fetch:  ## download + md5-verify PI-CAI and Prostate158; pin picai_labels (~35 GB, resumable)

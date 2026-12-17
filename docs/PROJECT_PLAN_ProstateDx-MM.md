@@ -22,7 +22,7 @@
 
 ## 1. Verified facts that shape the design (checked 16 Dec 2026)
 
-Checked against primary sources (repos, data records, challenge pages; see §10). Phase 0 re-confirms them programmatically into `docs/DATA.md` and `docs/LICENSES.md`.
+Checked against primary sources (repos, data records, challenge pages; see §10). WS0 re-confirms them programmatically into `docs/DATA.md` and `docs/LICENSES.md`.
 
 ### 1.1 Dataset: PI-CAI Public Training and Development Dataset
 
@@ -84,7 +84,7 @@ Notes:
   - Distributed as NIfTI on Zenodo: training 139 studies (record 6481141), test 19 studies (record 6592345). The data article is CC BY 4.0.
   - **No PSA**, so it tests the image-only path, which modality dropout makes possible.
   - Its lesion annotations follow a different convention from PI-CAI's ISUP ≥ 2 delineations; reportedly only PI-RADS ≥ 4 lesions are annotated.
-  - Phase 0 must confirm: the dataset license, how a case-level csPCa (ISUP ≥ 2) label can be derived, the number of positives, and the DWI b-values (for HBV).
+  - WS0 must confirm: the dataset license, how a case-level csPCa (ISUP ≥ 2) label can be derived, the number of positives, and the DWI b-values (for HBV).
   - Checked 17 Dec 2026 against the data article (PMC9679750): 102 histology-verified PCa + 56 controls; grade groups only in aggregate (GGG1 11, GGG2 37, GGG3 24, GGG4 21, GGG5 9), no per-case ISUP; tumor masks for PI-RADS ≥ 4 lesions only; DWI kept at b = 1000 only; no data license, sharing prohibited. **An exact ISUP ≥ 2 case label is not derivable from the release**; the case label is decided in ADR-0007. Counts on the downloaded files come from `make data-facts`.
 
 ---
@@ -199,10 +199,10 @@ Clinical [age, log PSA, model PSAD, gland volume, missing flags] ─► small ML
   - **What it validates (ADR-0007):** only what its reference standard supports, each named for what it is.
     1. **Gland segmentation (primary):** head B vs. the reader-1 expert zonal masks (union = whole gland). Dice, HD95, volume agreement (Bland–Altman). Externally validates the volume half of the PSAD pathway.
     2. **Lesion detection (primary):** detection of expert-annotated, histology-linked **PI-RADS ≥ 4** lesions (reader-1 ADC masks; reader 2 secondary and as an inter-reader ceiling). `picai_eval` AP and sensitivity at pre-specified FP/case. Not called csPCa detection.
-    3. **Case-level (secondary, conditional):** only if the Phase 0 audit finds exactly 102 non-empty reader-1 tumor masks (= the article's histology-verified cancers), target *any-grade PCa with a PI-RADS ≥ 4 lesion vs. control*, AUROC with bootstrap CI and PI-CAI-fixed operating points. Otherwise no case-level external metric.
+    3. **Case-level (secondary, conditional):** only if the WS0 audit finds exactly 102 non-empty reader-1 tumor masks (= the article's histology-verified cancers), target *any-grade PCa with a PI-RADS ≥ 4 lesion vs. control*, AUROC with bootstrap CI and PI-CAI-fixed operating points. Otherwise no case-level external metric.
   - **Model:** the final all-1,500 model on the image-only path (no PSA), plus the image-only comparator.
   - **Never:** thresholds, calibration or tuning on Prostate158; head-to-head comparison with fold-4 numbers; calling any of it csPCa validation.
-  - **Limitations to state:** n = 158, one center, two scanners (wide CIs); PI-RADS ≤ 3 cancers unannotated; aggregate-only grade groups including GGG1; b = 1000 DWI vs. higher-b HBV in PI-CAI (handling decided in P2, fixed in the SAP); author-cropped images; data not redistributable.
+  - **Limitations to state:** n = 158, one center, two scanners (wide CIs); PI-RADS ≤ 3 cancers unannotated; aggregate-only grade groups including GGG1; b = 1000 DWI vs. higher-b HBV in PI-CAI (handling decided in WS2, fixed in the SAP); author-cropped images; data not redistributable.
 
 **Metrics** (95% CIs from 2,000 patient-clustered bootstrap replicates, for fold 4 and Prostate158):
 - Case level: AUROC, AUPRC, sensitivity and specificity at pre-specified operating points (90% and 95% sensitivity, set on out-of-fold predictions).
@@ -270,7 +270,7 @@ Guardrails: a Modal workspace budget alert at $350, a `timeout` on every job, a 
 
 ---
 
-## 4. Stack (pin exact versions in `uv.lock`, chosen at Phase 0)
+## 4. Stack (pin exact versions in `uv.lock`, chosen in WS0)
 
 | Concern | Choice |
 |---|---|
@@ -331,9 +331,22 @@ prostatedx-mm/
 
 ---
 
-## 6. Phased roadmap (part-time ≈ 8–9 weeks; each phase ends at a gate)
+## 6. Workstreams and gates (part-time ≈ 8–9 weeks)
 
-### Phase 0 — Scaffold and data (week 1)
+Workstreams WS0–WS7 (formerly Phases 0–7) run **in parallel** where their inputs exist (ADR-0008). **Gates guard results and spend, not code:** reported numbers, GPU jobs beyond bring-up, the `sap-v1` tag, test unlocks and releases wait for the upstream gate; code, tests and docs may run ahead on synthetic data and are marked *provisional* in `docs/STATUS.md` until their upstream gate passes. A failed gate means the dependent provisional work is reworked or dropped and logged as sunk cost. All hard rules in CLAUDE.md are unchanged. Week numbers below are the original sequential estimate.
+
+| WS | Can start code on | Results / spend wait for |
+|---|---|---|
+| WS0 Foundation | now | — |
+| WS1 Labels & clinical baseline | labels repo (available) | GATE 0 |
+| WS2 Imaging I/O & preprocessing | synthetic fixtures | GATE 0 (images) |
+| WS3 Model & training | synthetic tensors, Mac bring-up | GATE 2 for real-data GPU runs |
+| WS4 CV, ablations, SAP | WS3 code | GATE 3 |
+| WS5 Locked evaluation | eval code on dev-fold OOF / synthetic | GATE 4 (`sap-v1`) for any unlock |
+| WS6 Serving & deployment | dummy weights, synthetic DICOM | GATE 5 for real weights; release asks per rule 13 |
+| WS7 Docs & presentation | anytime | GATE 5 for any reported result |
+
+### WS0 — Foundation: scaffold and data (week 1)
 - Repo scaffold, Docker dev image on the Mac, CI with lint and unit tests, pre-commit. Modal account with a budget alert, plus a "hello GPU" job running the same image.
 - Download the PI-CAI images (md5-verified) and pin `picai_labels` to a commit.
 - Download Prostate158 (training + test records, md5-verified). Without inspecting model-relevant content beyond the metadata needed, confirm the §1.6 open items:
@@ -357,16 +370,16 @@ prostatedx-mm/
   - ADR-0004: leakage-trap exclusions
   - ADR-0005: locked fold 4
   - ADR-0006: no PI-CAI leaderboard submissions; Prostate158 as the main external test
-- **GATE 0:** data complete and verified; the leakage guard is unit-tested; the Prostate158 open items (license, label derivation, positives, b-values) are answered in `DATA.md`.
+- **GATE 0 (WS0):** data complete and verified; the leakage guard is unit-tested; the Prostate158 open items (license, label derivation, positives, b-values) are answered in `DATA.md`.
 
-### Phase 1 — Labels, splits, clinical baseline (week 2)
+### WS1 — Labels, splits, clinical baseline (week 2)
 - Data loader with a **leakage guard**: the marksheet is loaded through a schema that physically drops the trap columns before anything reaches feature code.
 - `docs/LABELS.md`: case labels, the lesion-label binarization (ISUP ≥ 2), the reference-standard caveats, and a TRIPOD-style flow diagram.
 - Splits committed; the test lock is implemented and tested.
 - Clinical-only logistic regression (report-based PSAD, plus a PSA-only variant) on development CV (Mac). First `RESULTS.md` entry (CV only).
-- **GATE 1:** the clinical-only CV AUROC is consistent with the §1.2 profile (sanity check of the pipeline).
+- **GATE 1 (WS1):** the clinical-only CV AUROC is consistent with the §1.2 profile (sanity check of the pipeline).
 
-### Phase 2 — Imaging I/O, preprocessing, DICOM conformance (weeks 2–3)
+### WS2 — Imaging I/O, preprocessing, DICOM conformance (weeks 2–3)
 - `io/` + `preprocess/`, with tests:
   - synthetic MHA and DICOM fixtures: multi-b-value DWI, missing HBV, vendor ADC units, mis-ordered slices, mismatched fields of view
   - hypothesis geometry tests
@@ -374,23 +387,23 @@ prostatedx-mm/
 - Preprocess all 1,500 studies locally (overnight). Produce a QC montage per study and a QC table with reason codes.
 - Gland-mask QC: Dice of the AI masks vs human delineations where available; volume vs reported volume.
 - **DICOM conformance:** download the overlapping ProstateX DICOM, write `configs/sequence_maps/prostatex.yaml`, run the DICOM path, and compare it with the MHA path.
-- **GATE 2:** ≥ 98% of studies pass QC; the parity and conformance tests pass, or differences are explained and bounded.
+- **GATE 2 (WS2):** ≥ 98% of studies pass QC; the parity and conformance tests pass, or differences are explained and bounded.
 
-### Phase 3 — Training bring-up and first multimodal signal (week 4)
+### WS3 — Training bring-up and first multimodal signal (week 4)
 - Lightning module: DynUNet + lesion head + gland head + fusion case head; Mac bring-up on tiny crops.
 - On Modal L40S: one fold each of image-only and multimodal, to establish the training recipe: epochs, learning rate, and augmentation. Start from the PI-CAI baseline's augmentation choices and record any departures in an ADR.
-- **GATE 3:**
+- **GATE 3 (WS3):**
   - lesion AP and case AUROC on that fold are in the range of the public baselines' cross-validation results
   - the gland-volume head agrees with the reported volume (pre-set tolerance in ADR-0003)
   - record whether multimodal beats image-only on this fold
 
-### Phase 4 — Full CV, ablations, SAP freeze (weeks 5–6)
+### WS4 — Full CV, ablations, SAP freeze (weeks 5–6)
 - 4-fold CV of the primary config with 3 seeds; ablations per §2.4 (budget-capped). MLflow logs every run.
 - Optional: build the Grand Challenge-format container and prove it end-to-end **locally** on fixtures (development-fold studies laid out in the PI-CAI `/input` interface). It is never submitted.
 - Freeze the config (`model-v1-candidate`). Write `docs/SAP.md`, commit it, and tag `sap-v1` **before** unlocking fold 4.
-- **GATE 4:** frozen config and SAP tagged (the SAP fixes the Prostate158 label derivation, metrics and operating points).
+- **GATE 4 (WS4):** frozen config and SAP tagged (the SAP fixes the Prostate158 label derivation, metrics and operating points).
 
-### Phase 5 — Locked internal and external evaluation (week 7)
+### WS5 — Locked internal and external evaluation (week 7)
 - Unlock fold 4 once and run the SAP exactly → `RESULTS.md`:
   - every pre-specified metric
   - figures: ROC/PR with CIs, calibration, decision curves, a subgroup forest plot, the PI-RADS-3 analysis, gland-volume agreement
@@ -398,9 +411,9 @@ prostatedx-mm/
 - Retrain the final model on all 1,500 studies with the frozen config.
 - Run the final model (image-only path) and the image-only comparator once on **Prostate158**, per the SAP. Report it in `RESULTS.md` as the external test.
 - Anything not in the SAP is labeled **post hoc**.
-- **GATE 5:** results are reproducible from the tagged commit plus manifests with one documented command.
+- **GATE 5 (WS5):** results are reproducible from the tagged commit plus manifests with one documented command.
 
-### Phase 6 — Packaging and deployment (weeks 7–8)
+### WS6 — Packaging and deployment (weeks 7–8)
 - ONNX export with a parity test; CPU latency benchmark on the Mac mini (target: < 60 s per study end to end, including DICOM decode and two-pass cropping).
 - FastAPI service:
   - `GET /health`, `GET /ready`, `GET /v1/model-card`
@@ -414,9 +427,9 @@ prostatedx-mm/
   - weights + model card to Hugging Face under **CC BY-NC 4.0**
   - images to GHCR
   - a GitHub Release with a Zenodo DOI
-- **GATE 6:** a fresh machine runs `docker compose up` + `make demo` and gets SEG + SR back in under 10 minutes, following README only.
+- **GATE 6 (WS6):** a fresh machine runs `docker compose up` + `make demo` and gets SEG + SR back in under 10 minutes, following README only.
 
-### Phase 7 — Documentation and presentation (week 9)
+### WS7 — Documentation and presentation (week 9)
 - README: a 60-second summary, a results table (internal locked fold + Prostate158 external test), an architecture diagram, a demo GIF, a quickstart, and "how to retrain."
 - Model card, intended use, regulatory notes, and completed TRIPOD+AI and CLAIM checklists.
 - Limitations to state:
@@ -481,7 +494,7 @@ prostatedx-mm/
 
 ---
 
-## 10. Sources for §1 (re-verify in Phase 0)
+## 10. Sources for §1 (re-verify in WS0)
 
 - PI-CAI public dataset (images; CC BY-NC 4.0): https://zenodo.org/records/6624726
 - PI-CAI labels, marksheet, gland masks, PI-RADS release, reference standard: https://github.com/DIAGNijmegen/picai_labels
