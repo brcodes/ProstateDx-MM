@@ -1,0 +1,13 @@
+# @package _global_
+# Image-only comparator on the same fold and recipe as mm_fold0 (clinical branch removed).
+data:
+  val_fold: 0
+  num_workers: 8
+model:
+  clinical: false
+trainer:
+  accelerator: gpu
+  precision: 16-mixed
+  max_epochs: 100
+modal:
+  gpu: L40S

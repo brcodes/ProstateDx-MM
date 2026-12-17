@@ -60,7 +60,13 @@ make data-facts        # marksheet profile, fold composition, sequence inventory
 make labels-flow       # check case labels (dev folds) + write the study flow into docs/LABELS.md (after GATE 0)
 make clinical-baseline # clinical-only LR + PSAD rules, folds 0–3 CV → $PROSTATEDX_DATA/runs (clean tree; ARGS="--experiment scratch" otherwise)
 make preprocess        # preprocess locally: ARGS="--limit 3", then 30, then all (+ --workers 4); writes NIfTI + sidecars + qc_table.csv
-modal run infra/modal_app.py::train --experiment=<name> --dry-run   # always dry-run first
+make train-targets     # lesion targets on the crop grid, dev folds only (after preprocess)
+make train-smoke       # CPU fast_dev_run on synthetic data (experiment=scratch)
+make train-bringup     # Mac CPU bring-up on real dev-fold data (tiny crops, 2 batches; measures s/step)
+python -m prostatedx.train +experiment=<name> [overrides]          # any experiment in configs/experiment/
+make modal-upload-data # dev-fold data + dev-only marksheet to the Modal Volume (ask first)
+make modal-train-dry EXP=<name>                                    # = modal run infra/modal_app.py::train --experiment=<name> --dry-run
+modal run infra/modal_app.py::train --experiment=<name> --no-dry-run [--confirm-cost]  # launch; --confirm-cost only after I approve the estimate
 make gc-build          # optional: build the GC-format container; gc-test runs it locally on fixtures (never submitted)
 make serve             # docker compose up: orthanc + inference API
 make demo              # load ProstateX DICOM into Orthanc → predict → SEG + SR back
@@ -136,6 +142,8 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
 - **picai_prep 2.1.13 (verified from installed source):** `dcm2mha` only maps and converts series (it reads a folder holding one series, sorted by GDCM); it has **no HBV computation** and no multi-b DWI splitting, so both are ours (ADR-0009). `resample_img` takes spacing in (z, y, x) and defaults to B-spline for scans; we always pass the interpolator. `crop_or_pad` crops with `floor((n - w) / 2)`. Its `_collect_metadata_pydicom` fallback keys metadata by tag, not name; we use the SimpleITK header read, which keys by name. `import picai_prep` prints one line to stdout.
 - **ProstateX in IDC v26** (idc-index 0.14.0): 346 patients, 349 studies; MR series license CC BY 3.0 (TCIA DOI 10.7937/K9TCIA.2017.MURS5CL). Fetching only the mapped series is ~190 MB for 20 patients, ~3.5 GB for all (the whole collection is ~16.5 GB, mostly DCE). Some `CALC_BVAL` series are b = 1000 (e.g. ProstateX-0000), most b = 1400. There is no public ProstateX→PI-CAI ID map, so conformance matching may only consider dev-fold (0–3) MHA studies.
 - Two-pass gland cropping is iterated (≤ 3 gland predictions) because a first centre crop that cuts the gland off biases the centroid toward the crop.
+- **Training stack (verified 17 Dec 2026):** torch 2.15.0 (2.16 drops `torch.jit.interface`, which MONAI 1.6.2 imports; pinned `<2.16`), MONAI 1.6.2, Lightning 2.6.6, Hydra 1.3.8, MLflow 3.18. PyPI torch wheels include CUDA libraries, so one image serves CPU dev and Modal GPU (download.pytorch.org is not reachable from the cloud sessions). MLflow 3 refuses the file store without an opt-in: use SQLite; never put the SQLite DB on a Modal Volume while running. MLflow telemetry is disabled in `prostatedx/__init__.py`.
+- DynUNet bottleneck needs > 1 voxel under instance norm in training: test inputs must be at least 2× the stride product (default plan: 8 × 64 × 64).
 - Grand Challenge input folder names follow the PI-CAI interface (e.g., `/input/images/transverse-t2-prostate-mri`, `/input/clinical-information-prostate-mri.json`). Copy the exact names and keys from the official baseline container code, not from memory.
 
 ## Definition of done (for any feature)
@@ -155,4 +163,5 @@ Current notes / blockers:
 - Prostate158 WS0 code in (fetch target, lock, audit, ADR-0007 proposed). ADR-0007 accepted (what Prostate158 validates). Open: run `make data-fetch-p158 && make data-facts` after PI-CAI finishes and commit `data_manifests/external/prostate158.json`, `data_manifests/zenodo/*`, `docs/DATA.md`.
 - Docker Desktop on macOS needs Full Disk Access to bind-mount `/Volumes/...` (README).
 - WS2 (17 Dec 2026, branch `ws2-imaging`, provisional on GATE 0): `prostatedx.io` (MHA + DICOM readers, sequence maps, HBV) and `prostatedx.preprocess` (QC gate, resample, gland/two-pass/center crop, normalization, sidecars, CLI) built and tested on synthetic data only. HBV/ADC conventions in ADR-0009 (accepted). Not yet run on real data.
+- WS3 (17 Dec 2026, branch `ws3-model`, provisional on GATE 2): model, losses, Lightning module, datamodule, lesion targets, Platt calibration, Hydra configs, MLflow (SQLite) provenance, Modal `train` (dry run by default) built and tested on synthetic data. ADR-0010 proposed. See docs/TRAINING.md.
 - Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.

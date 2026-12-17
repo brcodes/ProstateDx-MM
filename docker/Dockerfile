@@ -1,5 +1,5 @@
-# ProstateDx-MM images. Targets: dev (now). Planned: train (CUDA), serve (CPU, slim,
-# non-root), gc (Grand Challenge). Always built for linux/amd64 (no torch wheels for macOS x86_64).
+# ProstateDx-MM images. Targets: dev (now; also the Modal training image, since PyPI torch
+# wheels bundle CUDA). Planned: serve (CPU, slim, non-root, no torch), gc (Grand Challenge). Always built for linux/amd64 (no torch wheels for macOS x86_64).
 # TODO(P6): pin base images by digest.
 
 ARG PYTHON_VERSION=3.12

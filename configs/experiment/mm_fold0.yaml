@@ -1,0 +1,12 @@
+# @package _global_
+# WS3 recipe run: multimodal model, one development fold (val = fold 0), Modal L40S.
+# GPU spend: dry-run first; > 1 GPU-h or > $5 needs the user's confirmation (rule 11).
+data:
+  val_fold: 0
+  num_workers: 8
+trainer:
+  accelerator: gpu
+  precision: 16-mixed
+  max_epochs: 100
+modal:
+  gpu: L40S
