@@ -348,6 +348,12 @@ def test_auth_and_size_are_checked_before_the_body_is_parsed(
         content=chunks(),
     )
     assert r.status_code == 411
+    r = c.post(
+        "/v1/predict",
+        headers={**AUTH, "transfer-encoding": "chunked"},
+        files={"study": ("s.zip", b"PK")},
+    )
+    assert r.status_code == 411
     r = c.get("/v1/predict/1.2.840.99999.123", headers=AUTH)
     assert r.status_code in (404, 405)
     logs = "\n".join(json_logs)

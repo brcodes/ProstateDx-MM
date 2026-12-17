@@ -47,6 +47,9 @@ def load_preprocess_config(path: Path) -> PreprocessConfig:
     unknown = set(doc) - names
     if unknown:
         raise ValueError(f"unknown preprocessing keys {sorted(unknown)}")
+    missing = names - set(doc)
+    if missing:  # never fall back to defaults: they may not be what the model was trained on
+        raise ValueError(f"incomplete preprocessing settings, missing {sorted(missing)}")
     kw: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in doc.items()}
     cfg = PreprocessConfig(**kw)
     if cfg.version != PREPROCESS_VERSION:

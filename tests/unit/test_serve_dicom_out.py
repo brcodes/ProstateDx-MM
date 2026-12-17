@@ -45,6 +45,14 @@ def case(tiny_bundle_dir: Path, synthetic_dicom_dir: Path) -> dict[str, Any]:
     ]
     res = dataclasses.replace(res, lesion_labels=labels, lesions=lesions)
     sources = read_source_instances(chosen["t2w"].files)
+    for ds in sources:  # extra identifiers a real PACS study may carry
+        ds.OtherPatientNames = "Alias^Someone"
+        ds.PatientMotherBirthName = "Mother^Maiden"
+        ds.PatientAddress = "1 Example Street"
+        ds.ReferringPhysicianName = "Ref^Doctor"
+        ref = pydicom.Dataset()
+        ref.PersonTelephoneNumbers = "555-0100"
+        ds.ReferringPhysicianIdentificationSequence = [ref]
     return {"res": res, "t2w": raw.t2w, "sources": sources}
 
 
@@ -81,7 +89,9 @@ def test_seg_frames_align_with_source_t2w_instances(case: dict[str, Any], tmp_pa
     assert back.PatientName == "" and back.StudyDate == ""  # Type 2, emptied
     assert "PatientAge" not in back
     assert str(src.PatientName) == "Synthetic^Phantom"  # the source datasets are untouched
-    assert "Synthetic" not in str(back)
+    for leaked in ("Synthetic", "Alias", "Mother", "Example Street", "Ref^Doctor", "555-0100"):
+        assert leaked not in str(back), leaked
+    assert str(src.OtherPatientNames) == "Alias^Someone"  # sources untouched
 
 
 def test_frames_for_sources_refuses_instances_off_the_grid(case: dict[str, Any]) -> None:
@@ -125,6 +135,8 @@ def test_sr_tid1500_carries_case_gland_and_lesion_measurements(
     assert back.VerificationFlag == "UNVERIFIED" and back.CompletionFlag == "COMPLETE"
     assert back.PatientName == "" and "PatientAge" not in back
     assert back.PatientID == case["sources"][0].PatientID
+    for leaked in ("Alias", "Mother", "Example Street", "Ref^Doctor", "555-0100"):
+        assert leaked not in str(back), leaked
 
 
 def test_sr_without_calibration_reports_an_uncalibrated_score(case: dict[str, Any]) -> None:

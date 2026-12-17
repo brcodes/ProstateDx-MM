@@ -88,38 +88,56 @@ BLANKED_TYPE2: tuple[str, ...] = (
     "StudyTime",
     "ReferringPhysicianName",
 )
-#: Optional (Type 3) patient/study attributes highdicom may copy; removed.
-REMOVED_OPTIONAL: tuple[str, ...] = (
-    "PatientAge",
-    "PatientSize",
-    "PatientWeight",
-    "OtherPatientIDsSequence",
-    "PatientBirthTime",
-    "EthnicGroup",
-    "PatientComments",
+#: Study-level people/place attributes highdicom may copy from the General Study module;
+#: removed (outside the Patient group, which is filtered by allowlist instead).
+REMOVED_STUDY: tuple[str, ...] = (
     "StudyDescription",
+    "ReferringPhysicianIdentificationSequence",
+    "ReferringPhysicianAddress",
+    "ReferringPhysicianTelephoneNumbers",
     "PhysiciansOfRecord",
+    "PhysiciansOfRecordIdentificationSequence",
     "NameOfPhysiciansReadingStudy",
-    "AdmittingDiagnosesDescription",
+    "PhysiciansReadingStudyIdentificationSequence",
+    "RequestingPhysician",
     "InstitutionName",
     "InstitutionAddress",
+    "InstitutionalDepartmentName",
+    "AdmittingDiagnosesDescription",
+    "AdmittingDiagnosesCodeSequence",
+    "IssuerOfAccessionNumberSequence",
+    "ReferencedStudySequence",
+    "ProcedureCodeSequence",
+)
+_PATIENT_GROUP = 0x0010
+_PATIENT_KEEP: frozenset[str] = frozenset(
+    {"PatientID", "IssuerOfPatientID", *("PatientName", "PatientBirthDate", "PatientSex")}
 )
 
 
 def minimize_identifiers(ds: pydicom.Dataset) -> pydicom.Dataset:
     """Keep only the identifiers that link a result to its source study (CLAUDE.md rule 9).
 
-    highdicom copies the whole Patient and General Study modules from the source images. Here
-    the linking attributes (:data:`LINKING_ATTRIBUTES`) stay, required Type 2 attributes are
-    emptied, and optional ones are removed. Modifies and returns ``ds``.
+    highdicom copies the whole Patient and General Study modules from the source images. Here:
+
+    * every top-level Patient-group (0010,xxxx) element not in an allowlist is removed (other
+      names, mother's birth name, address, comments, age, ...);
+    * required Type 2 attributes (:data:`BLANKED_TYPE2`) are emptied;
+    * study-level people/place attributes (:data:`REMOVED_STUDY`) are removed;
+    * linking attributes (:data:`LINKING_ATTRIBUTES`) stay.
+
+    Modifies and returns ``ds``.
     """
+    for elem in list(ds):
+        if elem.tag.group == _PATIENT_GROUP and elem.keyword not in _PATIENT_KEEP:
+            del ds[elem.tag]
     for kw in BLANKED_TYPE2:
         if kw in ds:
             # a new element, not ``setattr``: highdicom shares DataElement objects with the
             # source datasets, so assigning the value would blank the sources too
             elem = ds[kw]
             ds[elem.tag] = DataElement(elem.tag, elem.VR, "")
-    for kw in REMOVED_OPTIONAL:
+    for kw in REMOVED_STUDY:
         if kw in ds:
             delattr(ds, kw)
     return ds

@@ -12,7 +12,7 @@ Nothing here has been run against real ProstateX DICOM or a real Orthanc yet; th
 
 | Piece | Where | What it does |
 |---|---|---|
-| ONNX export | `prostatedx.export` | A checkpoint export must be given the training data's preprocessing settings (`--preprocess`, a sidecar or config JSON), so the bundle can't silently carry defaults. Exports the network (eval mode, sigmoid outputs) to ONNX with the torch.export-based exporter (opset 18), checks torch-vs-ONNX Runtime parity on 2 probes (PSA present and missing), writes `bundle.json` |
+| ONNX export | `prostatedx.export` | A checkpoint export must be given the training data's complete preprocessing settings (`--preprocess`, a sidecar or config JSON; every field required), so the bundle can't silently carry defaults. Exports the network (eval mode, sigmoid outputs) to ONNX with the torch.export-based exporter (opset 18), checks torch-vs-ONNX Runtime parity on 2 probes (PSA present and missing), writes `bundle.json` |
 | Model bundle | folder with `model.onnx` + `bundle.json` | ONNX sha256, preprocessing config + version, calibration (Platt `a`, `b`) and operating points (null/empty until fitted on OOF predictions), lesion-extraction threshold, parity report, weights license (CC BY-NC 4.0), code SHA, `trained` flag |
 | Service | `prostatedx.serve` (FastAPI + ONNX Runtime CPU) | The endpoints below. No torch: the serve image installs only the `serve` dependency group |
 | Serve image | `docker/Dockerfile` target `serve` | `python:3.12-slim`, non-root (uid 10001), runs with a read-only root filesystem and a tmpfs `/tmp` |
@@ -74,7 +74,7 @@ no stack traces leave the process.
 | HTTP | `code` | When |
 |---|---|---|
 | 401 | `UNAUTHORIZED` | missing or wrong bearer token |
-| 411 | `LENGTH_REQUIRED` | a POST to `/v1` without Content-Length (chunked uploads are refused, so the size limit holds before the body is read) |
+| 411 | `LENGTH_REQUIRED` | a POST to `/v1` without Content-Length or with Transfer-Encoding (chunked uploads are refused, so the size limit holds before the body is read) |
 | 413 | `PAYLOAD_TOO_LARGE` | upload > `PROSTATEDX_MAX_UPLOAD_MB`, archive expands > `PROSTATEDX_MAX_UNZIPPED_MB`, or > 20,000 members |
 | 422 | `INVALID_INPUT` | schema violation (unit, range, unknown field, malformed JSON or UID) |
 | 422 | `BAD_ARCHIVE` | not a zip; member paths that escape the folder; symbolic links |
@@ -111,7 +111,7 @@ Identifiers (CLAUDE.md rule 9): highdicom copies the Patient and General Study m
 source images; `dicom_out.minimize_identifiers` then keeps only the linking attributes
 (PatientID, IssuerOfPatientID, StudyInstanceUID, AccessionNumber, StudyID), empties the required
 Type 2 ones (PatientName, PatientBirthDate, PatientSex, StudyDate, StudyTime,
-ReferringPhysicianName) and removes optional ones such as PatientAge. A viewer therefore shows
+ReferringPhysicianName), removes every other Patient-group (0010,xxxx) attribute (other names, mother's birth name, address, age, ...) by allowlist, and removes study-level people/place attributes (referring-physician identification and contact details, physicians of record, institution). A viewer therefore shows
 the results without a patient name; the PACS files them by PatientID and StudyInstanceUID. The
 source datasets are not modified (tested).
 
@@ -127,7 +127,7 @@ could fill with an identifier), status and duration. A unit test checks that pat
 - Uploads are flattened into a per-request temp folder under `/tmp` (tmpfs in the container)
   and deleted when the request ends, success or failure. Nothing is retained.
 - Archive safety: the token and the declared Content-Length are checked before the multipart
-  body is parsed (no Content-Length: 411), then no absolute or `..` member paths, no symlinks,
+  body is parsed (no Content-Length, or any Transfer-Encoding: 411), then no absolute or `..` member paths, no symlinks,
   size and member-count limits, member sizes re-checked while extracting.
 - One outbound destination: the configured DICOMweb URL.
 - Container health check calls `/ready`, so `make serve --wait` fails when the bundle did not

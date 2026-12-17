@@ -432,6 +432,9 @@ def _early_reject(settings: Settings, request: Request) -> JSONResponse | None:
         if auth is None or not hmac.compare_digest(auth, f"Bearer {token}"):
             return _error(401, "UNAUTHORIZED", "missing or invalid bearer token", rid)
     if request.method == "POST":
+        if "transfer-encoding" in request.headers:
+            # chunked framing overrides Content-Length, so the size check below would not hold
+            return _error(411, "LENGTH_REQUIRED", "Transfer-Encoding is not accepted", rid)
         length = request.headers.get("content-length")
         if length is None or not length.isdigit():
             return _error(411, "LENGTH_REQUIRED", "Content-Length is required", rid)

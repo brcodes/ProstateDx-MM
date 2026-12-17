@@ -119,3 +119,6 @@ def test_checkpoint_export_requires_preprocessing_settings(tmp_path: Path) -> No
     (tmp_path / "b.json").write_text(json.dumps(bad))
     with pytest.raises(ValueError, match="preprocessing"):
         load_preprocess_config(tmp_path / "b.json")
+    (tmp_path / "e.json").write_text("{}")
+    with pytest.raises(ValueError, match="incomplete"):
+        load_preprocess_config(tmp_path / "e.json")
