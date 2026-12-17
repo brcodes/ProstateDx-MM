@@ -16,7 +16,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
-| WS6 | Serving and deployment | 0% | not started | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serve` | — |
+| WS6 | Serving and deployment | 60% | provisional | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serving` | 2026-12-17 |
 | WS7 | Docs and presentation | 40% | in progress (result cells provisional) | GATE 5 for any reported result | — | `ws7-docs` | 2026-12-17 |
 
 ## What is done / open per workstream
@@ -66,6 +66,19 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   known-answer unit tests. Open: WS4 4-fold CV × 3 seeds and ablations (after GATE 3), the
   CV/OOF driver that writes these outputs with provenance, `docs/SAP.md` freezing the
   choices listed in EVALUATION.md, `sap-v1`; WS5 the one-time runs after unlock.
+- **WS6** — done (provisional on GATE 5; synthetic DICOM and an untrained random-init model
+  only): ONNX export with torch-vs-ONNX Runtime parity and a hash-pinned model bundle
+  (`prostatedx.export`, `make export-dummy`); FastAPI service (`/health`, `/ready`,
+  `/v1/model-card`, `/v1/predict` zip upload, `/v1/predict/dicomweb` WADO-RS pull + STOW-RS
+  push) on the shared preprocessing path with the QC gate returning 422 + reason codes;
+  Pydantic schemas with units and ranges; highdicom SEG + SR (TID 1500); PHI-safe logs, archive
+  safety, token auth; slim non-root `serve` image without torch; `compose.yaml` (Orthanc
+  26.12.0 with DICOMweb + OHIF plugins, API, demo profile); `make serve` / `make demo`; CI
+  container smoke test, SBOM and trivy report. `docs/DEPLOYMENT.md`. Open: first
+  `make export-dummy && make serve && make demo` on the Mac (verify the Orthanc settings and the
+  OHIF overlay), pin base images by digest, CPU latency on the Mac mini, then after GATE 5:
+  trained bundle with calibration + operating points, GATE 6 run, and (with B's go-ahead)
+  Hugging Face weights, GHCR images, release + DOI.
 - **WS7** — done (structure and design content; every result cell is `PENDING` until GATE 5):
   `INTENDED_USE.md` (intended-use statement, context of use, why it would be SaMD, claims the
   evidence can and cannot support), `PRIVACY_SECURITY.md` (data inventory, STRIDE threat model

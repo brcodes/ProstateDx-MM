@@ -1,0 +1,181 @@
+# Deployment: inference service and PACS sandbox (WS6)
+
+> **Research use only.** Not a medical device, not clinically validated. Until GATE 5 passes
+> there are **no trained weights**: everything below runs with an *untrained* random-init
+> bundle, and every response, SEG and SR says so.
+
+Status: **provisional** (built ahead of GATE 5 on synthetic DICOM; see `docs/STATUS.md`).
+Nothing here has been run against real ProstateX DICOM or a real Orthanc yet; the first
+`make serve && make demo` on the Mac is the first such run.
+
+## Pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| ONNX export | `prostatedx.export` | Exports the network (eval mode, sigmoid outputs) to ONNX with the torch.export-based exporter (opset 18), checks torch-vs-ONNX Runtime parity on 2 probes (PSA present and missing), writes `bundle.json` |
+| Model bundle | folder with `model.onnx` + `bundle.json` | ONNX sha256, preprocessing config + version, calibration (Platt `a`, `b`) and operating points (null/empty until fitted on OOF predictions), lesion-extraction threshold, parity report, weights license (CC BY-NC 4.0), code SHA, `trained` flag |
+| Service | `prostatedx.serve` (FastAPI + ONNX Runtime CPU) | The endpoints below. No torch: the serve image installs only the `serve` dependency group |
+| Serve image | `docker/Dockerfile` target `serve` | `python:3.12-slim`, non-root (uid 10001), runs with a read-only root filesystem and a tmpfs `/tmp` |
+| Sandbox | `compose.yaml` | `orthanc` (`orthancteam/orthanc:26.12.0`, DICOMweb + OHIF plugins) + `api`; `demo` profile |
+
+## The one preprocessing path
+
+Both predict endpoints end in the same call chain:
+
+```
+DICOM folder (unzipped upload | WADO-RS pull written to a temp folder)
+  -> prostatedx.io.dicom.read_dicom_study      (site sequence map; picai_prep DICOM reader)
+  -> prostatedx.preprocess.pipeline.preprocess_study(crop="two_pass")   # QC gate here
+  -> ONNX Runtime (bundle)                      # gland head = pass-1 crop predictor too
+  -> report_guided_annotation.extract_lesion_candidates   # PI-CAI lesion convention
+  -> JSON response  [+ highdicom SEG + SR -> STOW-RS]
+```
+
+Nothing in `serve/` re-implements preprocessing (CLAUDE.md hard rule 8). The bundle carries the
+preprocessing config the model was trained with, and the service refuses a bundle whose
+preprocessing version differs from the code's.
+
+## Endpoints
+
+All `/v1` routes need `Authorization: Bearer $PROSTATEDX_API_TOKEN`. The service refuses to
+start without a token unless `PROSTATEDX_ALLOW_NO_AUTH=1` (tests only).
+
+| Route | Body | Returns |
+|---|---|---|
+| `GET /health` | – | `{"status": "ok"}` (liveness) |
+| `GET /ready` | – | 200 when the bundle is loaded and its hash verified, else 503 `NOT_READY` |
+| `GET /v1/model-card` | – | Structured model facts from the bundle (intended use, inputs/outputs, calibration, license, code SHA, warnings) |
+| `POST /v1/predict` | multipart: `study` = zip of one study's DICOM; `clinical` = JSON `ClinicalInput` | `PredictionResponse` |
+| `POST /v1/predict/dicomweb` | JSON `{"study_instance_uid", "clinical", "store": true}` | `PredictionResponse` + the SOP Instance UIDs of the stored SEG and SR |
+
+`ClinicalInput` (Pydantic v2, extra fields rejected):
+
+| Field | Unit / range | Missing |
+|---|---|---|
+| `age_years` | years, 18–110 (flag `AGE_ATYPICAL` outside 40–90) | allowed, flag `AGE_MISSING` |
+| `psa.value`, `psa.unit` | `ng/mL`, or `ug/L` (same value, flag `PSA_UNIT_CONVERTED`); 0–10,000 (flag `PSA_ATYPICAL` > 100) | allowed (`psa: null`): the model's missing-PSA path, flag `PSA_MISSING`, `psad_ng_ml2: null` |
+| `sequence_map` | name of `configs/sequence_maps/<name>.yaml` | service default (`prostatex`) |
+
+The atypical-value bands are plausibility bands, not the training distribution; the model card
+will report the training distribution after GATE 5.
+
+`PredictionResponse`: `case.probability` (Platt-calibrated; `null` while the bundle has no
+calibration), `case.uncalibrated_score` (sigmoid of the logit, not a probability),
+`case.risk_categories` (one per pre-specified operating point), `gland_volume_ml` and
+`psad_ng_ml2` (model-measured), `lesions` (id, confidence, volume mL, LPS centroid mm),
+`inputs_used`, `qc.warnings`, `model` (name, trained, ONNX sha256, preprocessing version, code
+SHA, weights license), `warnings` and `disclaimer`.
+
+### Errors
+
+Every non-2xx response is `{"error": {"code", "message", "reasons", "details", "request_id"}}`;
+no stack traces leave the process.
+
+| HTTP | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | missing or wrong bearer token |
+| 413 | `PAYLOAD_TOO_LARGE` | upload > `PROSTATEDX_MAX_UPLOAD_MB`, archive expands > `PROSTATEDX_MAX_UNZIPPED_MB`, or > 20,000 members |
+| 422 | `INVALID_INPUT` | schema violation (unit, range, unknown field, malformed JSON or UID) |
+| 422 | `BAD_ARCHIVE` | not a zip; member paths that escape the folder; symbolic links |
+| 422 | `UNKNOWN_SEQUENCE_MAP` | no such site map |
+| 422 | `QC_REJECTED` | the input QC gate failed; `reasons` holds the codes from `docs/PREPROCESSING.md`, e.g. `MISSING_ADC`, `MISSING_HBV`, `NOT_AXIAL`, `FOV_MISMATCH`, `ADC_UNITS_UNKNOWN`, `SLICE_TOO_THICK`, `NON_UNIFORM_SLICES` |
+| 502 | `PACS_ERROR` | WADO-RS or STOW-RS failed |
+| 503 | `NOT_READY` / `NOT_CONFIGURED` | no bundle loaded / no DICOMweb URL set |
+
+QC *warnings* (`SEQUENCE_MAP_UNVERIFIED`, `HBV_COMPUTED`, `HBV_LOW_B`, `ADC_UNITS_CONVERTED`,
+`GLAND_NOT_FOUND`, `CROP_TRUNCATES_GLAND`) do not reject; they are returned in `qc.warnings`.
+The ProstateX map is still `verified: false`, so every ProstateX response carries
+`SEQUENCE_MAP_UNVERIFIED` until the WS2 conformance test passes.
+
+## DICOM outputs
+
+Written with highdicom 0.29.1 (`prostatedx.serve.dicom_out`), both marked
+`RESEARCH ONLY` (and `UNTRAINED` for a random-init bundle) in SeriesDescription:
+
+- **SEG** (BINARY, series 9901): segment 1 = prostate gland (SCT 41216001), segments 2.. = lesion
+  candidates (SCT 52988006) in descending confidence, labels include the confidence. Labels
+  are mapped from the crop grid back to the original T2W grid (nearest neighbour), and each
+  frame is matched to its source T2W instance by ImagePositionPatient (unit-tested by decoding
+  the SEG and comparing frame by frame).
+- **SR** (Comprehensive 3D SR, TID 1500, series 9902): a case group with probability of cancer
+  (DCM 111047; or a private uncalibrated-score code when the bundle has no calibration),
+  model PSAD and a disclaimer text item; a volumetric group for the gland (volume, mL) and one
+  per lesion (volume, mL, and detection confidence), each referencing its SEG segment.
+  `CompletionFlag = COMPLETE`, `VerificationFlag = UNVERIFIED`. Codes without a standard
+  equivalent use the private scheme `99PDX`.
+
+Only the Patient and General Study modules are copied from the source images (highdicom's
+default), so results file under the right patient and study.
+
+## Privacy and security controls
+
+- Logs: structured JSON, request IDs and salted hashes only (`utils.logging.safe_id`, salt
+  `PROSTATEDX_LOG_SALT`); no names, IDs, dates or UIDs. Uvicorn's access log is off; the
+  service's own middleware logs route, status and duration. A unit test checks that patient
+  attributes and the StudyInstanceUID appear in neither the response nor the logs.
+- Uploads are flattened into a per-request temp folder under `/tmp` (tmpfs in the container)
+  and deleted when the request ends, success or failure. Nothing is retained.
+- Archive safety: no absolute or `..` member paths, no symlinks, size and member-count limits,
+  member sizes re-checked while extracting.
+- One outbound destination: the configured DICOMweb URL.
+- Container: non-root, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, ports
+  bound to 127.0.0.1; secrets only from `.env` (gitignored).
+- CI (`docker-serve` job): builds the image, runs it read-only and non-root against a tiny
+  untrained bundle, calls `/ready` and `/v1/predict`, asserts torch is absent, writes an SPDX
+  SBOM (syft) and a trivy report. Trivy is report-only for now (`exit-code: 0`) because base-image
+  CVEs without fixes would block unrelated PRs; make it blocking for HIGH/CRITICAL before any
+  image is pushed to GHCR.
+
+## Running it (Mac)
+
+One-time: add to `.env` `PROSTATEDX_API_TOKEN` and `ORTHANC_PASSWORD` (e.g.
+`openssl rand -hex 24`), then fetch some ProstateX DICOM (`make data-fetch-prostatex`).
+
+```bash
+make export-dummy     # dev image: untrained full-size bundle -> $PROSTATEDX_DATA/models/dummy-untrained
+make serve            # builds the serve image; starts orthanc + api; waits until healthy
+make demo             # 1 ProstateX study -> Orthanc -> /v1/predict/dicomweb -> SEG + SR back
+make demo ARGS="--limit 3"
+make serve-logs
+make serve-down       # ARGS=-v also deletes the Orthanc volume
+```
+
+Then open Orthanc Explorer at <http://localhost:8042/ui/app/> or the OHIF viewer at
+<http://localhost:8042/ohif/> (user `orthanc`, the password from `.env`) and look for the
+`ProstateDx-MM SEG` and `SR` series in the study. To serve another bundle:
+`make serve PROSTATEDX_MODEL_HOST_DIR=/path/to/bundle`.
+
+`make demo` logs the wall time from upload to SEG + SR stored per study. That is the GATE 6
+measurement (SEG + SR in < 10 min on a fresh machine following the README); report it only
+from a logged run, with real weights.
+
+## To verify on the first real run
+
+These were set from documentation, not exercised, because the cloud sessions cannot run Docker
+or reach Docker Hub:
+
+1. The Orthanc environment variables (`DICOM_WEB_PLUGIN_ENABLED`, `OHIF_PLUGIN_ENABLED`,
+   `ORTHANC__OHIF__DATA_SOURCE=dicom-web`, `ORTHANC_PASSWORD`) and the `/probes/test-aliveness.py`
+   health check, taken from `orthanc-server/orthanc-builder` (`plugins-def.json`,
+   `generateConfiguration.py`, `test-aliveness.py`, release notes for 26.12.0).
+2. That OHIF shows the SEG overlay and the SR measurements.
+3. Pin `orthancteam/orthanc` and `python:3.12-slim-bookworm` by digest
+   (`docker buildx imagetools inspect <image>:<tag>`).
+4. CPU latency of the full-size model on the Mac mini (plan target: < 60 s per study end to end,
+   including DICOM decode and the two-pass crop). The two-pass crop runs the network up to 3
+   times plus the final pass.
+
+## Known limits
+
+- The untrained bundle uses lesion extraction `dynamic-fast`: the evaluation's `dynamic`
+  threshold loops over every blob of a noise map and takes minutes. Trained bundles use the
+  evaluation's threshold (`evaluate.detection.EXTRACTION_THRESHOLD`), so served lesions match
+  scored lesions.
+- Requests are processed one at a time (ONNX Runtime already uses all cores); a second request
+  waits.
+- WADO-RS pulls the whole study, including series the sequence map will ignore (e.g. DCE).
+  A QIDO-filtered pull is a possible optimisation.
+- `/v1/predict/dicomweb` sends no PSA from the PACS: clinical values come from the request (the
+  demo sends PSA as missing, because ProstateX DICOM carries none).
+- Not done yet (needs B's go-ahead or GATE 5): weights on Hugging Face, images on GHCR, a GitHub
+  Release / Zenodo DOI (CLAUDE.md rule 13).

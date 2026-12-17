@@ -68,8 +68,11 @@ make modal-upload-data # dev-fold data + dev-only marksheet to the Modal Volume 
 make modal-train-dry EXP=<name>                                    # = modal run infra/modal_app.py::train --experiment=<name> --dry-run
 modal run infra/modal_app.py::train --experiment=<name> --no-dry-run [--confirm-cost]  # launch; --confirm-cost only after I approve the estimate
 make gc-build          # optional: build the GC-format container; gc-test runs it locally on fixtures (never submitted)
-make serve             # docker compose up: orthanc + inference API
-make demo              # load ProstateX DICOM into Orthanc → predict → SEG + SR back
+make export-dummy      # UNTRAINED random-init ONNX bundle (+ parity check) → $PROSTATEDX_DATA/models/dummy-untrained
+python -m prostatedx.export --checkpoint <ckpt> --calibration <platt.json> --operating-points <op.json> --out <dir>  # trained bundle (after GATE 5)
+make serve             # docker compose: orthanc (DICOMweb + OHIF) + inference API on 127.0.0.1 (needs PROSTATEDX_API_TOKEN, ORTHANC_PASSWORD in .env)
+make demo              # load ProstateX DICOM into Orthanc → /v1/predict/dicomweb → SEG + SR back (ARGS="--limit 3")
+make serve-logs / make serve-down
 ```
 
 If a command here doesn't exist yet, create it in the `Makefile` when you build the feature, and update this list.
@@ -145,6 +148,7 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
 - Two-pass gland cropping is iterated (≤ 3 gland predictions) because a first centre crop that cuts the gland off biases the centroid toward the crop.
 - **Training stack (verified 17 Dec 2026):** torch 2.15.0 (2.16 drops `torch.jit.interface`, which MONAI 1.6.2 imports; pinned `<2.16`), MONAI 1.6.2, Lightning 2.6.6, Hydra 1.3.8, MLflow 3.18. PyPI torch wheels include CUDA libraries, so one image serves CPU dev and Modal GPU (download.pytorch.org is not reachable from the cloud sessions). MLflow 3 refuses the file store without an opt-in: use SQLite; never put the SQLite DB on a Modal Volume while running. MLflow telemetry is disabled in `prostatedx/__init__.py`.
 - DynUNet bottleneck needs > 1 voxel under instance norm in training: test inputs must be at least 2× the stride product (default plan: 8 × 64 × 64).
+- **Serving (verified 17 Dec 2026):** torch 2.15 `torch.onnx.export` defaults to the dynamo exporter (needs `onnx` + `onnxscript`); gland volume parity needs a relative tolerance (float32 sum over ~10^6 voxels). highdicom 0.29.1 `ReferencedSegment.from_segmentation` fails on a one-segment SEG (no per-frame SegmentIdentificationSequence), so the SR references segments by hand. `extract_lesion_candidates(threshold="dynamic")` takes minutes on an untrained noise map; untrained bundles use `dynamic-fast`. Starlette 1.10's TestClient wants `httpx2`.
 - Grand Challenge input folder names follow the PI-CAI interface (e.g., `/input/images/transverse-t2-prostate-mri`, `/input/clinical-information-prostate-mri.json`). Copy the exact names and keys from the official baseline container code, not from memory.
 
 ## Definition of done (for any feature)
@@ -166,5 +170,6 @@ Current notes / blockers:
 - WS2 (17 Dec 2026, branch `ws2-imaging`, provisional on GATE 0): `prostatedx.io` (MHA + DICOM readers, sequence maps, HBV) and `prostatedx.preprocess` (QC gate, resample, gland/two-pass/center crop, normalization, sidecars, CLI) built and tested on synthetic data only. HBV/ADC conventions in ADR-0009 (accepted). Not yet run on real data.
 - WS3 (17 Dec 2026, branch `ws3-model`, provisional on GATE 2): model, losses, Lightning module, datamodule, lesion targets, Platt calibration, Hydra configs, MLflow (SQLite) provenance, Modal `train` (dry run by default) built and tested on synthetic data. ADR-0010 accepted. See docs/TRAINING.md.
 - Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.
+- WS6 (17 Dec 2026, branch `ws6-serving`, provisional on GATE 5): ONNX export + bundle, FastAPI service, QC-gate 422s, highdicom SEG/SR, DICOMweb, slim `serve` image (no torch), `compose.yaml` with Orthanc 26.12.0, `make serve`/`make demo`, CI container smoke test. Synthetic DICOM + untrained model only; see docs/DEPLOYMENT.md ("To verify on the first real run").
 - WS4/WS5 eval toolkit (17 Dec 2026, branch `ws4-eval`, provisional): `prostatedx.evaluate` (clustered bootstrap, DeLong, picai_eval wrappers, operating points, calibration, DCA, subgroups/PI-RADS 3, PSAD-rule comparison, gland Dice/HD95/Bland–Altman, Prostate158 per ADR-0007, figures) on synthetic data only. Choices the SAP must freeze are listed in `docs/EVALUATION.md`.
 - WS7 docs (17 Dec 2026, branch `ws7-docs`): INTENDED_USE, PRIVACY_SECURITY, REGULATORY_NOTES (GMLP, PCCP-style plan, 62304/14971, hazard table), MODEL_CARD skeleton, TRIPOD+AI and CLAIM 2024 checklists under `docs/checklists/`; every result cell is PENDING until GATE 5. `tests/unit/test_docs_ws7.py` guards the research-use notice and checklist completeness.

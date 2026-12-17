@@ -1,0 +1,83 @@
+# ProstateDx-MM PACS sandbox: Orthanc (DICOMweb + OHIF plugin) + the inference API.
+# Research use only. See docs/DEPLOYMENT.md. Start with `make serve`, then `make demo`.
+#
+# Needs in .env (never committed): PROSTATEDX_API_TOKEN, ORTHANC_PASSWORD, PROSTATEDX_DATA.
+# PROSTATEDX_MODEL_HOST_DIR (host folder with model.onnx + bundle.json) is set by the Makefile
+# (default: $PROSTATEDX_DATA/models/dummy-untrained from `make export-dummy`).
+# Ports are bound to 127.0.0.1 only.
+
+name: prostatedx
+
+x-api-env: &api-env
+  PROSTATEDX_API_TOKEN: ${PROSTATEDX_API_TOKEN:?set PROSTATEDX_API_TOKEN in .env}
+  PROSTATEDX_DICOMWEB_URL: http://orthanc:8042/dicom-web
+  PROSTATEDX_DICOMWEB_USER: orthanc
+  PROSTATEDX_DICOMWEB_PASSWORD: ${ORTHANC_PASSWORD:?set ORTHANC_PASSWORD in .env}
+  PROSTATEDX_LOG_SALT: ${PROSTATEDX_LOG_SALT:-prostatedx-mm}
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:size=4g,mode=1777
+
+services:
+  orthanc:
+    # TODO(WS6): pin by digest on the Mac (docker buildx imagetools inspect orthancteam/orthanc:26.12.0)
+    image: orthancteam/orthanc:26.12.0
+    environment:
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?set ORTHANC_PASSWORD in .env}
+      ORTHANC__NAME: prostatedx-sandbox
+      DICOM_WEB_PLUGIN_ENABLED: "true"
+      OHIF_PLUGIN_ENABLED: "true"
+      ORTHANC__OHIF__DATA_SOURCE: dicom-web
+      VERBOSE_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8042:8042"
+    volumes:
+      - orthanc-db:/var/lib/orthanc/db
+    healthcheck:
+      test: ["CMD", "/probes/test-aliveness.py"]  # shipped in orthancteam/orthanc images
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: serve
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    image: prostatedx-serve:local
+    platform: linux/amd64
+    <<: *hardening
+    environment:
+      <<: *api-env
+    volumes:
+      - ${PROSTATEDX_MODEL_HOST_DIR:?run via make serve, or set PROSTATEDX_MODEL_HOST_DIR}:/model:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      orthanc:
+        condition: service_healthy
+
+  demo:
+    profiles: [demo]
+    image: prostatedx-serve:local
+    platform: linux/amd64
+    <<: *hardening
+    command: ["python", "-m", "prostatedx.serve.demo"]
+    environment:
+      <<: *api-env
+      PROSTATEDX_DATA: /data
+      DEMO_API_URL: http://api:8000
+    volumes:
+      - ${PROSTATEDX_DATA:?set PROSTATEDX_DATA in .env}:/data:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  orthanc-db:

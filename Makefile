@@ -27,12 +27,10 @@ RUN := $(DOCKER_RUN) uv run --frozen
 endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
-<<<<<<< HEAD
-        data-fetch data-fetch-p158 data-facts labels-flow clinical-baseline preprocess train-targets \
-        train-smoke train-bringup modal-train-dry modal-upload-data hooks modal-setup modal-check modal-hello lock
-=======
-        data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline preprocess hooks modal-setup modal-check modal-hello lock
->>>>>>> origin/master
+        data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
+        preprocess train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
+        modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
+        serve-logs demo
 
 help:  ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -121,3 +119,31 @@ modal-check:  ## show which Modal credentials the container sees (never prints s
 
 modal-hello:  ## Modal hello-GPU smoke test in the dev container (L4, < 2 min, a few cents)
 	$(RUN) modal run infra/modal_app.py::hello_gpu
+
+# ------------------------------------------------------------------ serving (WS6)
+# Model bundle the API serves (host folder with model.onnx + bundle.json).
+PROSTATEDX_MODEL_HOST_DIR ?= $(DATA)/models/dummy-untrained
+COMPOSE := PROSTATEDX_MODEL_HOST_DIR=$(PROSTATEDX_MODEL_HOST_DIR) \
+           GIT_SHA=$(shell git rev-parse HEAD 2>/dev/null) docker compose
+
+export-dummy:  ## UNTRAINED random-init ONNX bundle for service tests/demo -> $$DATA/models/dummy-untrained
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.export --random-init --out /data/models/dummy-untrained
+
+serve-build:  ## build the slim serve image (linux/amd64, non-root, no torch)
+	$(COMPOSE) build api
+
+serve:  ## Orthanc (DICOMweb + OHIF) + inference API on 127.0.0.1:8042 / :8000
+	@test -f "$(PROSTATEDX_MODEL_HOST_DIR)/bundle.json" || \
+	  (echo "No bundle in $(PROSTATEDX_MODEL_HOST_DIR); run make export-dummy" && exit 1)
+	$(COMPOSE) up -d --build --wait orthanc api
+
+serve-down:  ## stop the sandbox (keeps the Orthanc volume; add ARGS=-v to delete it)
+	$(COMPOSE) down $(ARGS)
+
+serve-logs:  ## follow the API and Orthanc logs
+	$(COMPOSE) logs -f api orthanc
+
+demo:  ## ProstateX DICOM -> Orthanc -> /v1/predict/dicomweb -> SEG + SR back (ARGS="--limit 3")
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(COMPOSE) --profile demo run --rm demo python -m prostatedx.serve.demo $(ARGS)
