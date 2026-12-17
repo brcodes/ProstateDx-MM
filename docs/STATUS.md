@@ -11,7 +11,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS | Workstream | % done | State | Needs (upstream gate) | Own gate | Branch | Last update |
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 80% | in progress | — | GATE 0 | `phase0-scaffold` | 2026-12-17 |
-| WS1 | Labels, splits, clinical baseline | 20% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
+| WS1 | Labels, splits, clinical baseline | 70% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
 | WS2 | Imaging I/O, preprocessing, DICOM conformance | 40% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
 | WS3 | Model and training | 0% | not started | GATE 2 for real-data GPU runs; code can start on synthetic data | GATE 3 | `ws3-model` | — |
 | WS4 | CV, ablations, SAP | 0% | not started | GATE 3 | GATE 4 (`sap-v1`) | `ws4-cv-sap` | — |
@@ -25,9 +25,16 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `data-facts`, LICENSES, ADR-0001..0008, Prostate158 fetch/lock/audit. Open: Mac runs of
   `make build`, `make data-fetch`, `make data-fetch-p158`, `make data-facts` (commit manifests +
   DATA.md); `make modal-hello`; confirm Prostate158 audit (102-mask gate).
-- **WS1** — done (provisional on GATE 0): marksheet schema + leakage guard, fold-4 test lock and
-  official split manifest, all unit-tested. Open: lesion-label binarization, `LABELS.md`,
-  clinical-only baseline (its numbers wait for GATE 0).
+- **WS1** — done (provisional on GATE 0): marksheet schema + leakage guard; case-label
+  consistency check and lesion-label binarization per source (`data/labels.py`, values checked
+  against the picai_labels README at the pinned commit); dev-fold CV splits with patient and
+  fold-4 re-checks (`data/splits.py`, `test_lock.assert_none_locked`); `docs/LABELS.md`
+  (definitions, caveats, lesion sources, flow generator `make labels-flow`); clinical-only LRs
+  (`lr_psa`, `lr_age_psa`, `lr_report`) + PSAD rules on folds 0–3 CV with patient-clustered
+  bootstrap CIs and the GATE 1 sanity check (`make clinical-baseline`); run provenance
+  (`utils/provenance.py`, written next to outputs until MLflow arrives in WS3). Open, waiting
+  for GATE 0: run `make labels-flow` and `make clinical-baseline` on the Mac from a clean tree,
+  first `RESULTS.md` entry (CV only, citing the run dir), GATE 1 review.
 - **WS2** — done (provisional on GATE 0; synthetic data only): `prostatedx.io` (MHA reader with
   fold-4 guard, DICOM reader via site sequence maps, multi-b DWI split, HBV computation,
   synthetic MHA/DICOM fixtures), `prostatedx.preprocess` (QC gate with reason codes, resample to

@@ -854,7 +854,7 @@ requires-dist = [
     { name = "pydicom", specifier = ">=3.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "requests", specifier = ">=2.32" },
-    { name = "scikit-learn", specifier = ">=1.5" },
+    { name = "scikit-learn", specifier = ">=1.10" },
     { name = "simpleitk", specifier = ">=2.4" },
 ]
 

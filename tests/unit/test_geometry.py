@@ -74,7 +74,8 @@ def test_center_start_matches_picai_prep_center_crop(shape, crop) -> None:  # ty
 
 @settings(max_examples=12, deadline=None)
 @given(
-    center=st.tuples(st.floats(-30, 30), st.floats(-30, 30), st.floats(-10, 10)),
+    # the gland (radii 22, 18, 15 mm) must stay inside the smallest field of view (+-40 mm)
+    center=st.tuples(st.floats(-15, 15), st.floats(-15, 15), st.floats(-10, 10)),
     angle=st.floats(-45, 45),
     spacing=st.tuples(st.floats(0.4, 0.8), st.floats(0.4, 0.8), st.floats(2.5, 3.6)),
 )

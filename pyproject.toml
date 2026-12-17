@@ -8,7 +8,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy>=1.26",
     "pandas>=2.2",
-    "scikit-learn>=1.5",
+    "scikit-learn>=1.10",  # LogisticRegression(alpha=...) API
     "SimpleITK>=2.4",
     "nibabel>=5.2",
     "requests>=2.32",
