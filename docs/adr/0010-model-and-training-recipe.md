@@ -1,8 +1,9 @@
 # 0010 — Model architecture and starting training recipe (WS3)
 
-- Status: proposed (provisional on GATE 2; the recipe is confirmed or changed by the WS3 fold-0
-  GPU runs before GATE 3)
+- Status: accepted (the recipe may still be tuned by the WS3 fold-0 GPU runs before GATE 3; any
+  change is recorded here)
 - Date: 2026-12-17
+- Decided by: B (approved ADR-0010, 17 Dec 2026)
 
 ## Context
 PROJECT_PLAN §2.4 fixes the model's shape (one 3D U-Net, lesion head A, gland head B → volume →
@@ -81,8 +82,8 @@ copied to the Volume per run (SQLite on a network volume is unsafe). Telemetry i
   last-epoch training proves unstable.
 
 ## Consequences
-- The fold-0 GPU runs (`mm_fold0`, `img_fold0`) test this recipe; changes go into this ADR
-  before it is accepted and before GATE 3.
+- The fold-0 GPU runs (`mm_fold0`, `img_fold0`) validate this recipe; any change they lead to is
+  recorded here as a dated amendment before GATE 3.
 - Cost estimates use an assumed 0.8 s/step until bring-up measures it (`timing.json`).
 - PyPI torch wheels carry CUDA libraries, so the dev image (~6 GB venv) also trains on Modal;
   the serving image stays torch-free (ONNX Runtime).
