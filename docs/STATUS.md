@@ -10,7 +10,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 
 | WS | Workstream | % done | State | Needs (upstream gate) | Own gate | Branch | Last update |
 |---|---|---|---|---|---|---|---|
-| WS0 | Foundation: scaffold, data, licenses | 80% | in progress | — | GATE 0 | `phase0-scaffold` | 2026-12-17 |
+| WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 70% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
 | WS2 | Imaging I/O, preprocessing, DICOM conformance | 50% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
@@ -22,9 +22,10 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 ## What is done / open per workstream
 
 - **WS0** — done: scaffold, dev image definition, CI, pre-commit data guard, `data-fetch`,
-  `data-facts`, LICENSES, ADR-0001..0008, Prostate158 fetch/lock/audit. Open: Mac runs of
-  `make build`, `make data-fetch`, `make data-fetch-p158`, `make data-facts` (commit manifests +
-  DATA.md); `make modal-hello`; confirm Prostate158 audit (102-mask gate).
+  `data-facts`, LICENSES, ADR-0001..0008, Prostate158 fetch/lock/audit; Mac runs of
+  `data-fetch`, `data-fetch-p158`, `data-facts` with Zenodo md5s pinned in
+  `data_manifests/zenodo/` and `docs/DATA.md` regenerated (17 Dec 2026). **GATE 0 passed**
+  (see gate log). Open (not gating): confirm `make modal-hello` ran on the Mac.
 - **WS1** — done (provisional on GATE 0): marksheet schema + leakage guard; case-label
   consistency check and lesion-label binarization per source (`data/labels.py`, values checked
   against the picai_labels README at the pinned commit); dev-fold CV splits with patient and
@@ -98,7 +99,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 
 | Date | Gate | Result | Evidence |
 |---|---|---|---|
-| — | — | — | — |
+| 2026-12-17 | GATE 0 (WS0) | **passed** | Data complete and verified: PI-CAI Zenodo 6624726 (5 fold zips + LICENSE/README) md5-pinned in `data_manifests/zenodo/6624726.json`, each file md5-verified by `fetch.download` before extraction; T2W/ADC/HBV present for all 1,500 studies (`docs/DATA.md` image inventory); `picai_labels` @ `ce4a4723`. Plan §1 facts reproduced in DATA.md (fold sizes 300/298/302/304/296, patient-disjoint, centers, lesion/gland annotation coverage 1,500/1,500, T2W spacing order 3.0×0.5×0.5 > 3.6×0.3×0.3 > 3.0×0.342×0.342). Leakage guard and test locks unit-tested in CI. Prostate158: 158 cases (139 + 19); license field null on both Zenodo records (no data license, `docs/LICENSES.md`); label derivation per ADR-0007; non-empty reader-1 tumor masks 83 + 19 = 102 = the article's PCa count, so the secondary case-level analysis is eligible (56 mask-free controls); DWI is one 3-D volume per case (b = 1000 per the data article; NIfTI headers carry no b-value). |
 
 ## Rework / sunk-cost log
 
