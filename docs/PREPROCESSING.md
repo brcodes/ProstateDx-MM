@@ -46,6 +46,7 @@ mean, std), `output_geometry`, `sha256` of every output array (dtype+shape+bytes
 | FOV_MISMATCH | error | ADC or HBV covers < 95 % of the ROI |
 | GLAND_MASK_EMPTY / GLAND_MASK_MISSING | error | training crop has no gland mask |
 | HBV_COMPUTED | warning | HBV extrapolated from DWI (ADR-0009) |
+| HBV_LOW_B | warning | acquired HBV has b < 1400 s/mm² (kept, flagged; e.g. some ProstateX CALC_BVAL series are b = 1000) |
 | ADC_UNITS_CONVERTED | warning | ADC was not in 1e-6 mm²/s |
 | GLAND_NOT_FOUND | warning | two-pass model found no gland; centre crop kept |
 | CROP_TRUNCATES_GLAND | warning | > 1 % of gland voxels outside the crop |

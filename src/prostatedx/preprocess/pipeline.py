@@ -81,6 +81,10 @@ def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, s
         qc.add(Reason.SEQUENCE_MAP_UNVERIFIED, str(raw.meta.get("sequence_map", "")))
     if raw.meta.get("hbv_source") == "computed":
         qc.add(Reason.HBV_COMPUTED, f"b={raw.meta.get('hbv_b_value')}")
+    hbv_b = raw.meta.get("hbv_b_value")
+    if hbv_b is not None and float(hbv_b) < cfg.hbv_target_b:
+        # e.g. some ProstateX CALC_BVAL series are b=1000; kept as acquired, but flagged
+        qc.add(Reason.HBV_LOW_B, f"b={float(hbv_b):g} < {cfg.hbv_target_b:g}")
     present: dict[str, sitk.Image] = {}
     for seq, img in raw.images().items():
         if img is None:

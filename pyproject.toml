@@ -28,6 +28,8 @@ dev = [
     "types-PyYAML>=6.0",
     "pre-commit>=4.0",
     "modal>=1.7",
+    # ProstateX DICOM from Imaging Data Commons (conformance + demo only); bundles s5cmd
+    "idc-index==0.14.0",
 ]
 
 [tool.uv]
