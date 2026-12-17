@@ -82,8 +82,8 @@ copied to the Volume per run (SQLite on a network volume is unsafe). Telemetry i
   last-epoch training proves unstable.
 
 ## Consequences
-- The fold-0 GPU runs (`mm_fold0`, `img_fold0`) test this recipe; changes go into this ADR
-  before it is accepted and before GATE 3.
+- The fold-0 GPU runs (`mm_fold0`, `img_fold0`) validate this recipe; any change they lead to is
+  recorded here as a dated amendment before GATE 3.
 - Cost estimates use an assumed 0.8 s/step until bring-up measures it (`timing.json`).
 - PyPI torch wheels carry CUDA libraries, so the dev image (~6 GB venv) also trains on Modal;
   the serving image stays torch-free (ONNX Runtime).
