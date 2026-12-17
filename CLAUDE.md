@@ -44,12 +44,14 @@ Full design rationale, verified data facts, and phased roadmap: **`docs/PROJECT_
 ## Commands (keep this section current)
 
 ```bash
-make shell             # dev container with repo + $PROSTATEDX_DATA mounted
+make build             # build the Docker dev image (linux/amd64)
+make shell             # dev container with repo + $PROSTATEDX_DATA mounted at /data
 make lint              # ruff + mypy
 make test              # unit tests (fast, CPU, synthetic data) — run before every commit
 make test-integration  # small real-data subset from development folds
 make test-conformance  # DICOM path vs MHA path on overlapping ProstateX cases
-make data-fetch        # download + md5-verify PI-CAI; pin picai_labels
+make data-fetch        # download + md5-verify PI-CAI + Prostate158 (pins Zenodo md5s on first run); pin picai_labels
+make modal-hello       # Modal hello-GPU smoke test (L4, ~cents)
 make data-facts        # marksheet profile, fold composition, sequence inventory → docs/DATA.md
 make preprocess        # preprocess all studies locally (QC table + montages)
 modal run infra/modal_app.py::train --experiment=<name> --dry-run   # always dry-run first
@@ -144,4 +146,6 @@ Code + tests green (`make lint test`) · docs updated · provenance logged (if i
 - [ ] **P7** README, model card, intended use, regulatory notes, TRIPOD+AI and CLAIM checklists, demo
 
 Current notes / blockers:
-- (none yet)
+- P0 (17 Dec 2026): scaffold, dev Dockerfile, CI, pre-commit data guard, `data-fetch`, `data-facts`, LICENSES, ADR-0001..0005, leakage guard + test lock (with unit tests) are in. Plan §1 re-verified against picai_labels @ ce4a4723 and picai_baseline folds (counts and patient-disjointness match).
+- P0 remaining: run `make build && make data-fetch && make data-facts` on the Mac (commit the pinned `data_manifests/zenodo/*.json` and regenerated `docs/DATA.md`); confirm Prostate158 license, label derivation, positives and b-values; `make modal-hello`; send the GC testing-access request (draft in `docs/access/`, ask first).
+- Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.

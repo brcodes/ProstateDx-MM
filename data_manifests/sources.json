@@ -1,0 +1,38 @@
+{
+  "picai_labels": {
+    "repo": "https://github.com/DIAGNijmegen/picai_labels",
+    "commit": "ce4a4723d7c46d882a6cbaacb40ed6c4be86282f",
+    "commit_date": "2026-07-13",
+    "license": "CC BY-NC 4.0",
+    "local_dir": "picai_labels"
+  },
+  "picai_baseline": {
+    "repo": "https://github.com/DIAGNijmegen/picai_baseline",
+    "commit": "2f31d8e7fec4c7ec26729edb1cb7057834bac116",
+    "license": "Apache-2.0",
+    "note": "Official 5-fold splits copied (IDs only) to data_manifests/splits/picai_official_folds.json"
+  },
+  "zenodo": {
+    "picai_images": {
+      "record": "6624726",
+      "doi": "10.5281/zenodo.6624726",
+      "license": "CC BY-NC 4.0",
+      "local_dir": "picai/images",
+      "role": "training/development (fold 4 locked)"
+    },
+    "prostate158_train": {
+      "record": "6481141",
+      "doi": "10.5281/zenodo.6481141",
+      "license": "TO VERIFY in Phase 0 (record metadata)",
+      "local_dir": "prostate158/train",
+      "role": "external test (locked)"
+    },
+    "prostate158_test": {
+      "record": "6592345",
+      "doi": "10.5281/zenodo.6592345",
+      "license": "TO VERIFY in Phase 0 (record metadata)",
+      "local_dir": "prostate158/test",
+      "role": "external test (locked)"
+    }
+  }
+}
