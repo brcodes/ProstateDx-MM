@@ -125,9 +125,15 @@ outside them would be a new submission.
 - **M2 recalibration:** collect site predictions in silent mode (outputs not shown to
   readers); refit Platt parameters on a calibration split; evaluate calibration slope,
   intercept and Brier on a held-out split; ship only if pre-set acceptance criteria are met.
-- **M3 retraining:** run the same CV and locked-test protocol as `docs/SAP.md`; acceptance
-  requires non-inferiority to the cleared model on the original locked test and the new site's
-  test (margins pre-specified), no subgroup falling below a pre-set floor, and gland-volume agreement within the GATE 3 tolerance.
+- **M3 retraining:** run the same CV and pre-registered protocol as `docs/SAP.md`. The released
+  model is refit on all 1,500 PI-CAI studies (fold 4 included), and fold 4 and Prostate158 have
+  each been evaluated once, so **neither can serve as independent acceptance evidence for an
+  update**. Acceptance therefore requires a **fresh, sequestered test cohort** per update (from
+  the new site, plus a held-back multi-site set collected for this purpose), never used for
+  training, tuning or calibration, with non-inferiority margins against the released model and
+  a subgroup floor pre-specified before it is unlocked, and gland-volume agreement within the
+  GATE 3 tolerance. Re-running fold 4 or Prostate158 is allowed only as a **regression check**
+  (detecting breakage) and is reported as such, never as validation.
 - **M4 SOUP update:** ONNX↔PyTorch parity test and the regression golden hashes stay green.
 - **Update procedure:** new model version and hash; release notes; labelling updated
   (`MODEL_CARD.md`); users told what changed; rollback to the previous version supported.

@@ -98,22 +98,50 @@ def test_claim_items_complete_and_in_order() -> None:
 
 @pytest.mark.parametrize("name", ["checklists/TRIPOD_AI.md", "checklists/CLAIM_2024.md"])
 def test_every_checklist_row_has_a_status(name: str) -> None:
-    rows = [ln for ln in (DOCS / name).read_text().splitlines() if ln.startswith("| ")][2:]
+    # Separator rows start with "|-", so [1:] skips only the header and keeps item 1.
+    rows = [ln for ln in (DOCS / name).read_text().splitlines() if ln.startswith("| ")][1:]
+    assert rows[0].split("|")[1].strip() == "1"
     for row in rows:
         assert STATUSES.search(row.split("|")[-2]), row
 
 
-def test_model_card_results_are_placeholders() -> None:
-    """Until WS5 writes docs/RESULTS.md, the model card's result cells must stay PENDING."""
-    if (DOCS / "RESULTS.md").exists():
-        pytest.skip("results exist; numbers are checked against RESULTS.md citations instead")
+def _gate5_passed() -> bool:
+    """GATE 5 counts as passed only when the STATUS.md gate log records it (an explicit signal)."""
+    log = (DOCS / "STATUS.md").read_text().split("## Gate log", 1)[1].split("\n## ", 1)[0]
+    return any(
+        "GATE 5" in row and re.search(r"\bpassed\b", row, re.IGNORECASE)
+        for row in log.splitlines()
+        if row.startswith("| ")
+    )
+
+
+def _model_card_result_rows() -> list[list[str]]:
+    """Data rows of the model card's §7 tables (header and separator rows dropped)."""
     text = (DOCS / "MODEL_CARD.md").read_text()
     section = text.split("## 7. Quantitative analyses", 1)[1].split("## 8.", 1)[0]
-    result_cells = [
-        cell
-        for row in section.splitlines()
-        if row.startswith("| ")
-        for cell in row.split("|")[2:]  # first column names the model or analysis
-    ]
-    for cell in result_cells:
-        assert not re.search(r"\d\.\d", cell), f"a numeric result appeared before WS5: {cell}"
+    rows: list[list[str]] = []
+    lines = section.splitlines()
+    for i, line in enumerate(lines):
+        is_header = i + 1 < len(lines) and lines[i + 1].startswith("|-")
+        if line.startswith("| ") and not is_header:
+            rows.append([c.strip() for c in line.strip().strip("|").split("|")])
+    return rows
+
+
+def test_model_card_results_are_placeholders_until_gate5() -> None:
+    """Before GATE 5 every result cell is PENDING or a not-applicable dash (allowlist)."""
+    if _gate5_passed():
+        pytest.skip("GATE 5 passed; test_model_card_results_cite_a_source applies")
+    rows = _model_card_result_rows()
+    assert rows
+    for row in rows:
+        for cell in row[1:]:  # first column names the model or analysis
+            assert cell == "—" or cell.startswith("PENDING"), f"non-placeholder result: {row}"
+
+
+def test_model_card_results_cite_a_source() -> None:
+    """Any filled result row must name its source (MLflow run ID or output path; rule 7)."""
+    for row in _model_card_result_rows():
+        filled = [c for c in row[1:-1] if c != "—" and not c.startswith("PENDING")]
+        if filled:
+            assert row[-1] not in {"", "—"} and not row[-1].startswith("PENDING"), row
