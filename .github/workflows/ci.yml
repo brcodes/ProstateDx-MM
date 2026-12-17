@@ -42,3 +42,59 @@ jobs:
           cache-to: type=gha,mode=max
       - name: unit tests inside the image
         run: docker run --rm -e IN_CONTAINER=1 prostatedx-dev:ci uv run --frozen pytest -q
+  docker-serve:
+    # The slim serve image: build, run it read-only as non-root with a tiny untrained bundle,
+    # hit /ready and /v1/predict, then write an SBOM and a vulnerability report.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: fixtures (tiny bundle + synthetic DICOM study)
+        run: uv run python scripts/serve_smoke.py fixtures /tmp/smoke
+      - uses: docker/setup-buildx-action@v3
+      - name: build serve image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: serve
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: prostatedx-serve:ci
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=serve
+          cache-to: type=gha,mode=max,scope=serve
+      - name: run the container (read-only, non-root, no capabilities)
+        run: |
+          docker run -d --name api --read-only --tmpfs /tmp:size=1g --cap-drop ALL \
+            --security-opt no-new-privileges:true -e PROSTATEDX_API_TOKEN=ci-token \
+            -v /tmp/smoke/bundle:/model:ro -p 127.0.0.1:8000:8000 prostatedx-serve:ci
+      - name: smoke test
+        env:
+          PROSTATEDX_API_TOKEN: ci-token
+        run: uv run python scripts/serve_smoke.py check http://127.0.0.1:8000 /tmp/smoke
+      - name: no torch in the serve image
+        run: docker run --rm --entrypoint python prostatedx-serve:ci -c "import importlib.util as u, sys; sys.exit(u.find_spec('torch') is not None)"
+      - name: container logs
+        if: always()
+        run: docker logs api 2>&1 | tail -50
+      - name: SBOM (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: prostatedx-serve:ci
+          format: spdx-json
+          artifact-name: prostatedx-serve.spdx.json
+      - name: vulnerability scan (report only for now; see docs/DEPLOYMENT.md)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: prostatedx-serve:ci
+          format: table
+          exit-code: "0"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
