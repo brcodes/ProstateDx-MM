@@ -1,0 +1,1101 @@
+{
+ "collection": "prostatex",
+ "dir_template": "%PatientID/%StudyInstanceUID/%SeriesInstanceUID",
+ "idc_index_data": "26.0.0",
+ "idc_version_first_pinned": "v26",
+ "note": "ProstateX via IDC: conformance tests and demo only (CLAUDE.md). crdc_series_uuid pins an immutable series version; digest_sha256 = sha256 of sorted 'name:md5' lines.",
+ "series": {
+  "06d8fac8-11b8-40bb-b147-30933a4fe840": {
+   "PatientID": "ProstateX-0007",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.330119015183817857564428906917",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.194134898179466672796385912287",
+   "digest_sha256": "933e7a4697b2c4f6ea6e0a2f7a04ddff9ffd4b3960040dca47b0a9d66e624bc4",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "0780600d-0ea4-4a23-acb3-95f4ccb911f6": {
+   "PatientID": "ProstateX-0009",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.735594241452372435605950804373",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.249903838858586646429047197608",
+   "digest_sha256": "4f4022a8e0b7c01b6ee67d498c2f3b86a442f7ecb053cc1155db872c30f646ba",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "0a057742-662f-4e51-8dea-2f3ab3e98bee": {
+   "PatientID": "ProstateX-0000",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.338465037878158762935951983202",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.158323547117540061132729905711",
+   "digest_sha256": "3179913f97c34c6fbd096c124f75ece918f9a60f134d658fa155f780e1b27846",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "0aaae320-aff5-4652-ad8b-58b25544c2f2": {
+   "PatientID": "ProstateX-0010",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.211017241131623393001583649879",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.814915218364127792338160248918",
+   "digest_sha256": "d6c88d9a43bb8788ff7fc1397464cd5fa439922396434d09f94941bb18ab59a3",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "126028ca-8560-4914-b6b4-a606ba447f80": {
+   "PatientID": "ProstateX-0004",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.196637652681902975508118013414",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.170561193612723093192571245493",
+   "digest_sha256": "34448641c840460a477d1a33f137a06a2e8f142bbec0ca27d1548af6432f37f5",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "12752420-1844-415a-8977-1973b3d0030d": {
+   "PatientID": "ProstateX-0003",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.320508777856431308769740730967",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.879702148497420836831435403010",
+   "digest_sha256": "0dec84e47c42da4cf9e67ae4cc9f213ca61a109d85cf8a78fef71a32df51acd6",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 21,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "16f8255f-47b2-4385-b8c5-711b67374589": {
+   "PatientID": "ProstateX-0008",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.319357133672753473023628923760",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.271777929191448842624445664134",
+   "digest_sha256": "b23b83bb9613a2015139a838d2985616f4f6ae236155bf06d4e4c53722c66b12",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "177cb880-eeb3-4c11-b7f9-79b73d91c42f": {
+   "PatientID": "ProstateX-0010",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.102816563221419143513831507664",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.814915218364127792338160248918",
+   "digest_sha256": "bcc5ed33a7377b04e8e90d16056a150ccd5a7d66bed4a5f58dcfdc43ad4621b3",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "1ba3db3a-5f8c-47cc-a62a-cbe70061115d": {
+   "PatientID": "ProstateX-0004",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.206828891270520544417996275680",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.170561193612723093192571245493",
+   "digest_sha256": "c7d1de4427a0d7a4d8cb8ad53540337b126b01daa631ef99219e0a7461b8bd50",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "1d209a5b-1dc6-493d-bfe0-0312839b1662": {
+   "PatientID": "ProstateX-0011",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.182937247101828581245975644985",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.126712711844809798067699761352",
+   "digest_sha256": "7ea47f1db4d8ed231403dca8c3119e8fa2d84d568e967b300ef2c826653dd091",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "1eebb6d0-a68e-4338-bfb3-0cb84ea55c36": {
+   "PatientID": "ProstateX-0007",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.268035183347383697710932605734",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.194134898179466672796385912287",
+   "digest_sha256": "1694f244fe288b1c361c2b3279efd6dc18766168e9bc75fb4f519418d5c9e22c",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "1f0d12ba-2721-46c6-99be-6b31273c4e84": {
+   "PatientID": "ProstateX-0009",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.180041601751316950966041961765",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.249903838858586646429047197608",
+   "digest_sha256": "48a20f60673dc442917945c13068052ecefb16ee774f6ecd17e08276c50c78bb",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 21,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "22bb7e17-8ff0-47ef-83ac-3e858b27a3c5": {
+   "PatientID": "ProstateX-0018",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.299325488555858809740695924568",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.246880325158230509791024230230",
+   "digest_sha256": "c2159c5bf547cde1c17b514f1b1aa4798857ae6c658794d1974391d697ebc551",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "250676c2-d49b-4cc7-a307-ef1d551d149e": {
+   "PatientID": "ProstateX-0000",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.339319789559896104041345048780",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.158323547117540061132729905711",
+   "digest_sha256": "02d43f030e3639c452369809d5e88a6fc9744d9fc5b89c432a397ebabc80c4f3",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "28b32e0c-62bc-492e-94ff-880788040502": {
+   "PatientID": "ProstateX-0010",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.130428606896572132710454119362",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.814915218364127792338160248918",
+   "digest_sha256": "6ffdb1360fd70fa00d4605558408d60bd56d8ff5d82de0dca4a8253719c22fb9",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "2b465a33-4c63-4fb7-915f-abc2d6b81404": {
+   "PatientID": "ProstateX-0003",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.241386734735530934020401083547",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.879702148497420836831435403010",
+   "digest_sha256": "b0e003a57237f9cbdee60a6e63ba08a46e43b742e11b3db43281328920bc98b9",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "3201e237-a236-4678-b7f6-f2c4de7fe4f6": {
+   "PatientID": "ProstateX-0009",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.296423075919819249240647030502",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.249903838858586646429047197608",
+   "digest_sha256": "815e159165e794ec6586cbcf54e0d90984f283100f8f2270b057d2e01e5a3e57",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "3af1e979-9aea-4b73-8955-01bc59c487bf": {
+   "PatientID": "ProstateX-0004",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIXCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.154156364083745277068656620138",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.170561193612723093192571245493",
+   "digest_sha256": "e743dce1a04b6f2a97e51194642ceaf04683a35e2d5445efa265769bba525037",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "3f5f9a53-6526-4cc4-a87f-c03d9df9791b": {
+   "PatientID": "ProstateX-0012",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.179061211347773359586192609623",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.986244430500941127191355392047",
+   "digest_sha256": "96b583dfbda736425945ef636b14ee2b35970f801e55ebe3975d9b28df662f29",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "432aa8b5-6a0b-4656-a008-e798252df660": {
+   "PatientID": "ProstateX-0001",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.199848381624705295937402061648",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.204786391199957963322920195738",
+   "digest_sha256": "c2fe269fa485f60e2c7ccdaca0c2adbeab4cfd80e99c00b472b16629da2d8581",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "456cd6ae-9325-408d-9b19-d85bf3833f0b": {
+   "PatientID": "ProstateX-0012",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.275649026502106020714843511930",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.986244430500941127191355392047",
+   "digest_sha256": "35ee9a978098830c133f8c80d9be394f6a5932e1b37aedd5934dfc897ba97001",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "4b7942da-f9c9-490d-9b2c-d48c5e7c5891": {
+   "PatientID": "ProstateX-0016",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.134300285309699536286387881220",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.139130663495421302184545860925",
+   "digest_sha256": "002d7bb2a805072feabfa43a6dc6fca4de54a544c810af0c2fe498cf872fd557",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 63,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "61a3698e-ae54-4b60-a377-c938fe2b4610": {
+   "PatientID": "ProstateX-0019",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIXCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.295463736780558273872598430779",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.296225901661948727655117827372",
+   "digest_sha256": "877e90afee273de80d6a26db7911bd01a8155cc949db5cf4299288532f296968",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "62bc1d06-60dc-46ea-8093-11781001f398": {
+   "PatientID": "ProstateX-0018",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.253078868863961527085612724062",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.246880325158230509791024230230",
+   "digest_sha256": "21b433057e21f3a321574b548eb58f91d97b9bcc28547704a26e085e9efb36ea",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "683dc586-02e7-40d2-beba-852478c356ec": {
+   "PatientID": "ProstateX-0017",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.714493143012236057354437072735",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.330019683616617132961945938314",
+   "digest_sha256": "832117d415d5e4b179635b560ad0b17456201668f223e1e5b161f00e81be2743",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "68dacf1f-09ab-4c36-a3ca-8da5c395a52b": {
+   "PatientID": "ProstateX-0004",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.278358228783511961204087191158",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.170561193612723093192571245493",
+   "digest_sha256": "341e61e5c1dfd25b4a927769c9467cd4f102a90e77fd87ddad1bf71745dcabc8",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "69e1cb5d-2bfc-4ac0-b610-bf8dca1fb0b0": {
+   "PatientID": "ProstateX-0018",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.764603989438804124460534436563",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.246880325158230509791024230230",
+   "digest_sha256": "e627eae6f014bc7b440a1de71f3f5895802a1bce5e56d758b9181f5b811f47b4",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "75ee8267-77af-4977-9bd1-052814f91cae": {
+   "PatientID": "ProstateX-0016",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.148889084746182240539973929603",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.139130663495421302184545860925",
+   "digest_sha256": "7a3d3ff1f1475470df7caecefe6dc1d239f1fca43bb616e9be4a175e5a1732a2",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 21,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "76d402d3-ea3f-464b-a5f2-f4f7ff813eab": {
+   "PatientID": "ProstateX-0000",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.160028252338004527274326500702",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.158323547117540061132729905711",
+   "digest_sha256": "b53ac7b2881d2cbf4ecefdfc7df358230b81d1813956b99760e82959614ea84f",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "79efa37f-0857-4435-9a06-bfb5a447bd18": {
+   "PatientID": "ProstateX-0008",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.114335609248973418447980073777",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.271777929191448842624445664134",
+   "digest_sha256": "a2687f71d5dffb91cc4b8b4b109802a335602bda635b347cf52212a4d113e858",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 21,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "7b4063c6-86e1-4508-acd3-d2c40458cf51": {
+   "PatientID": "ProstateX-0010",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.601744169233366355118438797280",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.814915218364127792338160248918",
+   "digest_sha256": "3a1d3bafe102c2e9f392256f4a1ae3ace3ae58ed04f1d2b7a3a5fffb015d62c7",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "8187cac7-10bc-4964-9513-20fce0435b87": {
+   "PatientID": "ProstateX-0017",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.284600973541463529398571310035",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.330019683616617132961945938314",
+   "digest_sha256": "08e75746b87e930ba0f1bae27c59fe253a1e02f7c921bd169279ab656c3085ab",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "82804f64-c9a2-46f5-9466-559784a8a96f": {
+   "PatientID": "ProstateX-0017",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.332787653334717830086813339653",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.330019683616617132961945938314",
+   "digest_sha256": "96a1aef44f80fd60f33ab20aa346213b72b7807d27d8d6dcf6b5a6229a2af163",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "8414864f-a873-4233-ad1c-1e2c5a85fd43": {
+   "PatientID": "ProstateX-0012",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.105491469913309947036554044203",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.986244430500941127191355392047",
+   "digest_sha256": "88b352f007133b1389767fac98a2308ccc7bccedae8214c336b175675095fab0",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "88d2802e-09da-4b4a-8b57-f0acdd95f609": {
+   "PatientID": "ProstateX-0013",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.326237669748959196516755449879",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.223836116962564758261588271547",
+   "digest_sha256": "0e1aef652ba7f2e4d5a96961dd9e9348da77e02e95b03542454e4d466dfaa950",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 21,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "8ddb9056-df5c-4d97-ad03-78f87b37fc7a": {
+   "PatientID": "ProstateX-0009",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.221831873739978946661317454954",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.249903838858586646429047197608",
+   "digest_sha256": "10229838f22413c04778e643ca10b41e64364482ff75674f3ece969a9aa022b6",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "8e37c412-f2bd-4b47-a2ca-146015ae3c54": {
+   "PatientID": "ProstateX-0005",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIXCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.329686709366701513502126318975",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.247316591887822227457894627822",
+   "digest_sha256": "eeb99d4149725c9b78154f0a78fed735639f64a56db06490a4fbecdaecf54d61",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "9130aa82-228a-427a-97b4-5b45728f8d11": {
+   "PatientID": "ProstateX-0006",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.265891550037135007918688960838",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.362722102784989910880075179408",
+   "digest_sha256": "f492a26c86bb63313c3caeebae5b62a091aaecf29342c68706f67e15ffc68c1c",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "93826e05-22fb-4520-b8e3-0cb8bd4ecae3": {
+   "PatientID": "ProstateX-0011",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.158939653047507686306327000502",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.126712711844809798067699761352",
+   "digest_sha256": "59321842235b22b198b103b72a60ce2b6b410dc07149c50c7e6699e1a17e63b3",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "982c4829-202d-4d65-a873-a2b8aeb00476": {
+   "PatientID": "ProstateX-0001",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.158774312014703328155251833954",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.204786391199957963322920195738",
+   "digest_sha256": "b0b9dddd3eda9513acf2929059c50fc745175ff3fe59c0a13e9c3c3375b2d1fa",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "9e9c16e0-eebc-422b-945d-80046aad09f8": {
+   "PatientID": "ProstateX-0000",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.193930593885836732899229869284",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.158323547117540061132729905711",
+   "digest_sha256": "4e0186bdbfebfa1cef1eb2f9afc24f18ec2061331d82acdfb1499a2cabac3a9f",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "9ee40a9b-7559-422d-9669-ea8d8e2e18e4": {
+   "PatientID": "ProstateX-0019",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.842847905213967233444425349694",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.296225901661948727655117827372",
+   "digest_sha256": "4b537eede5dce3fd2e741bd8d48a94331bc83214e537859743ba938b6f34ff57",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "9fdc485b-141d-47fb-9d54-ec08918ac933": {
+   "PatientID": "ProstateX-0002",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.245838214362829031957723779751",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.170110802438282744747565588784",
+   "digest_sha256": "6dd6402802aefd63be0c8a8d61f4527e7f815c0295e6eecb92ba62b6211f5463",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "a0c933ee-d644-4802-bd10-d1ac529c7605": {
+   "PatientID": "ProstateX-0015",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.858616624854613614281476868133",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.971825459860335031281762787015",
+   "digest_sha256": "d6ca7da9a8b10f45f5a4d8a73d4f16095a52ca8115ec28c3a9eef7f80a95cd97",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "a9e02d2a-a2e0-4bb3-ae24-da0de09894e2": {
+   "PatientID": "ProstateX-0005",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.268862543449903347523705330883",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.247316591887822227457894627822",
+   "digest_sha256": "d673284f66ae727f8255622b552fca4e2fbabca96427c381f7b1c08bb2e200fe",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "ab10e016-f7be-4f1c-9ef3-07bc77d4db5d": {
+   "PatientID": "ProstateX-0011",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.186070864519714822595685748529",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.126712711844809798067699761352",
+   "digest_sha256": "5ef577c4869d03e9362df9839a091d16ca7d145b1d153194407606d06e8e5ac7",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "af294887-2630-4b1b-a22f-5c84e5f1da8e": {
+   "PatientID": "ProstateX-0001",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.143550427570936841761028976610",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.204786391199957963322920195738",
+   "digest_sha256": "ca53a499f2a01de2cddb57926701839b268c4881ac27c09fb2e7604995788f90",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "b2fe1466-c77b-4ed6-9a5a-5ffbff47889d": {
+   "PatientID": "ProstateX-0008",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.230204735698674080799173367664",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.271777929191448842624445664134",
+   "digest_sha256": "733646675091b24fecf5a881c9db914bed1c8872cdfc41af5f7a04c1e5ab6f41",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "b3269b13-8641-41f4-a13a-cc6504486788": {
+   "PatientID": "ProstateX-0002",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.479812804428819225709948044920",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.170110802438282744747565588784",
+   "digest_sha256": "e143eb2c488e6d975cd063b29d74f4814c69992258ec55ac33f6c8e2c258cda5",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "b3d8da1b-baed-41b5-a5d0-c648a23a4b8e": {
+   "PatientID": "ProstateX-0019",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.178335346029070622782294165888",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.296225901661948727655117827372",
+   "digest_sha256": "b4b45bec5d7b2baf6ff2e48664e3c7ea395cc8db62b006db72a35afaa7da598d",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "b4a60065-e294-49bf-8f7a-f42db1512027": {
+   "PatientID": "ProstateX-0014",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.332835747091435632113714478533",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.918915596425851117819986699246",
+   "digest_sha256": "53ba1a397ea982a168aeb7df27af5ac7d9fa9bc7ff80dd4ca788c0de79d42bf9",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "be0bc4fd-7f52-4382-9e50-2ae695593093": {
+   "PatientID": "ProstateX-0001",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.296510477295449267377313817541",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.204786391199957963322920195738",
+   "digest_sha256": "d7a71a24e819513e9621f28eb0702dd5e8dbee99f931cedcb6d317f23a35ae54",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "be33170a-2751-42fb-8125-2ecce57e3674": {
+   "PatientID": "ProstateX-0001",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIXCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.417952484461029560610146058431",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.204786391199957963322920195738",
+   "digest_sha256": "af1223a888132e9f1e0d4229338ae2da7794fa4578d1dbedcf1d2ef63469dfcf",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "be8fd308-3af2-4fb9-a59f-0b5bead92a24": {
+   "PatientID": "ProstateX-0002",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.227755318954832018272622878067",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.170110802438282744747565588784",
+   "digest_sha256": "9a112dbdbcb882f4c51e840fd0fec769a976cc4c3d6001501d1571a94d86a74b",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "c008d4f1-e9e2-4e7e-bae8-78c07251068d": {
+   "PatientID": "ProstateX-0005",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.119114186762760923175160291330",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.247316591887822227457894627822",
+   "digest_sha256": "bc20fda1dd37ec9aaf47c3796ee5b308e42062160f4e84f324de5f44b31981d6",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "c162739f-d876-45f3-ac12-4f3e8bc6fbb8": {
+   "PatientID": "ProstateX-0002",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.236507634003082000618627865650",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.170110802438282744747565588784",
+   "digest_sha256": "25219c6616eb3c14302e7467193f965b9e7bea154590ca7d38ee12f748ce236b",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "c2158c5e-3d93-4ec1-acdc-a3a5ed317a27": {
+   "PatientID": "ProstateX-0006",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.219866750635532994804927834068",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.362722102784989910880075179408",
+   "digest_sha256": "6a2ed041b5c81944c407f36a1c0fa687a94fe3b1f653b1cb930d851c823daa76",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "c2ddba30-9f06-482b-b9f2-90cc7d7ab8f5": {
+   "PatientID": "ProstateX-0019",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.184263185806875472095873895747",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.296225901661948727655117827372",
+   "digest_sha256": "e9cbfdfa10fb74da730b97fbaf59c5d3485bf02375f5623474fbc1dcc91c61ab",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "c397cb0c-e8bb-4eb8-b1b0-b8540cd2181a": {
+   "PatientID": "ProstateX-0006",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.330842632594604893629345306598",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.362722102784989910880075179408",
+   "digest_sha256": "b06445bb533009e4d5fa93d602c3ffbbd71ac9af1abe80f83361da3d82552011",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "c7148f61-b4fd-49c0-a664-78f15d06da4c": {
+   "PatientID": "ProstateX-0014",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.242366010214213576964744240369",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.918915596425851117819986699246",
+   "digest_sha256": "3061fc91930201159ac54262ebcc1af5cd12ec33d588f7f52d18cca2b93b71b1",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "c836991b-e97a-42a2-a1b2-30bb3912d719": {
+   "PatientID": "ProstateX-0014",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIXCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.749671162579649442493104533898",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.918915596425851117819986699246",
+   "digest_sha256": "e410ba0028eb1fc570d37c48fe4e3321604afae8cea53ebf728ad1f9c99893fc",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "cabb376c-88d0-4a59-a114-51f4649fee48": {
+   "PatientID": "ProstateX-0007",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.282008038881694967871335639325",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.194134898179466672796385912287",
+   "digest_sha256": "06c3e55df75dfd9f00851d284a1a560880132877f32c44cc93a6567dab29e7f0",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 23,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "cbcfcce9-2146-43e5-81d4-f9289957cfd6": {
+   "PatientID": "ProstateX-0011",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.346125272692463029952267449862",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.126712711844809798067699761352",
+   "digest_sha256": "69ce7e90a19e695b1fae5edc2938d4c67a6f1f66dfd65374fd7510641b97672b",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "ccfc73c7-3add-4cb7-bdbc-783ac0461b99": {
+   "PatientID": "ProstateX-0017",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.234717768013407723087819149028",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.330019683616617132961945938314",
+   "digest_sha256": "39cff9d6240e9dfe355c2eeb9376a83e75ddae9f7c210815ec72e0feedaec078",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "d0d370ae-bd2e-49d8-8071-fc6cac5a1c84": {
+   "PatientID": "ProstateX-0005",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.314992768159280340618438416270",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.247316591887822227457894627822",
+   "digest_sha256": "3878f5834103d11fe937d8b77bf53d7b25301ca4a250dad1a8dab337c58c0cac",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "d19ad166-27e8-4093-a07d-c60be23bc6f5": {
+   "PatientID": "ProstateX-0012",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.159508391788484067774603933105",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.986244430500941127191355392047",
+   "digest_sha256": "1ebdbeedb76ed632cca860012d7c6d9958c28b185c4358bba4c6ac69045e9aed",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "d2e312f9-35a2-4259-b52b-7befbbd679c8": {
+   "PatientID": "ProstateX-0015",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.191873544983331278857808560295",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.971825459860335031281762787015",
+   "digest_sha256": "a8bab05fecaa64df9dc5e4aef9f0c55d63f3d1cc5906d5575fbb374e7e6f8786",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "d32e9929-3655-4d0b-8709-2c96b6001faf": {
+   "PatientID": "ProstateX-0015",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIXCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.182250857774102042359542772317",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.971825459860335031281762787015",
+   "digest_sha256": "8491ab671c6292f31e2dacba1ccf8fccad44000ffe829aceea02f86f6851060c",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "d531c956-9f74-4023-82e5-148863ac449d": {
+   "PatientID": "ProstateX-0014",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.159842252251603061509259813100",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.918915596425851117819986699246",
+   "digest_sha256": "bb4124763c50ef7d1608d5429049252b1f1e6f054d24613dffed3ec56d69b2b8",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "dc491302-f105-40e1-af0d-9ee81edcb165": {
+   "PatientID": "ProstateX-0016",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.289400416987402469088090375658",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.139130663495421302184545860925",
+   "digest_sha256": "25fd8b73ccf54435aa9b69dad49a383a7b9fff553713c6052f53a14523a1c4eb",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 21,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "dd3c3a98-0d38-4834-96f1-c7cda06b4672": {
+   "PatientID": "ProstateX-0019",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.337120993451084170526679013923",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.296225901661948727655117827372",
+   "digest_sha256": "4247d08cd483a389b54b4cb79546475b88aa13def575ad6440c80b2e987665fa",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "e37f4ced-7f4d-4f8e-9020-edb12cf40162": {
+   "PatientID": "ProstateX-0013",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIXCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.266584308593399445831753784940",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.223836116962564758261588271547",
+   "digest_sha256": "30281dabcf56eff5b7d0eb6bfcf61d8fbed230fe79e9267279fa9ae52ccc62a4",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 21,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "e39c3d74-fa7b-4f54-b162-a1ac9a91daef": {
+   "PatientID": "ProstateX-0010",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.107792262621268615786134115389",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.814915218364127792338160248918",
+   "digest_sha256": "a687a4bc513c5eafaa9f21bf7ba44f65c2c38053a21e973f0522055266b1b057",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "e3fd38c8-af7b-4252-97aa-b6b8025545f0": {
+   "PatientID": "ProstateX-0003",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.173702939690255224289470386046",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.879702148497420836831435403010",
+   "digest_sha256": "05120c74e4dbb62362bbda7ec16e39eb7da34a0985423d480cc08fb7eb36be61",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "e58404c6-6644-4193-9864-2045e8980f4b": {
+   "PatientID": "ProstateX-0008",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.313369253202017030629126777513",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.271777929191448842624445664134",
+   "digest_sha256": "d6d0337932e9cf5b25cbf8918ac648039b981d5e21a0e69c797dbdb7582890cd",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "e83e7d5d-0003-4a5e-a25a-fdb6b5847f93": {
+   "PatientID": "ProstateX-0016",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.990768830219672713626359220886",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.139130663495421302184545860925",
+   "digest_sha256": "cf87d875dc06bed087bbf17d2b3d4a69cec0310231a3ce4932ec22d3d0da19ca",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 21,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "e9eb70d2-bb6a-4a4e-aed9-1b9a2ddf2c6c": {
+   "PatientID": "ProstateX-0006",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.256864043009268361529947598209",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.362722102784989910880075179408",
+   "digest_sha256": "c17ef4b3d76a2e5697868e0bf3335519a7482a7722b6b33170982a344058cc84",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "ea938fd9-e9ef-40df-a938-7d17e1fce057": {
+   "PatientID": "ProstateX-0013",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.171893377598642682694687211799",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.223836116962564758261588271547",
+   "digest_sha256": "db5a8aa5975fe3dff7764982bd5072f9b02d1db8a05e16b66e85457ee9357835",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 23,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "ead2ab6e-59f4-41dc-8f58-971542b12e24": {
+   "PatientID": "ProstateX-0013",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_MIX",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.195037163397117911981909716521",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.223836116962564758261588271547",
+   "digest_sha256": "50afb8f41fc0d50d23f2e09dd43afb0adb7d4042c2d312194f88494fa8be9c81",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 63,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "f50b97eb-2b9d-4318-9704-1460bd8f99ea": {
+   "PatientID": "ProstateX-0018",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST_ADC",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.176758706720033427029863431899",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.246880325158230509791024230230",
+   "digest_sha256": "71050d515302888412e6b926efe52451d2ef0317fb1da6499110279db65df02d",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "adc"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "f675065c-b6b7-4ac1-9bcb-96645fcd1c6c": {
+   "PatientID": "ProstateX-0007",
+   "SeriesDescription": "ep2d_diff_tra_DYNDISTCALC_BVAL",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.212859027965427731491201139054",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.194134898179466672796385912287",
+   "digest_sha256": "adcfd561a91ffeef57f8fbb6f0d33fa2467b24d3a75ac1c4e3ffba013d8c6d77",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "hbv"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "f7b2761e-5d59-4a0c-89e2-1951dbb61801": {
+   "PatientID": "ProstateX-0011",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.117512340992940714677633747922",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.126712711844809798067699761352",
+   "digest_sha256": "f3491389701cfc7a8f25096545f963f13a35cbdaea84a8eb90141cf7c3422108",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "f850e5d9-363f-4090-8b08-cc04dfcff657": {
+   "PatientID": "ProstateX-0003",
+   "SeriesDescription": "ep2d_diff_tra_DYNDIST",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.154783021441120401623711412594",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.879702148497420836831435403010",
+   "digest_sha256": "28d47717d30d43e7a1e578abc7d5051e95f97ff9a16211985518ed247ec0feab",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "dwi"
+   ],
+   "n_files": 57,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  },
+  "f8657f75-3bac-45ea-a232-e273f4351cf7": {
+   "PatientID": "ProstateX-0015",
+   "SeriesDescription": "t2_tse_tra",
+   "SeriesInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.287403883614425048490255475041",
+   "StudyInstanceUID": "1.3.6.1.4.1.14519.5.2.1.7311.5101.971825459860335031281762787015",
+   "digest_sha256": "fbb72001cd8a0d7f28f193561351fdd9dd20e3b3a7237bf6f3413a373d8ad729",
+   "license": "CC BY 3.0",
+   "mappings": [
+    "t2w"
+   ],
+   "n_files": 19,
+   "source_doi": "10.7937/k9tcia.2017.murs5cl"
+  }
+ }
+}
