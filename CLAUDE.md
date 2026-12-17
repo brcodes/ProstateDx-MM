@@ -52,6 +52,7 @@ make test-integration  # small real-data subset from development folds
 make test-conformance  # DICOM path vs MHA path on overlapping ProstateX cases
 make data-fetch        # download + md5-verify PI-CAI + Prostate158 (pins Zenodo md5s on first run); pin picai_labels
 make modal-setup       # one-time Modal login in the dev container (token → host ~/.modal.toml)
+make modal-check       # which Modal credentials the container sees (no secrets printed)
 make modal-hello       # Modal hello-GPU smoke test in the dev container (L4, ~cents)
 make data-facts        # marksheet profile, fold composition, sequence inventory → docs/DATA.md
 make preprocess        # preprocess all studies locally (QC table + montages)

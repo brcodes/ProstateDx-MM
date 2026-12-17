@@ -13,9 +13,12 @@ MODAL_TOML := $(HOME)/.modal.toml
 DOCKER_RUN := docker run --rm -it --platform $(PLATFORM) \
               -v $(CURDIR):/workspace \
               $(if $(wildcard .env),--env-file .env,) \
-              $(if $(wildcard $(MODAL_TOML)),-v $(MODAL_TOML):/root/.modal.toml,) \
+              -v $(MODAL_TOML):/root/.modal.toml \
               $(if $(DATA),-v $(DATA):/data -e PROSTATEDX_DATA=/data,) \
               -e IN_CONTAINER=1 $(IMAGE)
+
+# ~/.modal.toml is always mounted (created empty if missing, so Docker never makes it a dir).
+$(shell [ -n "$(IN_CONTAINER)" ] || [ -e "$(MODAL_TOML)" ] || touch "$(MODAL_TOML)")
 
 ifeq ($(IN_CONTAINER),1)
 RUN := uv run --frozen
@@ -24,7 +27,7 @@ RUN := $(DOCKER_RUN) uv run --frozen
 endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
-        data-fetch data-facts hooks modal-setup modal-hello lock
+        data-fetch data-facts hooks modal-setup modal-check modal-hello lock
 
 help:  ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -68,9 +71,10 @@ hooks:  ## install pre-commit hooks (host)
 	pre-commit install
 
 modal-setup:  ## one-time Modal login from the dev container; token saved to ~/.modal.toml on the host
-	touch $(MODAL_TOML)
-	docker run --rm -it --platform $(PLATFORM) -v $(MODAL_TOML):/root/.modal.toml \
-	  -e IN_CONTAINER=1 $(IMAGE) uv run --frozen modal token new
+	$(RUN) modal token new
+
+modal-check:  ## show which Modal credentials the container sees (never prints secrets)
+	$(RUN) python scripts/modal_check.py
 
 modal-hello:  ## Modal hello-GPU smoke test in the dev container (L4, < 2 min, a few cents)
 	$(RUN) modal run infra/modal_app.py::hello_gpu

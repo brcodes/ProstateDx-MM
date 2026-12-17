@@ -37,8 +37,10 @@ make modal-hello              # Modal hello-GPU smoke test (L4, a few cents)
 - **Docker resources:** Settings → Resources: all 6 CPUs and 20–24 GB of memory.
 - **`.env` format:** it is read by both `make` and `docker run --env-file`, so write plain
   `KEY=value` lines: no quotes, no `export`, no spaces around `=`.
-- **Modal credentials:** either run `make modal-setup` once, or put `MODAL_TOKEN_ID` and
-  `MODAL_TOKEN_SECRET` in `.env`. Both stay outside git and outside the image.
+- **Modal credentials:** run `make modal-setup` once (recommended); the token lands in
+  `~/.modal.toml`, which every container run mounts. Env vars in `.env` also work, but they take
+  precedence over the toml, so leave them out (or fully commented) unless you use them.
+  `make modal-check` shows what the container sees without printing secrets.
 
 All Python runs inside the Docker `dev` image (`make shell`); see `CLAUDE.md` for the rules
 of the project and `docs/PROJECT_PLAN_ProstateDx-MM.md` for the design and roadmap.
