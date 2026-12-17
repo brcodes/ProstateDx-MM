@@ -41,7 +41,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   3.0×0.5×0.5, gland / two-pass / centre crop, clip + z-score, NIfTI + provenance sidecar,
   `make preprocess` CLI with QC table), hypothesis geometry tests, golden hash, synthetic
   DICOM↔MHA parity, ProstateX sequence-map stub (unverified). ADR-0009 (HBV/ADC/crop
-  conventions) proposed. Open: run on 3 → 30 → all studies; QC montages; gland-mask QC;
+  conventions) accepted. Open: run on 3 → 30 → all studies; QC montages; gland-mask QC;
   ProstateX download + verified map + real conformance test.
 - **WS7** — done: README skeleton. Open: everything else.
 

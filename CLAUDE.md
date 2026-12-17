@@ -152,5 +152,5 @@ Current notes / blockers:
 - 17 Dec 2026: dropped all PI-CAI leaderboard submissions and the access request (ADR-0006). Evidence = locked fold 4 + Prostate158.
 - Prostate158 WS0 code in (fetch target, lock, audit, ADR-0007 proposed). ADR-0007 accepted (what Prostate158 validates). Open: run `make data-fetch-p158 && make data-facts` after PI-CAI finishes and commit `data_manifests/external/prostate158.json`, `data_manifests/zenodo/*`, `docs/DATA.md`.
 - Docker Desktop on macOS needs Full Disk Access to bind-mount `/Volumes/...` (README).
-- WS2 (17 Dec 2026, branch `ws2-imaging`, provisional on GATE 0): `prostatedx.io` (MHA + DICOM readers, sequence maps, HBV) and `prostatedx.preprocess` (QC gate, resample, gland/two-pass/center crop, normalization, sidecars, CLI) built and tested on synthetic data only. HBV/ADC conventions in ADR-0009 (proposed). Not yet run on real data.
+- WS2 (17 Dec 2026, branch `ws2-imaging`, provisional on GATE 0): `prostatedx.io` (MHA + DICOM readers, sequence maps, HBV) and `prostatedx.preprocess` (QC gate, resample, gland/two-pass/center crop, normalization, sidecars, CLI) built and tested on synthetic data only. HBV/ADC conventions in ADR-0009 (accepted). Not yet run on real data.
 - Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.

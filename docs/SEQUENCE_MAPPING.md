@@ -35,7 +35,7 @@ b-values is split into one volume per b-value.
 
 ## HBV
 Acquired b ≥ 1400 → used as is; otherwise computed from the `dwi` series by a mono-exponential
-fit over b ≥ 50 extrapolated to `hbv_target_b` (ADR-0009, proposed).
+fit over b ≥ 50 extrapolated to `hbv_target_b` (ADR-0009, accepted).
 
 ## Reading
 Each selected series (or b-value group) is staged into a private temp folder and read with

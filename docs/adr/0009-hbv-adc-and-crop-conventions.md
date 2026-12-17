@@ -1,7 +1,8 @@
 # 0009 — HBV computation, ADC units and two-pass cropping
 
-- Status: proposed (needs B's decision on the HBV convention; code implements the defaults below)
+- Status: accepted
 - Date: 2026-12-17
+- Decided by: B (approved the HBV rule and the iterated two-pass crop, 17 Dec 2026)
 
 ## Context
 - The plan (§2.3) says that when a DICOM study has no acquired high-b series, HBV is computed
