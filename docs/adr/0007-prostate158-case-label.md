@@ -1,36 +1,60 @@
-# 0007 — Prostate158 case-level label
+# 0007 — What Prostate158 can validate, and how
 
-- Status: **proposed** — awaiting B's decision; the SAP (`sap-v1`) fixes it before any unlock
+- Status: accepted
 - Date: 2026-12-17
+- Decided by: B ("clinical-grade use of the data, admissions in writing about its limitations;
+  no contacting the authors; nothing hacky")
 
 ## Context
-Prostate158 is the locked external test (ADR-0006). Our primary endpoint is case-level csPCa
-(ISUP ≥ 2, ADR-0002). The data article (Data in Brief 2022, PMC9679750) reports:
+Prostate158 is the locked external test (ADR-0006): Charité Berlin, two Siemens 3T scanners,
+158 patients, NIfTI, no PSA. Per the data article (Data in Brief 2022, PMC9679750):
 
-- 158 patients: 102 with histologically verified prostate cancer and 56 controls.
-- Grade groups **only in aggregate**: GGG1 11, GGG2 37, GGG3 24, GGG4 21, GGG5 9 (sum 102, so
-  91 patients are GGG ≥ 2 at patient level). **No per-case grade is released.**
-- Tumor masks (`t2_tumor_reader1`, `adc_tumor_reader1`, `adc_tumor_reader2`) exist only for
-  lesions rated **PI-RADS ≥ 4**.
-- DWI is kept at b = 1000 s/mm² only; ADC from the scanner.
+- every patient had an MRI followed by biopsy or surgery; 102 have histologically verified
+  prostate cancer and 56 are controls;
+- grade groups are published **only in aggregate** (GGG1 11, GGG2 37, GGG3 24, GGG4 21, GGG5 9);
+  **no per-case grade**;
+- cancer masks exist **only for PI-RADS ≥ 4 lesions** (`t2_tumor_reader1`, `adc_tumor_reader1`,
+  and a second reader `adc_tumor_reader2`), drawn with histopathology available;
+- expert zonal anatomy masks (`t2_anatomy_reader1`: central gland + peripheral zone) exist;
+- DWI is kept at b = 1000 s/mm² only; images were resampled and center-cropped by the authors.
 
-So "ISUP ≥ 2" cannot be reconstructed per case. Any case label is a proxy.
-
-## Options
-A. **Proxy label: positive = non-empty reader-1 tumor mask** (a PI-RADS ≥ 4 lesion in the
-   released annotations). Report the external metric as "detection of annotated PI-RADS ≥ 4,
-   histology-linked lesions", not csPCa. Known error modes: GGG1 cancers count as positive if
-   annotated; csPCa without a PI-RADS ≥ 4 lesion counts as negative. Positives are counted from
-   the files by `make data-facts` and compared with the article's 102 / 91.
-B. Ask the authors for per-case grade groups (an external contact; needs B's approval under
-   CLAUDE.md rule 13). Would give a true ISUP ≥ 2 label if they share it.
-C. Drop the case-level external metric; use Prostate158 only for lesion detection and
-   gland/zone segmentation transfer.
+Our primary endpoint (ADR-0002) is case-level ISUP ≥ 2. That label **cannot be reconstructed per
+case** from the release, and we will not ask the authors for it.
 
 ## Decision
-Pending. Recommended: **A**, pre-specified in the SAP, with B attempted in parallel only if B
-approves contacting the authors.
+Use Prostate158 only for what its reference standard actually supports, each pre-specified in
+the SAP before unlock and reported under its own name:
+
+1. **External validation of gland segmentation (head B), primary.** Reference: whole gland =
+   union of the reader-1 central-gland and peripheral-zone masks. Metrics: Dice, 95th-percentile
+   Hausdorff distance, and gland volume agreement (Bland–Altman, mL), with bootstrap CIs. This
+   externally validates the volume half of the model's PSA-density pathway. (PSAD itself cannot be
+   validated: no PSA.)
+2. **External validation of lesion detection (head A), primary.** Target: *expert-annotated,
+   histology-linked PI-RADS ≥ 4 lesions* (reader-1 ADC masks; reader 2 as a secondary reference
+   and an inter-reader ceiling). Metrics via `picai_eval`: lesion-level AP and sensitivity at
+   pre-specified false positives per case, on the image-only path. Not called "csPCa detection".
+3. **Case-level discrimination, secondary and conditional.** Computed only if the Phase 0 audit
+   shows exactly **102** cases with a non-empty reader-1 tumor mask (matching the article's 102
+   histologically verified cancers, so that the 56 mask-free cases are the biopsy- or
+   surgery-verified controls). Target: *any-grade PCa with a PI-RADS ≥ 4 lesion vs. control*,
+   reported with that name, never as csPCa. AUROC with bootstrap CI; operating points fixed on
+   PI-CAI. If the count differs, no case-level external metric is reported, and the README says
+   why.
+
+Not done: inventing per-case grades, thresholding detection maps on Prostate158, recalibrating
+on it, or comparing its numbers head-to-head with PI-CAI fold 4.
+
+## Alternatives considered
+- Treat any non-empty mask as csPCa: mislabels GGG1 cancers (11 patients) and is not supported.
+- Ask the authors for per-case grades: declined by B.
+- Drop Prostate158 entirely: wastes a genuinely independent site for segmentation and detection.
 
 ## Consequences
-External AUROC under A measures a related but different target; README and RESULTS must say so
-and never call it "external csPCa validation".
+- The multimodal (PSA) benefit is evidenced only on fold 4; Prostate158 tests site and scanner
+  transfer of the image pathway.
+- Limitations to state in `RESULTS.md`, the model card and README: n = 158 single-center
+  (wide CIs); reference standard limited to PI-RADS ≥ 4 lesions (PI-RADS ≤ 3 cancers are not
+  annotated, so lesion sensitivity is measured against visible lesions only); grade mix includes
+  GGG1; b = 1000 DWI vs. higher-b HBV in PI-CAI (input-shift handling decided in P2 and fixed in
+  the SAP); images pre-cropped by the authors; data cannot be redistributed.

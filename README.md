@@ -7,7 +7,9 @@ biparametric MRI (T2W, ADC, high-b DWI) plus PSA and age, trained on the public 
 
 **Evaluation design:** a locked internal test (official PI-CAI fold 4, 296 studies) and a
 locked external test from a different country and hospital (Prostate158, 158 studies, image-only
-path), each evaluated once under a pre-registered analysis plan. No PI-CAI leaderboard
+path), each evaluated once under a pre-registered analysis plan. Prostate158 has no PSA and no
+per-case grade, so it externally validates gland segmentation and detection of expert-annotated
+PI-RADS ≥ 4 lesions, not csPCa classification (`docs/adr/0007-prostate158-case-label.md`). No PI-CAI leaderboard
 submissions are made (see `docs/adr/0006-no-leaderboard-submissions.md`).
 
 **Status:** Phase 0 (scaffold and data). No results yet. Every number

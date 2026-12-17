@@ -196,9 +196,13 @@ Clinical [age, log PSA, model PSAD, gland volume, missing flags] ─► small ML
 - **External test: Prostate158** (§1.6), the main independent check.
   - **Purpose:** a different country, hospital and scanner fleet, with no permission needed.
   - **Scope:** all 158 studies, as a locked external set. Never used for training, tuning, calibration or threshold selection. Covered by the same test lock and SAP as fold 4.
-  - **Model:** the final all-1,500 model with the clinical branch dropped (image-only path); the image-only comparator model alongside it.
-  - **Metrics:** case-level AUROC with bootstrap CIs, sensitivity and specificity at the operating points fixed on PI-CAI, and calibration-in-the-large. Lesion-level AP only if the annotation convention allows a fair mapping (decide in the SAP).
-  - **Caveat to state:** the CIs will be wide (n = 158), and the label definitions differ from PI-CAI's. Report it as a site-shift check, not a definitive external validation.
+  - **What it validates (ADR-0007):** only what its reference standard supports, each named for what it is.
+    1. **Gland segmentation (primary):** head B vs. the reader-1 expert zonal masks (union = whole gland). Dice, HD95, volume agreement (Bland–Altman). Externally validates the volume half of the PSAD pathway.
+    2. **Lesion detection (primary):** detection of expert-annotated, histology-linked **PI-RADS ≥ 4** lesions (reader-1 ADC masks; reader 2 secondary and as an inter-reader ceiling). `picai_eval` AP and sensitivity at pre-specified FP/case. Not called csPCa detection.
+    3. **Case-level (secondary, conditional):** only if the Phase 0 audit finds exactly 102 non-empty reader-1 tumor masks (= the article's histology-verified cancers), target *any-grade PCa with a PI-RADS ≥ 4 lesion vs. control*, AUROC with bootstrap CI and PI-CAI-fixed operating points. Otherwise no case-level external metric.
+  - **Model:** the final all-1,500 model on the image-only path (no PSA), plus the image-only comparator.
+  - **Never:** thresholds, calibration or tuning on Prostate158; head-to-head comparison with fold-4 numbers; calling any of it csPCa validation.
+  - **Limitations to state:** n = 158, one center, two scanners (wide CIs); PI-RADS ≤ 3 cancers unannotated; aggregate-only grade groups including GGG1; b = 1000 DWI vs. higher-b HBV in PI-CAI (handling decided in P2, fixed in the SAP); author-cropped images; data not redistributable.
 
 **Metrics** (95% CIs from 2,000 patient-clustered bootstrap replicates, for fold 4 and Prostate158):
 - Case level: AUROC, AUPRC, sensitivity and specificity at pre-specified operating points (90% and 95% sensitivity, set on out-of-fold predictions).

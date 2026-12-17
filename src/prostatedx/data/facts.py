@@ -221,7 +221,12 @@ def prostate158_facts(root: Path) -> str:
 
     Also writes the commit-safe external manifest (case IDs + license fields).
     """
-    from prostatedx.data.external import audit_prostate158, write_manifest
+    from prostatedx.data.external import (
+        ARTICLE_N_PCA,
+        audit_prostate158,
+        case_level_eligible,
+        write_manifest,
+    )
 
     audits, ids = audit_prostate158(root)
     lic: dict[str, Any] = {}
@@ -243,6 +248,7 @@ def prostate158_facts(root: Path) -> str:
             "cases": a.n_cases,
             "any reader-1 tumor mask (PI-RADS >= 4)": a.n_any_tumor_reader1,
             "reader 1 and 2": a.n_tumor_reader1_and_reader2,
+            "anatomy mask": a.n_anatomy_mask_nonempty,
             "DWI ndim": a.dwi_ndim,
             "missing images": a.missing_images or "none",
         }
@@ -255,10 +261,14 @@ def prostate158_facts(root: Path) -> str:
             f"spacing (x,y,z mm): {a.spacing_mm}; NIfTI descrip: {a.nifti_descrip or 'empty'}; "
             f"other files: {a.other_files or 'none'}\n"
         )
+    n_pos = sum(a.n_any_tumor_reader1 for a in audits)
+    eligible = case_level_eligible(audits)
+    verdict = "ELIGIBLE" if eligible else "NOT eligible (lesion- and gland-level only)"
     out.append(
-        "\nLabel derivation is NOT final: per-case Gleason grade groups are not published, and "
-        "tumor masks cover PI-RADS >= 4 lesions only. The SAP fixes the case label (see "
-        "`docs/adr/0007-prostate158-case-label.md`).\n"
+        f"\n**ADR-0007 case-level gate:** {n_pos} cases with a non-empty reader-1 tumor mask vs "
+        f"{ARTICLE_N_PCA} histologically verified PCa in the data article -> secondary "
+        f"case-level analysis {verdict}"
+        ". Gland segmentation and lesion detection are the primary external analyses.\n"
     )
     return "\n".join(out)
 

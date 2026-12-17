@@ -54,6 +54,8 @@ def test_audit_counts_only(p158_root: Path) -> None:
     tr, te = audits
     assert ids == {"train": ["020", "021", "022"], "test": ["150"]}
     assert (tr.n_cases, tr.n_any_tumor_reader1, tr.n_tumor_reader1_and_reader2) == (3, 2, 1)
+    assert tr.n_anatomy_mask_nonempty == 0  # synthetic anatomy masks are all zero
+    assert not external.case_level_eligible(audits)
     assert te.n_any_tumor_reader1 == 0
     assert tr.dwi_ndim == {"3": 3}
     assert tr.csv_files["train.csv"] == {"rows": 3, "columns": ["ID", "t2", "adc"]}
@@ -88,3 +90,11 @@ def test_missing_split_is_empty(tmp_path: Path) -> None:
     audits, ids = external.audit_prostate158(tmp_path)
     assert ids == {}
     assert all(a.n_cases == 0 for a in audits)
+
+
+def test_case_level_gate_requires_exact_article_count() -> None:
+    a = external.SplitAudit(split="train", n_any_tumor_reader1=90)
+    b = external.SplitAudit(split="test", n_any_tumor_reader1=12)
+    assert external.case_level_eligible([a, b])
+    b.n_any_tumor_reader1 = 11
+    assert not external.case_level_eligible([a, b])

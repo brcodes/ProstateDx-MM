@@ -32,6 +32,10 @@ DATASET = "prostate158"
 SPLITS = ("train", "test")
 IMAGE_FILES = ("t2.nii.gz", "adc.nii.gz", "dwi.nii.gz")
 TUMOR_FILES = ("t2_tumor_reader1.nii.gz", "adc_tumor_reader1.nii.gz", "adc_tumor_reader2.nii.gz")
+ANATOMY_FILE = "t2_anatomy_reader1.nii.gz"
+#: Data article: 102 histologically verified PCa patients. ADR-0007 allows the secondary
+#: case-level analysis only if the non-empty reader-1 tumor-mask count equals this exactly.
+ARTICLE_N_PCA = 102
 EXTERNAL_MANIFEST = MANIFEST_DIR / "external" / "prostate158.json"
 
 
@@ -46,6 +50,7 @@ class SplitAudit:
     tumor_file_present: dict[str, int] = field(default_factory=dict)
     n_any_tumor_reader1: int = 0  # cases with >= 1 non-empty reader-1 tumor mask
     n_tumor_reader1_and_reader2: int = 0
+    n_anatomy_mask_nonempty: int = 0  # reader-1 zonal anatomy (gland-segmentation reference)
     dwi_ndim: dict[str, int] = field(default_factory=dict)  # 3 => single b-value volume
     spacing_mm: dict[str, dict[str, int]] = field(default_factory=dict)  # seq -> "x,y,z" -> n
     nifti_descrip: dict[str, int] = field(default_factory=dict)  # free-text header field
@@ -102,7 +107,7 @@ def audit_prostate158(root: Path) -> tuple[list[SplitAudit], dict[str, list[str]
         spacing: dict[str, Counter[str]] = {f: Counter() for f in IMAGE_FILES}
         descrip: Counter[str] = Counter()
         other: Counter[str] = Counter()
-        known = set(IMAGE_FILES) | set(TUMOR_FILES) | {"t2_anatomy_reader1.nii.gz"}
+        known = set(IMAGE_FILES) | set(TUMOR_FILES) | {ANATOMY_FILE}
         for c in cases:
             for entry in c.iterdir():
                 if entry.name not in known:
@@ -120,6 +125,9 @@ def audit_prostate158(root: Path) -> tuple[list[SplitAudit], dict[str, list[str]
                     descrip[f"{f}: {desc}"] += 1
                 if f == "dwi.nii.gz":
                     dwi_ndim[str(len(hdr.get_data_shape()))] += 1
+            anat = c / ANATOMY_FILE
+            if anat.exists() and np.asarray(_nii(anat).dataobj).any():
+                a.n_anatomy_mask_nonempty += 1
             r1 = r2 = False
             for f in TUMOR_FILES:
                 p = c / f
@@ -140,6 +148,11 @@ def audit_prostate158(root: Path) -> tuple[list[SplitAudit], dict[str, list[str]
         a.other_files = dict(other.most_common(10))
         audits.append(a)
     return audits, ids
+
+
+def case_level_eligible(audits: list[SplitAudit]) -> bool:
+    """ADR-0007 gate for the secondary case-level analysis (counts only)."""
+    return sum(a.n_any_tumor_reader1 for a in audits) == ARTICLE_N_PCA
 
 
 def write_manifest(ids: dict[str, list[str]], license_info: dict[str, Any]) -> Path:
