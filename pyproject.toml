@@ -19,6 +19,11 @@ dependencies = [
     "report-guided-annotation==0.3.4",
     "scipy>=1.13",
     "matplotlib>=3.9",
+    "torch>=2.8,<2.16",  # 2.16 drops torch.jit.interface, which monai 1.6.2 imports,
+    "monai>=1.6",
+    "lightning>=2.6",
+    "hydra-core>=1.3.2",
+    "mlflow>=3.0",
 ]
 
 [dependency-groups]
@@ -74,6 +79,11 @@ module = ["SimpleITK.*", "nibabel.*", "sklearn.*", "torch.*", "picai_prep.*", "s
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# MONAI re-exports its public API from package __init__ files without __all__.
+module = ["monai", "monai.*"]
+implicit_reexport = true
+
+[[tool.mypy.overrides]]
 # SimpleITK ships untyped SWIG wrappers; treat it as Any instead of failing every call.
 module = ["SimpleITK", "SimpleITK.*"]
 follow_imports = "skip"
@@ -81,6 +91,11 @@ follow_imports = "skip"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-m 'not integration and not conformance and not slow and not gpu and not regression' --strict-markers"
+filterwarnings = [
+    # Lightning advice that does not apply to CPU unit tests on tiny synthetic data
+    "ignore:The '.*_dataloader' does not have many workers:UserWarning",
+    "ignore:.*LeafSpec.*",
+]
 markers = [
     "unit: fast CPU tests on synthetic data (default)",
     "integration: small real-data subset from development folds",

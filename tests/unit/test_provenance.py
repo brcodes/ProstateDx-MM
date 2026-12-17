@@ -26,3 +26,14 @@ def test_dirty_tree_refused_unless_scratch(monkeypatch: pytest.MonkeyPatch) -> N
 def test_run_dir_is_fresh(tmp_path: Path) -> None:
     d = provenance.run_dir(tmp_path, "exp", "abcdef1234")
     assert d.is_dir() and d.name.endswith("_abcdef1")
+
+
+def test_no_checkout_needs_sha_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(provenance, "_git", lambda *a: "")
+    monkeypatch.delenv(provenance.GIT_SHA_ENV, raising=False)
+    assert provenance.git_sha() == "unknown"
+    with pytest.raises(provenance.DirtyTreeError, match="commit"):
+        provenance.require_clean_tree("mm_fold0")
+    monkeypatch.setenv(provenance.GIT_SHA_ENV, "a" * 40)
+    assert provenance.git_sha() == "a" * 40
+    provenance.require_clean_tree("mm_fold0")

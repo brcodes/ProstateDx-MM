@@ -13,7 +13,7 @@ before any unlock.
 | `delong` | Fast DeLong (Sun & Xu 2014) AUROC variance, CI and paired test | ΔAUROC, secondary |
 | `detection` | `picai_eval` wrappers: softmax → detection map, lesion AP, case AUROC (case head or map max), ranking score, lesion sensitivity at FP/case, patient-clustered CIs, the cross-run permutation test | lesion level, ranking score |
 | `operating_points` | Thresholds for 90% / 95% sensitivity fixed on OOF predictions, then applied with CIs | operating points |
-| `calibration` | Calibration intercept (slope fixed at 1), slope, Brier, reliability table with Wilson bars | calibration |
+| `calibration` | Calibration intercept (slope fixed at 1), slope, Brier, reliability table with Wilson bars. Measures calibration only; the Platt *recalibration* fitted on OOF logits lives in `prostatedx.train.calibration` (WS3) | calibration |
 | `decision_curve` | Net benefit for the model, binary rules (PSAD), biopsy-all and biopsy-none; net interventions avoided per 100 | clinical utility |
 | `subgroups` | Per-stratum AUROC and paired ΔAUROC (forest-plot rows), PSA-availability ΔAUROC, the PI-RADS 3 ΔAUROC (stratification only), descriptive-only tables for outcome-defined strata | multimodality analyses, subgroups |
 | `clinical_utility` | Biopsies avoided and csPCa missed by the model at a fixed threshold vs the PSAD rule, with paired CIs | biopsies avoided vs PSAD rule |

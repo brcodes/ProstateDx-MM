@@ -27,7 +27,12 @@ RUN := $(DOCKER_RUN) uv run --frozen
 endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
+<<<<<<< HEAD
+        data-fetch data-fetch-p158 data-facts labels-flow clinical-baseline preprocess train-targets \
+        train-smoke train-bringup modal-train-dry modal-upload-data hooks modal-setup modal-check modal-hello lock
+=======
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline preprocess hooks modal-setup modal-check modal-hello lock
+>>>>>>> origin/master
 
 help:  ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -86,6 +91,24 @@ clinical-baseline:  ## clinical-only LR + PSAD rules on folds 0-3 CV -> $$PROSTA
 preprocess:  ## preprocess PI-CAI MHA -> $$DATA/preprocessed/v<ver> + qc_table.csv (ARGS="--limit 3", then 30, then all)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.preprocess $(ARGS)
+
+train-targets:  ## lesion targets on the crop grid, dev folds 0-3 only -> $$DATA/targets/v<ver> (after preprocess)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.train.targets $(ARGS)
+
+train-smoke:  ## CPU fast_dev_run on synthetic data (experiment=scratch; never cited)
+	$(RUN) python -m prostatedx.train +experiment=scratch paths.data=/tmp/prostatedx $(ARGS)
+
+train-bringup:  ## Mac CPU bring-up on real dev-fold data: tiny crops, 2 batches (clean tree)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.train +experiment=bringup $(ARGS)
+
+modal-train-dry:  ## dry-run cost estimate for a Modal training job: EXP=mm_fold0
+	$(RUN) modal run infra/modal_app.py::train --experiment=$(EXP) --dry-run
+
+modal-upload-data:  ## upload dev-fold preprocessed data + targets + dev-only marksheet to the Modal Volume (ask first)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) modal run infra/modal_app.py::upload_data
 
 hooks:  ## install pre-commit hooks (host)
 	pre-commit install
