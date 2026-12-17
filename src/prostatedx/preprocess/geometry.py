@@ -75,6 +75,8 @@ def crop_start_for_center(
     past the image (that part is zero-padded by :func:`crop_at`).
     """
     ci = image.TransformPhysicalPointToContinuousIndex([float(v) for v in center_mm])
+    if not all(np.isfinite(ci)):
+        raise ValueError("crop centre maps to a non-finite index (degenerate image direction?)")
     size_xyz = list(crop_zyx)[::-1]
     return (
         int(np.floor(ci[0] + 0.5)) - size_xyz[0] // 2,

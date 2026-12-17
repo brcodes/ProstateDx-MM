@@ -78,7 +78,8 @@ def rotation(z_deg: float = 0.0, x_deg: float = 0.0) -> tuple[float, ...]:
     cx, sx_ = math.cos(math.radians(x_deg)), math.sin(math.radians(x_deg))
     rz = np.array([[cz, -sz_, 0], [sz_, cz, 0], [0, 0, 1]])
     rx = np.array([[1, 0, 0], [0, cx, -sx_], [0, sx_, cx]])
-    return tuple(float(v) for v in (rz @ rx).ravel())
+    # rounding drops denormal/1e-17 entries that make ITK treat the matrix as non-orthonormal
+    return tuple(round(float(v), 12) + 0.0 for v in (rz @ rx).ravel())
 
 
 def centered_grid(
