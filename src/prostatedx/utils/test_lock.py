@@ -72,6 +72,23 @@ def is_locked_study(key: str) -> bool:
     return key in locked_study_keys()
 
 
+def assert_none_locked(keys: Iterable[str], what: str) -> None:
+    """Raise :class:`TestSetLockedError` if any key is a locked fold-4 study (unless unlocked).
+
+    Call this at the point where data enters fitting, tuning or summarizing code, as a
+    second line of defence after :func:`drop_locked`.
+    """
+    if is_unlocked():
+        return
+    locked = locked_study_keys()
+    n_bad = sum(1 for k in keys if k in locked)
+    if n_bad:
+        raise TestSetLockedError(
+            f"{n_bad} locked fold-{LOCKED_FOLD} studies reached {what}. Requires {UNLOCK_ENV}=1 "
+            f"and git tag '{SAP_TAG}'. See CLAUDE.md hard rule 2."
+        )
+
+
 def drop_locked(keys: Iterable[str]) -> list[str]:
     """Return ``keys`` without locked fold-4 studies (no-op filter when unlocked)."""
     if is_unlocked():

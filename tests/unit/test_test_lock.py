@@ -40,3 +40,14 @@ def test_drop_locked_filters_fold4(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(test_lock.UNLOCK_ENV, raising=False)
     locked = next(iter(test_lock.locked_study_keys()))
     assert test_lock.drop_locked([locked, "x_y"]) == ["x_y"]
+
+
+def test_assert_none_locked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(test_lock.UNLOCK_ENV, raising=False)
+    locked_key = next(iter(test_lock.locked_study_keys()))
+    test_lock.assert_none_locked(["not_a_locked_key"], "unit test")
+    with pytest.raises(TestSetLockedError, match="1 locked"):
+        test_lock.assert_none_locked(["x", locked_key], "unit test")
+    monkeypatch.setenv(test_lock.UNLOCK_ENV, "1")
+    monkeypatch.setattr(test_lock, "_sap_tag_exists", lambda *a, **k: True)
+    test_lock.assert_none_locked([locked_key], "unit test")
