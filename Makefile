@@ -27,8 +27,12 @@ RUN := $(DOCKER_RUN) uv run --frozen
 endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
+<<<<<<< HEAD
         data-fetch data-fetch-p158 data-facts labels-flow clinical-baseline preprocess train-targets \
         train-smoke train-bringup modal-train-dry modal-upload-data hooks modal-setup modal-check modal-hello lock
+=======
+        data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline preprocess hooks modal-setup modal-check modal-hello lock
+>>>>>>> origin/master
 
 help:  ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -67,6 +71,10 @@ data-fetch:  ## download + md5-verify PI-CAI and Prostate158; pin picai_labels (
 data-fetch-p158:  ## Prostate158 only (Zenodo 6481141 + 6592345, ~3 GB, md5-verified); run after PI-CAI
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.data.fetch --only prostate158_train prostate158_test
+
+data-fetch-prostatex:  ## ProstateX DICOM from IDC (conformance/demo only; ARGS="--limit 20" default, "--dry-run", "--limit 0" = all ~3.5 GB)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.data.prostatex $(ARGS)
 
 data-facts:  ## profile data -> docs/DATA.md (fold 4 + Prostate158: counts only)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

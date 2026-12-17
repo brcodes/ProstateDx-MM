@@ -12,7 +12,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 80% | in progress | — | GATE 0 | `phase0-scaffold` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 70% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
-| WS2 | Imaging I/O, preprocessing, DICOM conformance | 40% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 50% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 0% | not started | GATE 3 | GATE 4 (`sap-v1`) | `ws4-cv-sap` | — |
 | WS5 | Locked internal + external evaluation | 0% | not started | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws5-eval` | — |
@@ -42,7 +42,9 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `make preprocess` CLI with QC table), hypothesis geometry tests, golden hash, synthetic
   DICOM↔MHA parity, ProstateX sequence-map stub (unverified). ADR-0009 (HBV/ADC/crop
   conventions) accepted. Open: run on 3 → 30 → all studies; QC montages; gland-mask QC;
-  ProstateX download + verified map + real conformance test.
+  ProstateX real conformance test.
+  ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
+  uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
 - **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI
   DynUNet, lesion + gland heads, soft gland volume → in-graph PSAD, fusion case head, image-only
   switch), multi-task loss with deep supervision, Lightning module (modality dropout on PSA,

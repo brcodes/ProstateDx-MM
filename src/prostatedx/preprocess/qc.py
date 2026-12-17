@@ -31,6 +31,7 @@ class Reason(StrEnum):
     HBV_NOT_COMPUTABLE = "HBV_NOT_COMPUTABLE"
     # warnings
     HBV_COMPUTED = "HBV_COMPUTED"
+    HBV_LOW_B = "HBV_LOW_B"
     ADC_UNITS_CONVERTED = "ADC_UNITS_CONVERTED"
     GLAND_NOT_FOUND = "GLAND_NOT_FOUND"
     CROP_TRUNCATES_GLAND = "CROP_TRUNCATES_GLAND"
@@ -40,6 +41,7 @@ class Reason(StrEnum):
 WARNINGS: frozenset[Reason] = frozenset(
     {
         Reason.HBV_COMPUTED,
+        Reason.HBV_LOW_B,
         Reason.ADC_UNITS_CONVERTED,
         Reason.GLAND_NOT_FOUND,
         Reason.CROP_TRUNCATES_GLAND,

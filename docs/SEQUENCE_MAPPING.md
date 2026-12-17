@@ -47,4 +47,18 @@ metadata is stripped from the in-memory images; logs and sidecars carry only sal
 ## Sites
 | Site | File | Verified | Notes |
 |---|---|---|---|
-| ProstateX (TCIA/IDC) | `prostatex.yaml` | **no (stub)** | Patterns from the usual ProstateX naming; check on the downloaded DICOM in the WS2 conformance step. Conformance/demo only. |
+| ProstateX (TCIA/IDC) | `prostatex.yaml` | **no** (descriptions checked) | Patterns checked against every MR SeriesDescription in the IDC v26 index: 344/349 studies map all four. Becomes verified when the real conformance test passes. Conformance/demo only. |
+
+## Fetching ProstateX (`make data-fetch-prostatex`)
+`prostatedx.data.prostatex` selects ProstateX patients by sorted PatientID (`--limit`, default
+20; `--patients`; `--limit 0` = all), keeps only the MR series whose SeriesDescription matches
+`prostatex.yaml`, and downloads them from IDC's public bucket with idc-index + s5cmd into
+`$PROSTATEDX_DATA/prostatex/dicom/<PatientID>/<StudyUID>/<SeriesUID>/`. Each series is pinned in
+`data_manifests/external/prostatex.json` by its IDC `crdc_series_uuid` (an immutable series
+version) with a digest of its files; per-file md5s stay in
+`$PROSTATEDX_DATA/prostatex/files_md5.json`. A later fetch that differs from a pin stops.
+`--dry-run` prints the size without downloading (20 patients ≈ 190 MB; all ≈ 3.5 GB in IDC v26).
+
+**Fold-4 caveat.** No public map links ProstateX to PI-CAI IDs, and some ProstateX cases are
+probably fold-4 studies. The conformance test may only match ProstateX DICOM against
+development-fold (0–3) MHA studies; unmatched cases get no quantitative use.
