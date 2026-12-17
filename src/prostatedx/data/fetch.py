@@ -19,7 +19,9 @@ import hashlib
 import json
 import os
 import subprocess
+import time
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -86,23 +88,79 @@ def pin_or_check(
     return live
 
 
-def download(url: str, dest: Path, size: int, md5: str, session: requests.Session) -> None:
-    """Resumable download to ``dest`` with size + md5 verification. Skips verified files."""
+class TransientHTTPError(RuntimeError):
+    """A retryable server response (5xx or 429)."""
+
+
+RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+RETRYABLE = (
+    TransientHTTPError,
+    requests.ConnectionError,
+    requests.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+)
+
+
+def _stream_to_part(url: str, part: Path, size: int, session: requests.Session) -> None:
+    """One attempt: append from the current partial size (HTTP Range) until ``size`` bytes."""
+    have = part.stat().st_size if part.exists() else 0
+    if have >= size:
+        return
+    headers = {"Range": f"bytes={have}-"} if have else {}
+    with session.get(url, headers=headers, stream=True, timeout=60) as r:
+        if r.status_code in RETRY_STATUS:
+            raise TransientHTTPError(f"HTTP {r.status_code}")
+        r.raise_for_status()
+        if have and r.status_code != 206:  # server ignored Range: restart from zero
+            have = 0
+        with part.open("ab" if have else "wb") as f:
+            for block in r.iter_content(CHUNK):
+                f.write(block)
+
+
+def download(
+    url: str,
+    dest: Path,
+    size: int,
+    md5: str,
+    session: requests.Session,
+    *,
+    max_attempts: int = 8,
+    backoff_s: float = 5.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Resumable download to ``dest`` with size + md5 verification. Skips verified files.
+
+    Transient failures (HTTP 429/5xx, connection resets, timeouts, truncated chunks) are retried
+    up to ``max_attempts`` times with exponential backoff (5, 10, 20 ... capped at 300 s); each
+    retry resumes from the bytes already on disk. Other HTTP errors fail immediately.
+    """
     dest.parent.mkdir(parents=True, exist_ok=True)
     ok_marker = dest.with_name(dest.name + ".md5ok")
     if dest.exists() and ok_marker.exists() and ok_marker.read_text().strip() == md5:
         return
     part = dest.with_name(dest.name + ".part")
-    have = part.stat().st_size if part.exists() else 0
-    if have < size:
-        headers = {"Range": f"bytes={have}-"} if have else {}
-        with session.get(url, headers=headers, stream=True, timeout=60) as r:
-            r.raise_for_status()
-            if have and r.status_code != 206:  # server ignored Range: restart
-                have = 0
-            with part.open("ab" if have else "wb") as f:
-                for block in r.iter_content(CHUNK):
-                    f.write(block)
+    for attempt in range(1, max_attempts + 1):
+        try:
+            _stream_to_part(url, part, size, session)
+            break
+        except RETRYABLE as e:
+            if attempt == max_attempts:
+                raise
+            wait = min(backoff_s * 2 ** (attempt - 1), 300.0)
+            have = part.stat().st_size if part.exists() else 0
+            log.warning(
+                "transient download error; will resume",
+                extra=log_fields(
+                    file=dest.name,
+                    attempt=attempt,
+                    error=type(e).__name__,
+                    detail=str(e),
+                    bytes_on_disk=have,
+                    retry_in_s=wait,
+                ),
+            )
+            sleep(wait)
     if part.stat().st_size != size:
         raise IntegrityError(f"{dest.name}: size {part.stat().st_size} != expected {size}")
     got = md5sum(part)
@@ -130,12 +188,28 @@ def safe_extract(archive: Path, target: Path) -> None:
     marker.write_text("ok\n")
 
 
+def _get_json(
+    url: str, session: requests.Session, *, max_attempts: int = 5, backoff_s: float = 5.0
+) -> Any:
+    """GET JSON with the same transient-error retry policy as :func:`download`."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            r = session.get(url, timeout=60)
+            if r.status_code in RETRY_STATUS:
+                raise TransientHTTPError(f"HTTP {r.status_code}")
+            r.raise_for_status()
+            return r.json()
+        except RETRYABLE:
+            if attempt == max_attempts:
+                raise
+            time.sleep(min(backoff_s * 2 ** (attempt - 1), 300.0))
+    raise AssertionError("unreachable")
+
+
 def fetch_zenodo(name: str, spec: dict[str, Any], root: Path, session: requests.Session) -> None:
     """Fetch, verify and extract one pinned Zenodo record."""
     record = spec["record"]
-    r = session.get(ZENODO_API.format(record=record), timeout=60)
-    r.raise_for_status()
-    meta = r.json()
+    meta = _get_json(ZENODO_API.format(record=record), session)
     (MANIFEST_DIR / "zenodo").mkdir(parents=True, exist_ok=True)
     lic = meta.get("metadata", {}).get("license")
     (MANIFEST_DIR / "zenodo" / f"{record}.license.json").write_text(
