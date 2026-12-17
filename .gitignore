@@ -1,14 +1,52 @@
-### macOS
-# Finder metadata
+# --- Hard rule 1: no data in git ---
+*.mha
+*.mhd
+*.raw
+*.nii
+*.nii.gz
+*.dcm
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.zip
+*.tar
+*.tar.gz
+mlruns/
+mlartifacts/
+/outputs/
+multirun/
+/data/
+predictions/
+# --- secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+# --- python / tooling ---
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+.ipynb_checkpoints/
 .DS_Store
 
-# Thumbnails
+# --- macOS (from original) ---
 ._*
-
-# Custom folder icons
 Icon
-
-# Volume root files
 .DocumentRevisions-V100
 .fseventsd
 .Spotlight-V100

@@ -1,0 +1,70 @@
+[project]
+name = "prostatedx"
+version = "0.0.1"
+description = "ProstateDx-MM: multimodal csPCa detection from bpMRI + PSA (research use only)"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "scikit-learn>=1.5",
+    "SimpleITK>=2.4",
+    "nibabel>=5.2",
+    "requests>=2.32",
+    "pyyaml>=6.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "hypothesis>=6.112",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "pandas-stubs>=2.2",
+    "types-requests>=2.32",
+    "types-PyYAML>=6.0",
+    "pre-commit>=4.0",
+    "modal>=1.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prostatedx"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "SIM", "RUF", "T20"]
+ignore = ["S101"]  # asserts are fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "T20"]
+"scripts/**" = ["T20"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["SimpleITK.*", "nibabel.*", "sklearn.*", "torch.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not integration and not conformance and not slow and not gpu and not regression' --strict-markers"
+markers = [
+    "unit: fast CPU tests on synthetic data (default)",
+    "integration: small real-data subset from development folds",
+    "conformance: DICOM path vs MHA path",
+    "slow: long-running tests",
+    "gpu: requires CUDA (skipped on the Mac)",
+    "regression: frozen-output regression tests",
+]

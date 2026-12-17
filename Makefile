@@ -1,0 +1,84 @@
+# ProstateDx-MM. On the Mac every Python target runs inside the Docker dev image.
+# Inside the container (or in CI) set IN_CONTAINER=1 to run commands directly.
+SHELL := /bin/bash
+-include .env
+export
+
+IMAGE      ?= prostatedx-dev:latest
+PLATFORM   ?= linux/amd64
+DATA       ?= $(PROSTATEDX_DATA)
+MODAL_TOML := $(HOME)/.modal.toml
+# .env (secrets, e.g. MODAL_TOKEN_ID/SECRET) and ~/.modal.toml (from `make modal-setup`) are
+# passed into the container; neither is ever baked into the image or committed.
+DOCKER_RUN := docker run --rm -it --platform $(PLATFORM) \
+              -v $(CURDIR):/workspace \
+              $(if $(wildcard .env),--env-file .env,) \
+              -v $(MODAL_TOML):/root/.modal.toml \
+              $(if $(DATA),-v $(DATA):/data -e PROSTATEDX_DATA=/data,) \
+              -e IN_CONTAINER=1 $(IMAGE)
+
+# ~/.modal.toml is always mounted (created empty if missing, so Docker never makes it a dir).
+$(shell [ -n "$(IN_CONTAINER)" ] || [ -e "$(MODAL_TOML)" ] || touch "$(MODAL_TOML)")
+
+ifeq ($(IN_CONTAINER),1)
+RUN := uv run --frozen
+else
+RUN := $(DOCKER_RUN) uv run --frozen
+endif
+
+.PHONY: help build shell lint format test test-integration test-conformance \
+        data-fetch data-fetch-p158 data-facts hooks modal-setup modal-check modal-hello lock
+
+help:  ## list targets
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
+
+build:  ## build the dev image (linux/amd64)
+	docker build --platform $(PLATFORM) -f docker/Dockerfile --target dev -t $(IMAGE) .
+
+shell:  ## interactive dev container with repo + $$PROSTATEDX_DATA mounted at /data
+	$(DOCKER_RUN) bash
+
+lock:  ## update uv.lock (commit it)
+	uv lock
+
+lint:  ## ruff + mypy (strict on src/)
+	$(RUN) ruff format --check src tests scripts
+	$(RUN) ruff check src tests scripts
+	$(RUN) mypy
+
+format:  ## auto-format
+	$(RUN) ruff format src tests
+	$(RUN) ruff check --fix src tests
+
+test:  ## fast unit tests (CPU, synthetic data)
+	$(RUN) pytest -q
+
+test-integration:  ## small real-data subset from development folds (needs $$PROSTATEDX_DATA)
+	$(RUN) pytest -q -m integration
+
+test-conformance:  ## DICOM vs MHA path (WS2)
+	$(RUN) pytest -q -m conformance
+
+data-fetch:  ## download + md5-verify PI-CAI and Prostate158; pin picai_labels (~35 GB, resumable)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.data.fetch $(ARGS)
+
+data-fetch-p158:  ## Prostate158 only (Zenodo 6481141 + 6592345, ~3 GB, md5-verified); run after PI-CAI
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.data.fetch --only prostate158_train prostate158_test
+
+data-facts:  ## profile data -> docs/DATA.md (fold 4 + Prostate158: counts only)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.data.facts
+
+hooks:  ## install pre-commit hooks (host)
+	pre-commit install
+
+modal-setup:  ## one-time Modal login from the dev container; token saved to ~/.modal.toml on the host
+	$(RUN) modal token new
+
+modal-check:  ## show which Modal credentials the container sees (never prints secrets)
+	$(RUN) python scripts/modal_check.py
+
+modal-hello:  ## Modal hello-GPU smoke test in the dev container (L4, < 2 min, a few cents)
+	$(RUN) modal run infra/modal_app.py::hello_gpu
