@@ -1,0 +1,88 @@
+# 0010 — Model architecture and starting training recipe (WS3)
+
+- Status: proposed (provisional on GATE 2; the recipe is confirmed or changed by the WS3 fold-0
+  GPU runs before GATE 3)
+- Date: 2026-12-17
+
+## Context
+PROJECT_PLAN §2.4 fixes the model's shape (one 3D U-Net, lesion head A, gland head B → volume →
+in-graph PSAD, fusion case head C, modality dropout, Platt calibration) and §6 WS3 asks to start
+from the PI-CAI baseline's choices and record departures here. The baseline recipe was read from
+`picai_baseline` @ `2f31d8e7` (`unet/train.py`, `training_setup/default_hyperparam.py`,
+`loss_functions/focal.py`, `augmentations/nnUNet_DA.py`). Library APIs were checked against the
+installed versions: torch 2.15.0, MONAI 1.6.2, Lightning 2.6.6, Hydra 1.3.8, MLflow 3.18.2.
+
+## Decision
+
+**Architecture** (`prostatedx.models.prostatedx_mm`)
+- MONAI `DynUNet`, 3 input channels (T2W, ADC, HBV), 2 output channels (lesion, gland; each a
+  sigmoid), instance norm, leaky ReLU, deep supervision on 2 decoder levels.
+- nnU-Net-style plan for 3.0 × 0.5 × 0.5 mm voxels: kernels (1,3,3) ×2 then (3,3,3); strides
+  (1,1,1), (1,2,2), (1,2,2), (2,2,2), (2,2,2), (1,2,2); filters 32–64–128–256–320–320 (~31 M
+  parameters). In-plane-only convolution and downsampling until voxels are near isotropic.
+  20 × 256 × 256 → bottleneck 5 × 8 × 8. *Departure from the baseline* (MONAI `UNet`, strides
+  (2,2,2) first, filters up to 1024): the baseline halves z on the first layer although z is
+  6× coarser than x/y.
+- Bottleneck features are read by walking DynUNet's own modules (`unet_forward`); a unit test
+  asserts the output equals `DynUNet.forward`, so a MONAI change cannot silently alter it.
+- Gland volume = Σ sigmoid(gland logit) × voxel volume (soft, mL). PSAD = PSA / max(volume,
+  1 mL), a parameter-free division (ADR-0003).
+- Case head: [mean+max pooled bottleneck → 64] ‖ lesion-map summary (max prob, top-0.1 % mean,
+  suspicious volume mL) ‖ clinical MLP over [age, log PSA, log PSAD, log volume, age-missing,
+  PSA-missing] → MLP → logit. Clinical scaling constants are fixed round numbers, not fitted
+  on data. The image-only comparator is the same network with `model.clinical=false`.
+- **Gradients from the case loss do not reach the gland or lesion heads** through volume, PSAD
+  or the lesion summary (`detach_volume`, `detach_lesion_summary`, both on). Volume stays a
+  measurement supervised only by gland masks, so it can be validated against reference volumes
+  (GATE 3) and Prostate158 (ADR-0007). The case head can still use shared encoder features.
+
+**Losses** (`prostatedx.train.losses`)
+- Lesion: Dice + focal (γ 1.0, α 0.75 as in the baseline), batch Dice; positives with no human
+  lesion annotation are masked out of the lesion loss (they still train gland and case).
+- Gland: Dice + BCE on Bosma22b masks. Case: BCE. Weights 1 / 0.5 / 1. Deep-supervision levels
+  weighted 1, ½, ¼ (normalized), targets nearest-downsampled.
+
+**Optimization** (baseline unless noted): Adam (AMSGrad), lr 1e-3, polynomial decay (0.95),
+batch 8, 100 epochs, gradient clipping 12 (nnU-Net), mixed precision on GPU. Modality dropout:
+PSA (hence PSAD) hidden per sample with p = 0.3.
+
+**Checkpoint policy — departure from the baseline.** The baseline keeps the best-validation
+checkpoint. Our validation fold is the out-of-fold set used for model selection and Platt
+calibration, so selecting an epoch on it would leak. Each fold trains for a fixed number of
+epochs and the **last** checkpoint is the fold model; validation metrics are logged only.
+
+**Augmentation** (`prostatedx.train.data.train_transform`), departures from the baseline's
+nnU-Net DA:
+
+| Baseline | Ours | Why |
+|---|---|---|
+| mirror on all 3 axes | left–right only (p 0.5) | AP or SI flips create anatomy that never occurs |
+| rotation ±30° about all axes, p 0.2 | ±30° in-plane only, p 0.2 | 3 mm slices make out-of-plane rotation mostly interpolation |
+| scaling 0.7–1.4, p 0.2 | **off** | zoom rescales the gland the model measures (up to 0.34–2.7× in volume) and so corrupts PSAD for the case head; can be re-enabled (`data.augment.scale_range`) for an image-only ablation |
+| gamma 0.7–1.5, p 0.3, retain stats | same | — |
+| elastic off | off | — |
+
+**Lesion targets.** Preprocessing is label-blind, so `python -m prostatedx.train.targets`
+resamples binarized picai_labels lesion masks onto each study's crop grid for development folds
+only, with the pipeline's own resampler (a unit test asserts equality with the pipeline's
+`extra_masks` path). Negatives without a mask get an empty target.
+
+**Tracking.** MLflow 3 with a SQLite backend (`$DATA/mlflow/mlflow.db`); the plain file store
+is refused by MLflow 3 without an opt-in. On Modal the DB is written locally in the container and
+copied to the Volume per run (SQLite on a network volume is unsafe). Telemetry is off.
+
+## Alternatives considered
+- Separate 1×1 output blocks for lesion and gland: equivalent to one 2-channel block.
+- End-to-end gradient through PSAD: could improve AUROC but lets the case loss bend the volume
+  measurement; kept as an ablation switch (`model.detach_volume=false`).
+- Fitting clinical normalization on the training fold: small gain, adds a fitted, fold-specific
+  preprocessing artifact to export; fixed constants suffice for an MLP.
+- Best-epoch selection on a separate inner split: costs training data; revisit only if
+  last-epoch training proves unstable.
+
+## Consequences
+- The fold-0 GPU runs (`mm_fold0`, `img_fold0`) test this recipe; changes go into this ADR
+  before it is accepted and before GATE 3.
+- Cost estimates use an assumed 0.8 s/step until bring-up measures it (`timing.json`).
+- PyPI torch wheels carry CUDA libraries, so the dev image (~6 GB venv) also trains on Modal;
+  the serving image stays torch-free (ONNX Runtime).

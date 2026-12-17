@@ -7,6 +7,7 @@ run's outputs (``provenance.json``), which hard rule 7 accepts as a citable outp
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -17,6 +18,9 @@ from prostatedx.data.manifests import REPO_ROOT, load_sources
 from prostatedx.data.splits import splits_manifest_sha256
 
 SCRATCH = "scratch"
+#: Set by the Modal launcher: the image has no ``.git``, so the launcher (which checked for a
+#: clean tree on the host) passes the commit it built the image from.
+GIT_SHA_ENV = "PROSTATEDX_GIT_SHA"
 
 
 class DirtyTreeError(RuntimeError):
@@ -38,21 +42,28 @@ def _git(*args: str) -> str:
 
 
 def git_sha() -> str:
-    """Current commit SHA (``"unknown"`` outside a git checkout)."""
-    return _git("rev-parse", "HEAD") or "unknown"
+    """Current commit SHA; outside a git checkout, ``$PROSTATEDX_GIT_SHA`` or ``"unknown"``."""
+    return _git("rev-parse", "HEAD") or os.environ.get(GIT_SHA_ENV) or "unknown"
 
 
 def git_dirty() -> bool:
-    """True if tracked files have uncommitted changes."""
+    """True if tracked files have uncommitted changes (False outside a checkout: see
+    :func:`require_clean_tree`, which then requires ``$PROSTATEDX_GIT_SHA``)."""
     return bool(_git("status", "--porcelain", "--untracked-files=no"))
 
 
 def require_clean_tree(experiment: str) -> None:
     """Refuse to run from a dirty tree unless ``experiment == "scratch"`` (CLAUDE.md)."""
-    if experiment != SCRATCH and git_dirty():
+    if experiment == SCRATCH:
+        return
+    if git_dirty():
         raise DirtyTreeError(
             "uncommitted changes: commit first, or run with experiment=scratch "
             "(scratch results are never cited)"
+        )
+    if git_sha() == "unknown":
+        raise DirtyTreeError(
+            f"no git checkout and no ${GIT_SHA_ENV}: the run could not be tied to a commit"
         )
 
 

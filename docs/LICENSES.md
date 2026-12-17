@@ -10,6 +10,13 @@
 | pydicom 3.x | PyPI | MIT | PyPI metadata (WS2) | Library use (DICOM headers, synthetic fixtures) |
 | Prostate158 images + masks | Zenodo 6481141 + 6592345 | **No data license stated.** The Zenodo record page shows none (checked 17 Dec 2026); the data article (PMC9679750) is CC BY 4.0 as an *article* and states that sharing of the data is prohibited. Code repo `kbressem/prostate158` is MIT. | `make data-fetch` records the Zenodo API license field in `data_manifests/zenodo/<record>.license.json`; re-check then | Evaluation use only. Never redistribute images, masks or derived per-case outputs; publish only aggregate metrics with citation of the data article and Adams et al. 2022 (Comput Biol Med 148:105817). |
 | ProstateX DICOM | TCIA / IDC | **To verify on TCIA** (WS2) | — | Conformance tests and demo only |
+| PyTorch 2.15 | PyPI `torch` | BSD-3-Clause (plus bundled Apache-2.0/MIT/BSD/Zlib/BSL-1.0 parts, per package metadata) | Installed package metadata (17 Dec 2026, WS3) | Library use (training) |
+| NVIDIA CUDA runtime wheels (`nvidia-*`, pulled in by PyPI `torch` on Linux) | PyPI | NVIDIA proprietary EULAs (redistributable runtime components) | Dependency of the PyPI torch wheel (WS3) | Present in the dev/train image only. The serving image (WS6, ONNX Runtime CPU) must not ship them; re-check before pushing any image to GHCR |
+| MONAI 1.6.2 | PyPI `monai` | Apache-2.0 | Installed package metadata (WS3) | Library use (DynUNet, losses, transforms) |
+| Lightning 2.6.6 | PyPI `lightning` | Apache-2.0 | Installed package metadata (WS3) | Library use (training loop) |
+| Hydra 1.3.8 / OmegaConf 2.3 | PyPI | MIT / BSD-3-Clause | Installed package metadata (WS3) | Library use (configs) |
+| MLflow 3.18 | PyPI `mlflow` | Apache-2.0 | Installed package metadata (WS3) | Library use (tracking; telemetry disabled by default in `prostatedx/__init__.py`) |
+| PI-CAI U-Net baseline recipe (focal loss, Adam/poly LR, augmentation ranges) | `picai_baseline` @ `2f31d8e7` | Apache-2.0 | Source files at the pinned commit (17 Dec 2026, WS3) | Hyperparameters re-used (ADR-0010); no code copied |
 | Bosma22b gland masks | in `picai_labels` | CC BY-NC 4.0 | as labels | Training target for the gland head |
 
 ## Our outputs

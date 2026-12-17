@@ -13,7 +13,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS0 | Foundation: scaffold, data, licenses | 80% | in progress | — | GATE 0 | `phase0-scaffold` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 70% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
 | WS2 | Imaging I/O, preprocessing, DICOM conformance | 40% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
-| WS3 | Model and training | 0% | not started | GATE 2 for real-data GPU runs; code can start on synthetic data | GATE 3 | `ws3-model` | — |
+| WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 0% | not started | GATE 3 | GATE 4 (`sap-v1`) | `ws4-cv-sap` | — |
 | WS5 | Locked internal + external evaluation | 0% | not started | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws5-eval` | — |
 | WS6 | Serving and deployment | 0% | not started | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serve` | — |
@@ -43,6 +43,18 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   DICOM↔MHA parity, ProstateX sequence-map stub (unverified). ADR-0009 (HBV/ADC/crop
   conventions) accepted. Open: run on 3 → 30 → all studies; QC montages; gland-mask QC;
   ProstateX download + verified map + real conformance test.
+- **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI
+  DynUNet, lesion + gland heads, soft gland volume → in-graph PSAD, fusion case head, image-only
+  switch), multi-task loss with deep supervision, Lightning module (modality dropout on PSA,
+  last-epoch checkpoint policy, OOF predictions), datamodule (dev folds only, QC-passed studies,
+  lock re-check, augmentation per ADR-0010), dev-fold lesion targets on the crop grid
+  (`make train-targets`, parity-tested against the pipeline), Platt calibration, Hydra configs +
+  experiments, MLflow (SQLite) + provenance + dataset fingerprint, Modal `train` entrypoint
+  (dry run by default, cost guardrail, timeout) and dev-only data upload. `fast_dev_run` on
+  synthetic data runs in CI. ADR-0010 (architecture + recipe) proposed. Open: after GATE 2 run
+  `make train-targets` and `make train-bringup` on the Mac (measure s/step), upload dev-fold data
+  to Modal, then ask for cost approval for `mm_fold0` + `img_fold0`; GATE 3 review (recipe,
+  gland-volume tolerance in ADR-0003, multimodal vs image-only on fold 0).
 - **WS7** — done: README skeleton. Open: everything else.
 
 ## Gate log (dated; passes and failures)

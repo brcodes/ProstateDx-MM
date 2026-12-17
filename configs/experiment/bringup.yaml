@@ -1,0 +1,17 @@
+# @package _global_
+# Mac bring-up on real development-fold data (after GATE 2 inputs exist): tiny centre crops,
+# 2 train + 2 val batches, CPU. Proves the loop end to end and measures s/step on CPU.
+data:
+  batch_size: 2
+  num_workers: 2
+  crop_zyx: [16, 128, 128]
+  limit_train: 8
+  limit_val: 4
+model:
+  filters: [16, 32, 64, 128, 160, 160]
+trainer:
+  accelerator: cpu
+  max_epochs: 1
+  limit_train_batches: 2
+  limit_val_batches: 2
+  check_val_every_n_epoch: 1
