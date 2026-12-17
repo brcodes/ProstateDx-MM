@@ -13,6 +13,8 @@ import numpy as np
 import numpy.typing as npt
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
 
+from prostatedx.evaluate.bootstrap import bootstrap_metric
+
 Metric = Callable[[npt.NDArray[Any], npt.NDArray[Any]], float]
 
 METRICS: dict[str, Metric] = {
@@ -32,23 +34,12 @@ def cluster_bootstrap_ci(
 ) -> tuple[float, float, float]:
     """Point estimate and percentile ``1 - alpha`` CI, resampling clusters (patients).
 
-    Replicates whose resample contains a single class are skipped (their count is small for
-    realistic prevalence; it is not reported because it is ~0 at PI-CAI prevalence).
+    Thin tuple-returning wrapper over :func:`prostatedx.evaluate.bootstrap.bootstrap_metric`
+    (kept for the WS1 clinical baseline). Replicates whose resample contains a single class are
+    skipped.
     """
-    y = np.asarray(y)
-    score = np.asarray(score)
-    point = metric(y, score)
-    uniq, inv = np.unique(np.asarray(groups), return_inverse=True)
-    members = [np.flatnonzero(inv == g) for g in range(len(uniq))]
-    stats = []
-    for _ in range(n_boot):
-        pick = rng.integers(0, len(uniq), size=len(uniq))
-        idx = np.concatenate([members[g] for g in pick])
-        if np.unique(y[idx]).size < 2:
-            continue
-        stats.append(metric(y[idx], score[idx]))
-    lo, hi = np.quantile(stats, [alpha / 2, 1 - alpha / 2])
-    return point, float(lo), float(hi)
+    e = bootstrap_metric(y, score, groups, metric, rng, n_boot=n_boot, alpha=alpha)
+    return e.estimate, e.lo, e.hi
 
 
 def calibration_summary(y: npt.NDArray[Any], prob: npt.NDArray[Any]) -> dict[str, float]:
