@@ -107,6 +107,7 @@ class ProstateDxModule(L.LightningModule):
         )
         probs = torch.sigmoid(out.seg_logits)
         les = (probs[:, LESION_CH : LESION_CH + 1] > 0.5).float()
+        ok = batch["lesion_valid"] > 0.5
         gl = (probs[:, GLAND_CH : GLAND_CH + 1] > 0.5).float()
         ref_vol = batch["gland"].flatten(1).sum(1) * self.model_cfg.voxel_volume_ml
         self._val.append(
@@ -115,8 +116,10 @@ class ProstateDxModule(L.LightningModule):
                 "y": batch["y"].detach().cpu(),
                 "vol_pred": out.gland_volume_ml.detach().float().cpu(),
                 "vol_ref": ref_vol.detach().float().cpu(),
-                "les_inter": float((les * batch["lesion"]).sum()),
-                "les_sum": float(les.sum() + batch["lesion"].sum()),
+                # lesion Dice only over samples with a usable lesion target
+                "les_inter": float((les * batch["lesion"])[ok].sum()),
+                "les_sum": float(les[ok].sum() + batch["lesion"][ok].sum()),
+                "les_n": int(ok.sum()),
                 "gl_dice": float(dice(gl, batch["gland"])),
             }
         )
@@ -132,11 +135,12 @@ class ProstateDxModule(L.LightningModule):
         les_sum = sum(v["les_sum"] for v in self._val)
         metrics = {
             "val/gland_dice": float(np.mean([v["gl_dice"] for v in self._val])),
-            "val/lesion_dice": (2 * sum(v["les_inter"] for v in self._val) / les_sum)
-            if les_sum > 0
-            else 1.0,
             "val/gland_volume_mae_ml": float(np.mean(np.abs(vp - vr))),
         }
+        if sum(v["les_n"] for v in self._val) > 0:  # omitted when no usable lesion target
+            metrics["val/lesion_dice"] = (
+                2 * sum(v["les_inter"] for v in self._val) / les_sum if les_sum > 0 else 1.0
+            )
         if 0 < y.sum() < len(y):
             metrics["val/case_auroc"] = float(roc_auc_score(y, logit))
         self.log_dict(metrics)
@@ -158,7 +162,7 @@ class ProstateDxModule(L.LightningModule):
                     "lesion_max_prob": float(s[0]),
                     "lesion_topk_prob": float(s[1]),
                     "lesion_volume_ml": float(s[2]),
-                    "psa_used": not bool(torch.isnan(batch["psa"][i])),
+                    "psa_used": self.model_cfg.clinical and not bool(torch.isnan(batch["psa"][i])),
                 }
             )
         return rows

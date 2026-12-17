@@ -52,3 +52,16 @@ def test_save_load_roundtrip(tmp_path: Path) -> None:
     cal = PlattCalibrator.fit(x, y)
     cal.save(tmp_path / "platt.json")
     assert PlattCalibrator.load(tmp_path / "platt.json") == cal
+
+
+def test_damped_newton_converges_where_full_steps_diverge() -> None:
+    # optimum is a = b = 0; undamped Newton runs away to a slope of ~3e5 here
+    x = np.array([-6.0, -4.0, -2.0, 2.0, 4.0, 6.0])
+    y = np.array([1, 0, 0, 1, 1, 0])
+    cal = PlattCalibrator.fit(x, y)
+    assert abs(cal.a) < 1e-6 and abs(cal.b) < 1e-6
+
+
+def test_separable_data_without_smoothing_is_rejected() -> None:
+    with pytest.raises(CalibrationError, match="converge"):
+        PlattCalibrator.fit([-3.0, -1.0, 1.0, 3.0], [0, 0, 1, 1])

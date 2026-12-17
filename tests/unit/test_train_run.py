@@ -46,7 +46,9 @@ def test_scratch_fast_dev_run_writes_provenance_oof_and_mlflow(tmp_path: Path) -
 def test_image_only_variant_runs(tmp_path: Path) -> None:
     cfg = compose_config("scratch", [f"paths.data={tmp_path}", "model.clinical=false", *TINY])
     out = train(cfg, "scratch")
-    assert (out / "oof.csv").exists()
+    with (out / "oof.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    assert rows and all(r["psa_used"] == "False" for r in rows)  # no clinical branch
 
 
 def test_non_scratch_refuses_dirty_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

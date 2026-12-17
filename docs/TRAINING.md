@@ -8,7 +8,7 @@ recipe: ADR-0010. No results are reported here.
 
 ```
 make preprocess        (WS2, label-blind)  -> $DATA/preprocessed/v1.0.0/<key>_{t2w,adc,hbv,gland}.nii.gz + <key>.json
-make train-targets     (dev folds only)    -> $DATA/targets/v1.0.0/<key>_lesion.nii.gz + lesion_targets.csv
+make train-targets     (dev folds only; training refuses to start without its manifest)    -> $DATA/targets/v1.0.0/<key>_lesion.nii.gz + lesion_targets.csv
 python -m prostatedx.train +experiment=<name> [hydra overrides]
                                            -> $DATA/runs/train/<name>/<UTC>_<sha7>/
                                               provenance.json  oof.csv  timing.json  mlflow.json  checkpoints/last.ckpt
@@ -32,8 +32,9 @@ MLflow: `sqlite:///$DATA/mlflow/mlflow.db`, artifacts in `$DATA/mlflow/artifacts
 
 `provenance.json` (also MLflow tags `prov.*` and artifacts): experiment, seed, git SHA and dirty
 flag (on Modal: the SHA passed by the launcher, `$PROSTATEDX_GIT_SHA`), `picai_labels` and
-`picai_baseline` commits, split-manifest sha256, **dataset fingerprint** (sha256 over the study
-keys, WS2 image hashes and lesion-target presence actually loaded), the data summary (counts,
+`picai_baseline` commits, split-manifest sha256, **dataset fingerprint** (sha256 over every
+loaded study's key, WS2 image and gland-mask hashes, lesion-target file hash and source, age,
+PSA and case label), the data summary (counts,
 exclusions by reason) and the full resolved config.
 
 `oof.csv`: one row per held-out study: uncalibrated `case_logit`, model `gland_volume_ml`,

@@ -126,7 +126,8 @@ def main(argv: list[str] | None = None) -> None:
     assert_none_locked(keys, "lesion targets")
     if args.limit is not None:
         keys = keys[: args.limit]
-    y = labels(load_marksheet(labels_dir / "clinical_information" / "marksheet.csv"))
+    full = load_marksheet(labels_dir / "clinical_information" / "marksheet.csv")
+    y = labels(full.loc[full.index.intersection(keys)])  # dev-fold rows only (hard rule 2)
     table = lesion_source_table(labels_dir, keys, allow_ai=args.allow_ai)
     chosen = {str(k): (None if pd.isna(v) else str(v)) for k, v in table["source"].items()}
     rows = [make_target(k, int(y[k]), chosen[k], labels_dir, pre, out) for k in keys]

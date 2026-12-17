@@ -96,6 +96,31 @@ def test_build_records_filters_and_reads_clinical(layout: tuple[Path, Path, Path
     assert r0.lesion_path is None and r1.lesion_path is not None
 
 
+def test_missing_target_manifest_is_rejected(layout: tuple[Path, Path, Path]) -> None:
+    pre, tgt, ms = layout
+    (tgt / "lesion_targets.csv").unlink()
+    with pytest.raises(ValueError, match="manifest"):
+        build_records(DEV_KEYS, pre, tgt, ms)
+    assert build_records([], pre, tgt, ms) == ([], {})
+
+
+def test_fingerprint_covers_clinical_values_and_masks(layout: tuple[Path, Path, Path]) -> None:
+    from dataclasses import replace
+
+    recs, _ = build_records(DEV_KEYS, *layout)
+    base = dataset_fingerprint(recs)
+    assert recs[1].lesion_sha256 and recs[1].lesion_source == "human_expert/resampled"
+    for change in (
+        {"psa": 99.0},
+        {"age": 1.0},
+        {"y": 0},
+        {"gland_sha256": "x"},
+        {"lesion_sha256": "x"},
+        {"lesion_source": "human_expert/Pooch25"},
+    ):
+        assert dataset_fingerprint([recs[0], replace(recs[1], **change)]) != base
+
+
 def test_build_records_refuses_locked_fold(layout: tuple[Path, Path, Path]) -> None:
     pre, tgt, ms = layout
     locked = sorted(locked_study_keys())[0]

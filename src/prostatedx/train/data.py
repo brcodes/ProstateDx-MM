@@ -50,6 +50,9 @@ class CaseRecord:
     psa: float  # ng/mL, NaN if missing
     y: int
     sha256: str  # of the stacked image array, from the WS2 sidecar
+    gland_sha256: str = ""  # of the gland mask array, from the WS2 sidecar
+    lesion_sha256: str = ""  # of the lesion target file bytes ("" if no usable target)
+    lesion_source: str = ""  # picai_labels source of the lesion target ("" if none)
 
 
 def build_records(
@@ -60,19 +63,25 @@ def build_records(
 ) -> tuple[list[CaseRecord], dict[str, int]]:
     """Records for ``keys`` that passed preprocessing QC; returns ``(records, exclusion counts)``.
 
-    Raises ``TestSetLockedError`` if any key is a locked fold-4 study.
+    Raises ``TestSetLockedError`` if any key is a locked fold-4 study, and ``ValueError`` if
+    ``keys`` is non-empty and the lesion-target manifest (``lesion_targets.csv``, written by
+    ``make train-targets``) is missing, so a run can never silently lose lesion supervision.
     """
     assert_none_locked(keys, "training records")
-    ms = load_marksheet(marksheet_path)
+    if not keys:
+        return [], {}
+    tpath = targets_dir / "lesion_targets.csv"
+    if not tpath.exists():
+        raise ValueError(f"missing lesion-target manifest {tpath}: run make train-targets")
+    full = load_marksheet(marksheet_path)
+    # rows for the requested (lock-checked) keys only, before any feature or label code
+    ms = full.loc[full.index.intersection(list(keys))]
     clin = feature_frame(ms, FeatureSet.PRIMARY).astype(float)
     ages = {str(k): float(v) for k, v in clin["patient_age"].items()}
     psas = {str(k): float(v) for k, v in clin["psa"].items()}
     y = {str(k): int(v) for k, v in labels(ms).items()}
-    valid: dict[str, bool] = {}
-    tpath = targets_dir / "lesion_targets.csv"
-    if tpath.exists():
-        with tpath.open() as f:
-            valid = {r["study_key"]: r["lesion_valid"] == "1" for r in csv.DictReader(f)}
+    with tpath.open() as f:
+        manifest = {r["study_key"]: r for r in csv.DictReader(f)}
     excluded = {"not_in_marksheet": 0, "no_sidecar": 0, "qc_failed": 0, "missing_files": 0}
     out: list[CaseRecord] = []
     for k in keys:
@@ -93,7 +102,9 @@ def build_records(
             excluded["missing_files"] += 1
             continue
         lesion = targets_dir / f"{k}_lesion.nii.gz"
-        lesion_ok = valid.get(k, False) and lesion.exists()
+        row = manifest.get(k, {})
+        lesion_ok = row.get("lesion_valid") == "1" and lesion.exists()
+        sha = side.get("sha256", {})
         out.append(
             CaseRecord(
                 key=k,
@@ -103,17 +114,27 @@ def build_records(
                 age=float(ages[k]),
                 psa=float(psas[k]),
                 y=int(y[k]),
-                sha256=str(side.get("sha256", {}).get("image", "")),
+                sha256=str(sha.get("image", "")),
+                gland_sha256=str(sha.get("gland", "")),
+                lesion_sha256=hashlib.sha256(lesion.read_bytes()).hexdigest() if lesion_ok else "",
+                lesion_source=str(row.get("source", "")) if lesion_ok else "",
             )
         )
     return out, excluded
 
 
 def dataset_fingerprint(records: Sequence[CaseRecord]) -> str:
-    """sha256 over sorted (key, image sha256, has-lesion-target): the data manifest hash."""
+    """The data manifest hash: sha256 over every training input of every record, sorted by key.
+
+    Covers the image and gland-mask array hashes (WS2 sidecar), the lesion-target file hash and
+    source, age, PSA and the case label, so any change to what the model sees changes it.
+    """
     h = hashlib.sha256()
     for r in sorted(records, key=lambda r: r.key):
-        h.update(f"{r.key}|{r.sha256}|{r.lesion_path is not None}\n".encode())
+        h.update(
+            f"{r.key}|{r.sha256}|{r.gland_sha256}|{r.lesion_sha256}|{r.lesion_source}|"
+            f"{r.age!r}|{r.psa!r}|{r.y}\n".encode()
+        )
     return h.hexdigest()
 
 
