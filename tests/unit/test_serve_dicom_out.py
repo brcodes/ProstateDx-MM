@@ -45,6 +45,14 @@ def case(tiny_bundle_dir: Path, synthetic_dicom_dir: Path) -> dict[str, Any]:
     ]
     res = dataclasses.replace(res, lesion_labels=labels, lesions=lesions)
     sources = read_source_instances(chosen["t2w"].files)
+    for ds in sources:  # extra identifiers a real PACS study may carry
+        ds.OtherPatientNames = "Alias^Someone"
+        ds.PatientMotherBirthName = "Mother^Maiden"
+        ds.PatientAddress = "1 Example Street"
+        ds.ReferringPhysicianName = "Ref^Doctor"
+        ref = pydicom.Dataset()
+        ref.PersonTelephoneNumbers = "555-0100"
+        ds.ReferringPhysicianIdentificationSequence = [ref]
     return {"res": res, "t2w": raw.t2w, "sources": sources}
 
 
@@ -63,19 +71,27 @@ def test_seg_frames_align_with_source_t2w_instances(case: dict[str, Any], tmp_pa
     back = hd.seg.segread(tmp_path / "seg.dcm")
     assert back.number_of_segments == 3  # gland + 2 lesions
     uids = [str(s.SOPInstanceUID) for s in case["sources"]]
-    got = back.get_pixels_by_source_instance(uids, combine_segments=True, skip_overlap_checks=True)
+    got = back.get_pixels_by_source_instance(uids)  # (frames, rows, cols, segments)
     gland = to_source_grid(res.gland_mask, res.reference, case["t2w"]) > 0
     lesions = to_source_grid(res.lesion_labels, res.reference, case["t2w"])
-    expected = np.where(gland, 1, 0)
-    for k in (1, 2):
-        expected[lesions == k] = k + 1
-    exp_frames = frames_for_sources(expected.astype(np.uint8), case["t2w"], case["sources"])
-    np.testing.assert_array_equal(got, exp_frames)
-    assert (got == 2).sum() > 0 and (got == 3).sum() > 0
+    for seg_no, mask in ((1, gland), (2, lesions == 1), (3, lesions == 2)):
+        exp = frames_for_sources(mask.astype(np.uint8), case["t2w"], case["sources"])
+        np.testing.assert_array_equal(got[..., seg_no - 1], exp)
+        assert exp.sum() > 0
+    # segments are independent: a lesion inside the gland leaves the gland mask whole
+    both = gland & (lesions > 0)
+    assert both.any()
     assert "UNTRAINED" in back.SeriesDescription and "RESEARCH" in back.SeriesDescription
     src = case["sources"][0]
     assert back.StudyInstanceUID == src.StudyInstanceUID
     assert back.FrameOfReferenceUID == src.FrameOfReferenceUID
+    assert back.PatientID == src.PatientID  # linking identifier kept
+    assert back.PatientName == "" and back.StudyDate == ""  # Type 2, emptied
+    assert "PatientAge" not in back
+    assert str(src.PatientName) == "Synthetic^Phantom"  # the source datasets are untouched
+    for leaked in ("Synthetic", "Alias", "Mother", "Example Street", "Ref^Doctor", "555-0100"):
+        assert leaked not in str(back), leaked
+    assert str(src.OtherPatientNames) == "Alias^Someone"  # sources untouched
 
 
 def test_frames_for_sources_refuses_instances_off_the_grid(case: dict[str, Any]) -> None:
@@ -117,6 +133,10 @@ def test_sr_tid1500_carries_case_gland_and_lesion_measurements(
     }
     assert seg.SOPInstanceUID in evidence
     assert back.VerificationFlag == "UNVERIFIED" and back.CompletionFlag == "COMPLETE"
+    assert back.PatientName == "" and "PatientAge" not in back
+    assert back.PatientID == case["sources"][0].PatientID
+    for leaked in ("Alias", "Mother", "Example Street", "Ref^Doctor", "555-0100"):
+        assert leaked not in str(back), leaked
 
 
 def test_sr_without_calibration_reports_an_uncalibrated_score(case: dict[str, Any]) -> None:

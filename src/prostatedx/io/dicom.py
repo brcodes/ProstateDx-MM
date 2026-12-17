@@ -221,6 +221,12 @@ def read_dicom_study(
     series = scan_dicom_dir(root)
     chosen = select_series(series, seq_map)
     issues: list[str] = []
+    # every selected series must come from one study of one patient (an upload or a PACS pull
+    # could mix them); compared in memory only, never logged
+    for tag in ("studyinstanceuid", "patientid"):
+        if len({s.metadata.get(tag, "") for s in chosen.values()}) > 1:
+            issues.append("MIXED_STUDIES")
+            break
     meta: dict[str, Any] = {
         "sequence_map": seq_map.site,
         "sequence_map_verified": seq_map.verified,

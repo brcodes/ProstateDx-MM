@@ -25,6 +25,28 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 PHI_STRINGS = ("Synthetic^Phantom", "SYNTHETIC", "20000101")
 
 
+@pytest.fixture
+def json_logs() -> Any:
+    """Every JSON log line the service writes during the test (the prostatedx logger does not
+    propagate, and its stderr handler is bound before capture starts)."""
+    import logging
+
+    from prostatedx.utils.logging import _JsonFormatter, get_logger
+
+    lines: list[str] = []
+
+    class _H(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            lines.append(self.format(record))
+
+    h = _H()
+    h.setFormatter(_JsonFormatter())
+    root = get_logger("prostatedx")
+    root.addHandler(h)
+    yield lines
+    root.removeHandler(h)
+
+
 class FakePacs:
     """In-memory DICOMweb peer: WADO-RS returns stored studies, STOW-RS appends."""
 
@@ -111,7 +133,7 @@ def test_not_ready_without_a_bundle(tmp_path: Path) -> None:
 
 
 def test_predict_zip_end_to_end(
-    client: TestClient, synthetic_dicom_dir: Path, capfd: pytest.CaptureFixture[str]
+    client: TestClient, synthetic_dicom_dir: Path, json_logs: list[str]
 ) -> None:
     clinical = {"age_years": 66, "psa": {"value": 7.2, "unit": "ug/L"}}
     r = _predict(client, _zip(synthetic_dicom_dir), clinical)
@@ -126,7 +148,8 @@ def test_predict_zip_end_to_end(
     assert [c["name"] for c in body["case"]["risk_categories"]] == ["rule-out"]
     assert "Research use only" in body["disclaimer"]
     assert r.headers["X-Request-ID"] == body["request_id"]
-    logs = capfd.readouterr().err
+    logs = "\n".join(json_logs)
+    assert '"route": "/v1/predict"' in logs
     study_uid = str(pydicom.dcmread(next(synthetic_dicom_dir.rglob("*.dcm"))).StudyInstanceUID)
     for s in (*PHI_STRINGS, study_uid):
         assert s not in r.text and s not in logs
@@ -290,3 +313,56 @@ def test_demo_helpers(tmp_path: Path) -> None:
     ds.PatientAge = "006M"
     assert patient_age_years(ds) is None
     assert patient_age_years(pydicom.Dataset()) is None
+
+
+def test_mixed_patient_series_are_rejected(client: TestClient, tmp_path: Path) -> None:
+    a = write_dicom_study(make_phantom(PhantomSpec(seed=5)), tmp_path / "a")
+    b = write_dicom_study(make_phantom(PhantomSpec(seed=6)), tmp_path / "b")
+    for p in (a / "s2").iterdir():  # replace patient A's ADC with patient B's
+        p.unlink()
+    for p in (b / "s2").iterdir():
+        ds = pydicom.dcmread(p)
+        ds.PatientID = "OTHER"
+        ds.save_as(a / "s2" / p.name)
+    r = _predict(client, _zip(a), {})
+    assert r.status_code == 422
+    assert "MIXED_STUDIES" in r.json()["error"]["reasons"]
+
+
+def test_auth_and_size_are_checked_before_the_body_is_parsed(
+    tiny_bundle_dir: Path, json_logs: list[str]
+) -> None:
+    c = TestClient(create_app(_settings(tiny_bundle_dir, max_upload_mb=1)))
+    big = b"x" * 3_000_000
+    r = c.post("/v1/predict", files={"study": ("s.zip", big)})
+    assert r.status_code == 401
+    r = c.post("/v1/predict", headers=AUTH, files={"study": ("s.zip", big)})
+    assert r.status_code == 413 and r.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+    def chunks():  # type: ignore[no-untyped-def]
+        yield b"--x\r\n"
+
+    r = c.post(
+        "/v1/predict",
+        headers={**AUTH, "content-type": "multipart/form-data; boundary=x"},
+        content=chunks(),
+    )
+    assert r.status_code == 411
+    r = c.post(
+        "/v1/predict",
+        headers={**AUTH, "transfer-encoding": "chunked"},
+        files={"study": ("s.zip", b"PK")},
+    )
+    assert r.status_code == 411
+    r = c.get("/v1/predict/1.2.840.99999.123", headers=AUTH)
+    assert r.status_code in (404, 405)
+    logs = "\n".join(json_logs)
+    assert "1.2.840.99999.123" not in logs and "<unmatched>" in logs
+
+
+def test_calibration_is_stable_for_extreme_logits(tiny_bundle_dir: Path) -> None:
+    from prostatedx.serve.bundle import ModelBundle
+
+    b = ModelBundle.load(tiny_bundle_dir)
+    assert b.calibrate(-1000.0) == pytest.approx(0.0)
+    assert b.calibrate(1000.0) == pytest.approx(1.0)

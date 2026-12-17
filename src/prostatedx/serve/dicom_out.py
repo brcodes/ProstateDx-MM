@@ -34,6 +34,7 @@ import numpy as np
 import pydicom
 import SimpleITK as sitk
 from highdicom.sr import CodedConcept
+from pydicom.dataelem import DataElement
 from pydicom.sr.codedict import codes
 from pydicom.uid import generate_uid
 
@@ -72,6 +73,74 @@ class OutputInfo:
     @property
     def label_suffix(self) -> str:
         return "RESEARCH ONLY" + ("" if self.trained else ", UNTRAINED")
+
+
+#: Kept from the source study so the results file under the right patient and study.
+LINKING_ATTRIBUTES: frozenset[str] = frozenset(
+    {"PatientID", "IssuerOfPatientID", "StudyInstanceUID", "AccessionNumber", "StudyID"}
+)
+#: Type 2 attributes of the Patient / General Study modules: must be present, may be empty.
+BLANKED_TYPE2: tuple[str, ...] = (
+    "PatientName",
+    "PatientBirthDate",
+    "PatientSex",
+    "StudyDate",
+    "StudyTime",
+    "ReferringPhysicianName",
+)
+#: Study-level people/place attributes highdicom may copy from the General Study module;
+#: removed (outside the Patient group, which is filtered by allowlist instead).
+REMOVED_STUDY: tuple[str, ...] = (
+    "StudyDescription",
+    "ReferringPhysicianIdentificationSequence",
+    "ReferringPhysicianAddress",
+    "ReferringPhysicianTelephoneNumbers",
+    "PhysiciansOfRecord",
+    "PhysiciansOfRecordIdentificationSequence",
+    "NameOfPhysiciansReadingStudy",
+    "PhysiciansReadingStudyIdentificationSequence",
+    "RequestingPhysician",
+    "InstitutionName",
+    "InstitutionAddress",
+    "InstitutionalDepartmentName",
+    "AdmittingDiagnosesDescription",
+    "AdmittingDiagnosesCodeSequence",
+    "IssuerOfAccessionNumberSequence",
+    "ReferencedStudySequence",
+    "ProcedureCodeSequence",
+)
+_PATIENT_GROUP = 0x0010
+_PATIENT_KEEP: frozenset[str] = frozenset(
+    {"PatientID", "IssuerOfPatientID", *("PatientName", "PatientBirthDate", "PatientSex")}
+)
+
+
+def minimize_identifiers(ds: pydicom.Dataset) -> pydicom.Dataset:
+    """Keep only the identifiers that link a result to its source study (CLAUDE.md rule 9).
+
+    highdicom copies the whole Patient and General Study modules from the source images. Here:
+
+    * every top-level Patient-group (0010,xxxx) element not in an allowlist is removed (other
+      names, mother's birth name, address, comments, age, ...);
+    * required Type 2 attributes (:data:`BLANKED_TYPE2`) are emptied;
+    * study-level people/place attributes (:data:`REMOVED_STUDY`) are removed;
+    * linking attributes (:data:`LINKING_ATTRIBUTES`) stay.
+
+    Modifies and returns ``ds``.
+    """
+    for elem in list(ds):
+        if elem.tag.group == _PATIENT_GROUP and elem.keyword not in _PATIENT_KEEP:
+            del ds[elem.tag]
+    for kw in BLANKED_TYPE2:
+        if kw in ds:
+            # a new element, not ``setattr``: highdicom shares DataElement objects with the
+            # source datasets, so assigning the value would blank the sources too
+            elem = ds[kw]
+            ds[elem.tag] = DataElement(elem.tag, elem.VR, "")
+    for kw in REMOVED_STUDY:
+        if kw in ds:
+            delattr(ds, kw)
+    return ds
 
 
 def read_source_instances(files: Sequence[object]) -> list[pydicom.Dataset]:
@@ -118,11 +187,12 @@ def build_seg(
     """DICOM SEG with the gland (segment 1) and lesion candidates (segments 2..)."""
     gland = to_source_grid(result.gland_mask, result.reference, t2w) > 0
     lesions = to_source_grid(result.lesion_labels, result.reference, t2w)
-    label_map = np.where(gland, GLAND_SEGMENT, 0).astype(np.uint8)
-    # lesions drawn over the gland (a voxel can hold only one segment in a label map)
-    for lesion in result.lesions:
-        label_map[lesions == lesion.id] = lesion.id + 1
-    pixel_array = frames_for_sources(label_map, t2w, sources)
+    # one binary plane per segment (frames, rows, cols, segments): segments may overlap, so a
+    # lesion inside the gland does not punch a hole in the gland mask
+    planes = [gland, *[lesions == lesion.id for lesion in result.lesions]]
+    pixel_array = np.stack(
+        [frames_for_sources(m.astype(np.uint8), t2w, sources) for m in planes], axis=-1
+    ).astype(bool)
     algo = _algorithm(info)
     descriptions = [
         hd.seg.SegmentDescription(
@@ -167,6 +237,7 @@ def build_seg(
         content_description=f"ProstateDx-MM gland + lesions ({info.label_suffix})"[:64],
         omit_empty_frames=False,
     )
+    minimize_identifiers(seg)
     seg.SeriesDescription = f"ProstateDx-MM SEG ({info.label_suffix})"[:64]
     log.info(
         "seg built",
@@ -313,6 +384,7 @@ def build_sr(
         is_final=False,
         is_verified=False,
     )
+    minimize_identifiers(sr)
     sr.SeriesDescription = f"ProstateDx-MM SR ({info.label_suffix})"[:64]
     log.info(
         "sr built",
