@@ -1,3 +1,5 @@
+> **UNUSED (17 Dec 2026).** Not sent and not planned: Grand Challenge does not verify unaffiliated researchers, so the project makes no leaderboard submissions (ADR-0006). Kept for reference only.
+
 # DRAFT — PI-CAI Open Development Phase: Testing leaderboard access request
 
 > Status: **draft for B's review, not sent** (CLAUDE.md rule 13). Fill the bracketed fields.

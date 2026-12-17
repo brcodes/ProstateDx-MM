@@ -14,7 +14,7 @@ Full design rationale, verified data facts, and phased roadmap: **`docs/PROJECT_
 
 1. **No data in git.** No MHA/DICOM/NIfTI, arrays, weights, predictions on images, or MLflow runs. Commit only manifests (study IDs, splits, hashes, Zenodo md5s, the pinned `picai_labels` commit) under `data_manifests/`. `.gitignore` and a pre-commit hook enforce this; don't weaken them.
 2. **The test fold is locked.** The internal test set is **official PI-CAI fold 4** (296 studies). Never load, preprocess-for-training, embed, inspect, summarize, or compute anything on fold-4 studies unless `PROSTATEDX_UNLOCK_TEST=1` is set **and** the git tag `sap-v1` exists. The only exceptions are counts and IDs in manifests, and the generic preprocessing QC run that treats all studies identically without looking at labels. The guard lives in `src/prostatedx/utils/test_lock.py`. Never bypass it or mock it in non-test code. Model selection uses out-of-fold predictions from folds 0–3 only.
-3. **Hidden-cohort discipline.** The PI-CAI **tuning leaderboard** may be used at most a few times, as an end-to-end check, never for hyperparameter search. The **testing leaderboard** gets exactly **one** submission: the frozen config retrained on all 1,500 studies. Ask me before any leaderboard submission. **Prostate158** (external fallback test) is locked exactly like fold 4: same unlock condition, never used for training, tuning, calibration or thresholds, and evaluated once per the SAP.
+3. **External-test discipline.** **Prostate158** is the project's external test. It is locked exactly like fold 4: same unlock condition, never used for training, tuning, calibration or thresholds, and evaluated **once** per the SAP. There are **no PI-CAI leaderboard submissions** (tuning or testing; ADR-0006: Grand Challenge doesn't verify unaffiliated researchers). The Grand Challenge-format container is an optional artifact tested locally on development-fold fixtures only; never submit it, and never cite PI-CAI hidden-cohort numbers as a comparison to ours.
 4. **No leakage features.** Inputs are limited to images, age, PSA, and quantities the model derives itself (gland volume, PSAD). The marksheet columns `histopath_type` (missing ⇒ negative, so it encodes the label), `lesion_PIRADS`, `lesion_GS`, `lesion_ISUP`, `case_ISUP`, `mri_date`, and `center` must **never** reach feature code. They are dropped by the schema in `prostatedx.data.marksheet`. The marksheet's `psad` and `prostate_volume` are allowed **only** in the report-based ablation and the clinical-only comparator, never in the primary model.
 5. **PI-RADS is stratification-only.** Per the dataset maintainers, routine-practice PI-RADS must not be used to benchmark AI. Never write "beats radiologists" from these data.
 6. **Splits are by patient** (official folds are patient-disjoint; keep it that way in any derived split).
@@ -39,7 +39,7 @@ Full design rationale, verified data facts, and phased roadmap: **`docs/PROJECT_
   - Labels and marksheet: `DIAGNijmegen/picai_labels` at a pinned commit.
   - Official splits: `picai_baseline`.
   - ProstateX DICOM (conformance tests and demo only): IDC via `idc-index` + `s5cmd`.
-  - Prostate158 (external fallback test only; NIfTI, no PSA): Zenodo records 6481141 + 6592345, md5-verified.
+  - Prostate158 (locked external test only; NIfTI, no PSA): Zenodo records 6481141 + 6592345, md5-verified.
 
 ## Commands (keep this section current)
 
@@ -55,7 +55,7 @@ make modal-hello       # Modal hello-GPU smoke test (L4, ~cents)
 make data-facts        # marksheet profile, fold composition, sequence inventory → docs/DATA.md
 make preprocess        # preprocess all studies locally (QC table + montages)
 modal run infra/modal_app.py::train --experiment=<name> --dry-run   # always dry-run first
-make gc-build          # build the Grand Challenge container; gc-test runs it on fixtures
+make gc-build          # optional: build the GC-format container; gc-test runs it locally on fixtures (never submitted)
 make serve             # docker compose up: orthanc + inference API
 make demo              # load ProstateX DICOM into Orthanc → predict → SEG + SR back
 ```
@@ -83,7 +83,7 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
   - `/v1/predict` takes a DICOM zip + JSON (age, PSA).
   - `/v1/predict/dicomweb` pulls via WADO-RS and returns **DICOM SEG + SR** via STOW-RS, using highdicom.
   - An input QC gate rejects unmappable or inconsistent studies with reason codes.
-- **Grand Challenge container:** reads the T2W, ADC and HBV images plus the clinical-information JSON from `/input`, and writes the detection map and case likelihood to `/output`. It is a thin adapter over the same package.
+- **Grand Challenge-format container (optional, local only):** reads the T2W, ADC and HBV images plus the clinical-information JSON from `/input`, and writes the detection map and case likelihood to `/output`. It is a thin adapter over the same package.
 
 ## Repo map
 
@@ -136,16 +136,17 @@ Code + tests green (`make lint test`) · docs updated · provenance logged (if i
 
 ## Phase tracker (update as you go)
 
-- [ ] **P0** Scaffold, Docker dev image, CI, Modal hello-GPU; `make data-fetch` + `make data-facts`; LICENSES; Prostate158 download + metadata/label/license checks; **send the Grand Challenge testing-access request (ask me first)**; ADR-0001..0005 — **GATE 0**
+- [ ] **P0** Scaffold, Docker dev image, CI, Modal hello-GPU; `make data-fetch` + `make data-facts`; LICENSES; Prostate158 download + metadata/label/license checks; ADR-0001..0006 — **GATE 0**
 - [ ] **P1** Marksheet schema with leakage guard; labels; splits + test lock; clinical-only baseline → `LABELS.md` — **GATE 1**
 - [ ] **P2** MHA + DICOM I/O, sequence maps, preprocessing + QC for all studies (local); gland-mask QC; DICOM↔MHA conformance — **GATE 2**
 - [ ] **P3** Lightning module (3 heads); Mac bring-up; one fold image-only vs multimodal on Modal — **GATE 3**
-- [ ] **P4** 4-fold CV × 3 seeds + ablations; GC container + tuning-leaderboard check (ask first); freeze config; write and tag `SAP.md` — **GATE 4**
-- [ ] **P5** Unlock fold 4, evaluate per SAP → `RESULTS.md`; retrain on all 1,500; single hidden-test submission if access was granted (ask first); one-time Prostate158 external check (image-only path) — **GATE 5**
+- [ ] **P4** 4-fold CV × 3 seeds + ablations; optional GC-format container tested locally; freeze config; write and tag `SAP.md` (incl. Prostate158 label derivation) — **GATE 4**
+- [ ] **P5** Unlock fold 4, evaluate per SAP → `RESULTS.md`; retrain on all 1,500; one-time Prostate158 external test (image-only path) — **GATE 5**
 - [ ] **P6** ONNX + parity, FastAPI, Orthanc compose, DICOM SEG + SR, security scans, HF/GHCR release (ask first) — **GATE 6**
 - [ ] **P7** README, model card, intended use, regulatory notes, TRIPOD+AI and CLAIM checklists, demo
 
 Current notes / blockers:
 - P0 (17 Dec 2026): scaffold, dev Dockerfile, CI, pre-commit data guard, `data-fetch`, `data-facts`, LICENSES, ADR-0001..0005, leakage guard + test lock (with unit tests) are in. Plan §1 re-verified against picai_labels @ ce4a4723 and picai_baseline folds (counts and patient-disjointness match).
-- P0 remaining: run `make build && make data-fetch && make data-facts` on the Mac (commit the pinned `data_manifests/zenodo/*.json` and regenerated `docs/DATA.md`); confirm Prostate158 license, label derivation, positives and b-values; `make modal-hello`; send the GC testing-access request (draft in `docs/access/`, ask first).
+- P0 remaining: run `make build && make data-fetch && make data-facts` on the Mac (commit the pinned `data_manifests/zenodo/*.json` and regenerated `docs/DATA.md`); confirm Prostate158 license, label derivation, positives and b-values; `make modal-hello`.
+- 17 Dec 2026: dropped all PI-CAI leaderboard submissions and the access request (ADR-0006). Evidence = locked fold 4 + Prostate158.
 - Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.

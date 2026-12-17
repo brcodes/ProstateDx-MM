@@ -5,7 +5,12 @@ biparametric MRI (T2W, ADC, high-b DWI) plus PSA and age, trained on the public 
 
 > **Research use only. Not a medical device and not clinically validated.**
 
-**Status:** Phase 0 (scaffold, data access, access requests). No results yet. Every number
+**Evaluation design:** a locked internal test (official PI-CAI fold 4, 296 studies) and a
+locked external test from a different country and hospital (Prostate158, 158 studies, image-only
+path), each evaluated once under a pre-registered analysis plan. No PI-CAI leaderboard
+submissions are made (see `docs/adr/0006-no-leaderboard-submissions.md`).
+
+**Status:** Phase 0 (scaffold and data). No results yet. Every number
 that appears here later will cite the logged run it came from.
 
 ## Quickstart (dev)

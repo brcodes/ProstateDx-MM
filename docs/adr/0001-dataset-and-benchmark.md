@@ -1,6 +1,6 @@
 # 0001 — Dataset and benchmark: PI-CAI public data, official folds, public baselines
 
-- Status: accepted
+- Status: accepted; evaluation part superseded by 0006
 - Date: 2026-12-17
 
 ## Context
