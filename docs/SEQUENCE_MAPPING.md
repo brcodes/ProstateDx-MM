@@ -1,0 +1,50 @@
+# Sequence mapping (DICOM → T2W / ADC / HBV)
+
+Serving and the ProstateX conformance test read DICOM. A **site sequence map**
+(`configs/sequence_maps/<site>.yaml`) says which series is which. Code:
+`prostatedx.io.sequence_map`, `prostatedx.io.dicom`.
+
+## Format
+The `mappings` block is picai_prep's `dcm2mha` format (verified against picai_prep 2.1.13):
+
+```yaml
+site: prostatex
+verified: false                      # set true only after checking the site's real DICOM
+values_match_func: lower_strip_regex # picai_prep variants: [lower_][strip_]{equals|contains|regex}
+hbv_target_b: 1400
+mappings:
+  t2w: {seriesdescription: ["^t2_tse_tra"]}
+  adc: {seriesdescription: ["^ep2d_diff_tra.*_adc$"]}
+  hbv: {seriesdescription: ["^ep2d_diff_tra.*calc_bval$"]}   # acquired/scanner-computed high b
+  dwi: {seriesdescription: ["^ep2d_diff_tra_dyndist$"]}      # raw multi-b DWI, for computed HBV
+```
+
+- Mapping names: `t2w` and `adc` required; at least one of `hbv` or `dwi`.
+- Keys are picai_prep metadata names (lower-case keywords from `picai_prep.utilities.dicom_tags`,
+  e.g. `seriesdescription`, `imagetype`, `protocolname`, `diffusionbvalue`) or raw `gggg|eeee`
+  tags. A series matches when **every** key matches **one** of its values
+  (`picai_prep.dcm2mha.Series.metadata_matches`; a unit test checks we agree with picai_prep).
+- Several matching series → picai_prep's tie-breakers: most slices, then smallest pixel area,
+  then a deterministic order.
+- An unverified map is usable but every study read with it gets `SEQUENCE_MAP_UNVERIFIED`.
+
+## b-values
+Read per file, first hit wins: `(0018,9087)` DiffusionBValue; Siemens `(0019,100C)`;
+GE `(0043,1039)` first value minus 10⁹; Philips `(2001,1003)`. A DWI series holding several
+b-values is split into one volume per b-value.
+
+## HBV
+Acquired b ≥ 1400 → used as is; otherwise computed from the `dwi` series by a mono-exponential
+fit over b ≥ 50 extrapolated to `hbv_target_b` (ADR-0009, accepted).
+
+## Reading
+Each selected series (or b-value group) is staged into a private temp folder and read with
+picai_prep's `DICOMImageReader` (GDCM sorts slices by position, so file order doesn't matter).
+Uneven or duplicate slice positions → `NON_UNIFORM_SLICES` / `DUPLICATE_SLICES`. All DICOM
+metadata is stripped from the in-memory images; logs and sidecars carry only salted tokens
+(`utils.logging.safe_id`) of series and study UIDs.
+
+## Sites
+| Site | File | Verified | Notes |
+|---|---|---|---|
+| ProstateX (TCIA/IDC) | `prostatex.yaml` | **no (stub)** | Patterns from the usual ProstateX naming; check on the downloaded DICOM in the WS2 conformance step. Conformance/demo only. |

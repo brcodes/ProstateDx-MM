@@ -12,7 +12,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 80% | in progress | — | GATE 0 | `phase0-scaffold` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 70% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
-| WS2 | Imaging I/O, preprocessing, DICOM conformance | 0% | not started | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | — |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 40% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
 | WS3 | Model and training | 0% | not started | GATE 2 for real-data GPU runs; code can start on synthetic data | GATE 3 | `ws3-model` | — |
 | WS4 | CV, ablations, SAP | 0% | not started | GATE 3 | GATE 4 (`sap-v1`) | `ws4-cv-sap` | — |
 | WS5 | Locked internal + external evaluation | 0% | not started | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws5-eval` | — |
@@ -35,6 +35,14 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   (`utils/provenance.py`, written next to outputs until MLflow arrives in WS3). Open, waiting
   for GATE 0: run `make labels-flow` and `make clinical-baseline` on the Mac from a clean tree,
   first `RESULTS.md` entry (CV only, citing the run dir), GATE 1 review.
+- **WS2** — done (provisional on GATE 0; synthetic data only): `prostatedx.io` (MHA reader with
+  fold-4 guard, DICOM reader via site sequence maps, multi-b DWI split, HBV computation,
+  synthetic MHA/DICOM fixtures), `prostatedx.preprocess` (QC gate with reason codes, resample to
+  3.0×0.5×0.5, gland / two-pass / centre crop, clip + z-score, NIfTI + provenance sidecar,
+  `make preprocess` CLI with QC table), hypothesis geometry tests, golden hash, synthetic
+  DICOM↔MHA parity, ProstateX sequence-map stub (unverified). ADR-0009 (HBV/ADC/crop
+  conventions) accepted. Open: run on 3 → 30 → all studies; QC montages; gland-mask QC;
+  ProstateX download + verified map + real conformance test.
 - **WS7** — done: README skeleton. Open: everything else.
 
 ## Gate log (dated; passes and failures)

@@ -13,6 +13,8 @@ dependencies = [
     "nibabel>=5.2",
     "requests>=2.32",
     "pyyaml>=6.0",
+    "pydicom>=3.0",
+    "picai-prep==2.1.13",
 ]
 
 [dependency-groups]
@@ -28,6 +30,11 @@ dev = [
     "modal>=1.7",
 ]
 
+[tool.uv]
+# picai-prep declares the `dataclasses` backport (Python 3.6 only); on 3.12 it would only drop a
+# dead dataclasses.py into site-packages, so never install it.
+override-dependencies = ["dataclasses; python_version < '3.7'"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -42,7 +49,10 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "SIM", "RUF", "T20"]
-ignore = ["S101"]  # asserts are fine in tests
+ignore = [
+    "S101",  # asserts are fine in tests
+    "N813",  # `import SimpleITK as sitk` is the library's own convention
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "T20"]
@@ -54,8 +64,13 @@ strict = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["SimpleITK.*", "nibabel.*", "sklearn.*", "torch.*"]
+module = ["SimpleITK.*", "nibabel.*", "sklearn.*", "torch.*", "picai_prep.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# SimpleITK ships untyped SWIG wrappers; treat it as Any instead of failing every call.
+module = ["SimpleITK", "SimpleITK.*"]
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

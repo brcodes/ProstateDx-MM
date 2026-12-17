@@ -180,7 +180,7 @@ def inventory_images(images_dir: Path, folds: dict[int, list[str]]) -> str:
     Reads MHA **headers only** (no pixel data). Expected layout:
     ``<images>/<patient_id>/<patient_id>_<study_id>_<seq>.mha``.
     """
-    import SimpleITK as sitk  # noqa: N813 - heavy import, only when images exist
+    import SimpleITK as sitk  # heavy import, only when images exist
 
     present: dict[str, set[str]] = {s: set() for s in SEQUENCES}
     paths: dict[tuple[str, str], Path] = {}
@@ -197,7 +197,7 @@ def inventory_images(images_dir: Path, folds: dict[int, list[str]]) -> str:
         pres_rows.append({"fold": f, **{s: len(present[s] & ks) for s in SEQUENCES}})
     dev = [k for f in DEV_FOLDS for k in folds[f]]
     spacing: Counter[tuple[str, str]] = Counter()
-    reader: Any = sitk.ImageFileReader()  # type: ignore[no-untyped-call]  # no stubs
+    reader: Any = sitk.ImageFileReader()  # SimpleITK is untyped (mypy: follow_imports=skip)
     for key in dev:
         t2w = paths.get((key, "t2w"))
         if t2w is None:
