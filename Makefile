@@ -7,8 +7,13 @@ export
 IMAGE      ?= prostatedx-dev:latest
 PLATFORM   ?= linux/amd64
 DATA       ?= $(PROSTATEDX_DATA)
+MODAL_TOML := $(HOME)/.modal.toml
+# .env (secrets, e.g. MODAL_TOKEN_ID/SECRET) and ~/.modal.toml (from `make modal-setup`) are
+# passed into the container; neither is ever baked into the image or committed.
 DOCKER_RUN := docker run --rm -it --platform $(PLATFORM) \
               -v $(CURDIR):/workspace \
+              $(if $(wildcard .env),--env-file .env,) \
+              $(if $(wildcard $(MODAL_TOML)),-v $(MODAL_TOML):/root/.modal.toml,) \
               $(if $(DATA),-v $(DATA):/data -e PROSTATEDX_DATA=/data,) \
               -e IN_CONTAINER=1 $(IMAGE)
 
@@ -19,7 +24,7 @@ RUN := $(DOCKER_RUN) uv run --frozen
 endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
-        data-fetch data-facts hooks modal-hello lock
+        data-fetch data-facts hooks modal-setup modal-hello lock
 
 help:  ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -62,5 +67,10 @@ data-facts:  ## profile data -> docs/DATA.md (fold 4 + Prostate158: counts only)
 hooks:  ## install pre-commit hooks (host)
 	pre-commit install
 
-modal-hello:  ## Modal hello-GPU smoke test (L4, < 2 min, a few cents)
-	modal run infra/modal_app.py::hello_gpu
+modal-setup:  ## one-time Modal login from the dev container; token saved to ~/.modal.toml on the host
+	touch $(MODAL_TOML)
+	docker run --rm -it --platform $(PLATFORM) -v $(MODAL_TOML):/root/.modal.toml \
+	  -e IN_CONTAINER=1 $(IMAGE) uv run --frozen modal token new
+
+modal-hello:  ## Modal hello-GPU smoke test in the dev container (L4, < 2 min, a few cents)
+	$(RUN) modal run infra/modal_app.py::hello_gpu

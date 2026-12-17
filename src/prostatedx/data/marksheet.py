@@ -118,7 +118,9 @@ def feature_frame(marksheet: pd.DataFrame, feature_set: FeatureSet) -> pd.DataFr
     return out
 
 
-def assert_no_leakage(columns: pd.Index | list[str] | tuple[str, ...], feature_set: FeatureSet) -> None:
+def assert_no_leakage(
+    columns: pd.Index | list[str] | tuple[str, ...], feature_set: FeatureSet
+) -> None:
     """Raise :class:`LeakageError` if forbidden columns are present for ``feature_set``."""
     cols = set(columns)
     bad = cols & LEAKAGE_COLUMNS

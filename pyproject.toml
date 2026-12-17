@@ -25,6 +25,7 @@ dev = [
     "types-requests>=2.32",
     "types-PyYAML>=6.0",
     "pre-commit>=4.0",
+    "modal>=1.7",
 ]
 
 [build-system]

@@ -146,9 +146,7 @@ def section_pirads_dev(ms: pd.DataFrame, dev_keys: list[str]) -> str:
     return (
         "## PI-RADS coverage — development folds only (stratification only, rule 5)\n\n"
         f"Parseable `lesion_PIRADS`: {int(present.sum())} / {len(dev)}. "
-        "Case-level max PI-RADS: "
-        + ", ".join(f"{k}: {v}" for k, v in counts.items())
-        + "\n"
+        "Case-level max PI-RADS: " + ", ".join(f"{k}: {v}" for k, v in counts.items()) + "\n"
     )
 
 
@@ -171,7 +169,7 @@ def section_annotations(labels_dir: Path, all_keys: set[str]) -> str:
     return (
         "## Annotation coverage (file presence, all studies)\n\n"
         + md_table(rows)
-        + f"\nStudies with a human-expert lesion label (resampled ∪ Pooch25): "
+        + f"\nStudies with a human-expert lesion label (resampled + Pooch25): "
         f"{len(human & all_keys)} / {len(all_keys)}.\n"
     )
 
@@ -182,7 +180,7 @@ def inventory_images(images_dir: Path, folds: dict[int, list[str]]) -> str:
     Reads MHA **headers only** (no pixel data). Expected layout:
     ``<images>/<patient_id>/<patient_id>_<study_id>_<seq>.mha``.
     """
-    import SimpleITK as sitk  # noqa: PLC0415 - heavy import, only when images exist
+    import SimpleITK as sitk  # noqa: N813 - heavy import, only when images exist
 
     present: dict[str, set[str]] = {s: set() for s in SEQUENCES}
     paths: dict[tuple[str, str], Path] = {}
@@ -209,7 +207,7 @@ def inventory_images(images_dir: Path, folds: dict[int, list[str]]) -> str:
         sx, sy, sz = reader.GetSpacing()  # SimpleITK order: x, y, z (mm)
         spacing[(f"{sz:.2f}x{sy:.3f}x{sx:.3f}", str(f_of.get(key)))] += 1
     sp = Counter(s for (s, _), n in spacing.items() for _ in range(n))
-    sp_rows = [{"T2W spacing z×y×x (mm)": s, "studies": n} for s, n in sp.most_common(10)]
+    sp_rows = [{"T2W spacing z x y x x (mm)": s, "studies": n} for s, n in sp.most_common(10)]
     return (
         "## Image inventory\n\nSequence files present per fold (counts only):\n\n"
         + md_table(pres_rows)
@@ -220,7 +218,7 @@ def inventory_images(images_dir: Path, folds: dict[int, list[str]]) -> str:
 
 def _nii(path: Path) -> Any:
     """Lazy NIfTI load (header + memory-mapped data); nibabel's stubs are incomplete."""
-    import nibabel as nib  # noqa: PLC0415
+    import nibabel as nib
 
     return nib.load(path)
 
@@ -282,7 +280,8 @@ def build_report(root: Path) -> str:
         f"- picai_labels @ `{sources['picai_labels']['commit']}`\n"
         f"- picai_baseline splits @ `{sources['picai_baseline']['commit']}`\n"
         + "".join(
-            f"- Zenodo {v['record']} ({k}) — pinned md5s in `data_manifests/zenodo/{v['record']}.json`\n"
+            f"- Zenodo {v['record']} ({k}) — pinned md5s in "
+            f"`data_manifests/zenodo/{v['record']}.json`\n"
             for k, v in sources["zenodo"].items()
         ),
         section_folds(ms, folds),
@@ -291,7 +290,11 @@ def build_report(root: Path) -> str:
         section_annotations(labels_dir, set(ms.index)),
     ]
     images = root / sources["zenodo"]["picai_images"]["local_dir"]
-    parts.append(inventory_images(images, folds) if images.exists() else "## Image inventory\n\n_images not downloaded_\n")
+    parts.append(
+        inventory_images(images, folds)
+        if images.exists()
+        else "## Image inventory\n\n_images not downloaded_\n"
+    )
     parts.append(prostate158_facts(root))
     return "\n".join(parts)
 

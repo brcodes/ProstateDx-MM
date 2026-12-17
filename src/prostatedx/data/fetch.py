@@ -65,7 +65,9 @@ def parse_zenodo_files(record_json: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda d: d["key"])
 
 
-def pin_or_check(record: str, live: list[dict[str, Any]], manifest_dir: Path) -> list[dict[str, Any]]:
+def pin_or_check(
+    record: str, live: list[dict[str, Any]], manifest_dir: Path
+) -> list[dict[str, Any]]:
     """Write the pin on first use; afterwards require the live list to match it exactly."""
     pin_path = manifest_dir / "zenodo" / f"{record}.json"
     slim = [{k: f[k] for k in ("key", "size", "md5")} for f in live]
@@ -123,7 +125,7 @@ def safe_extract(archive: Path, target: Path) -> None:
             resolved = (root / name).resolve()
             if not resolved.is_relative_to(root):
                 raise IntegrityError(f"unsafe path in {archive.name}: {name}")
-        zf.extractall(root)  # noqa: S202 - members validated above
+        zf.extractall(root)
     marker.write_text("ok\n")
 
 
@@ -150,21 +152,20 @@ def fetch_zenodo(name: str, spec: dict[str, Any], root: Path, session: requests.
     log.info("zenodo record ready", extra=log_fields(name=name, record=record))
 
 
+def _git(*args: str) -> str:
+    """Run git with fixed arguments (no shell) and return stdout."""
+    out = subprocess.run(["git", *args], check=True, capture_output=True, text=True)  # noqa: S603,S607
+    return out.stdout.strip()
+
+
 def fetch_picai_labels(spec: dict[str, Any], root: Path) -> None:
     """Clone ``picai_labels`` and check out the pinned commit; verify HEAD."""
     dest = root / spec["local_dir"]
     if not (dest / ".git").exists():
-        subprocess.run(["git", "clone", spec["repo"], str(dest)], check=True)  # noqa: S603,S607
-    subprocess.run(["git", "-C", str(dest), "fetch", "--quiet", "origin"], check=True)  # noqa: S603,S607
-    subprocess.run(  # noqa: S603
-        ["git", "-C", str(dest), "checkout", "--quiet", spec["commit"]], check=True  # noqa: S607
-    )
-    head = subprocess.run(  # noqa: S603
-        ["git", "-C", str(dest), "rev-parse", "HEAD"],  # noqa: S607
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+        _git("clone", spec["repo"], str(dest))
+    _git("-C", str(dest), "fetch", "--quiet", "origin")
+    _git("-C", str(dest), "checkout", "--quiet", spec["commit"])
+    head = _git("-C", str(dest), "rev-parse", "HEAD")
     if head != spec["commit"]:
         raise IntegrityError(f"picai_labels HEAD {head} != pinned {spec['commit']}")
     log.info("picai_labels pinned", extra=log_fields(commit=head))

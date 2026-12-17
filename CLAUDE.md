@@ -33,7 +33,7 @@ Full design rationale, verified data facts, and phased roadmap: **`docs/PROJECT_
 - **Dev machine:** Mac mini 2018, Intel i5 6-core, 32 GB RAM, **no usable GPU**, 256 GB SSD plus 1 TB external NVMe (data root: `$PROSTATEDX_DATA`, on the NVMe).
 - **PyTorch has no macOS x86_64 wheels after 2.2.** Do **not** install torch natively on the Mac. All Python runs inside the Docker `dev` image (linux/amd64): `make shell`. Docker Desktop has 6 CPUs and ~22 GB RAM.
 - **Local data:** the full PI-CAI dataset (~30 GB zipped) lives on the NVMe, and **all preprocessing runs locally** (overnight is fine).
-- **GPU:** Modal (`infra/modal_app.py`). Modal is only a launcher. Every job is `python -m prostatedx.<command> +experiment=<name>` in the same image. Default GPU: `L40S` for training; `L4` or Mac CPU for test inference.
+- **GPU:** Modal (`infra/modal_app.py`). The `modal` CLI is in the lockfile and runs inside the dev image, never on the host. Modal is only a launcher. Every job is `python -m prostatedx.<command> +experiment=<name>` in the same image. Default GPU: `L40S` for training; `L4` or Mac CPU for test inference.
 - **Data sources:**
   - PI-CAI images: Zenodo record 6624726, md5-verified.
   - Labels and marksheet: `DIAGNijmegen/picai_labels` at a pinned commit.
@@ -51,7 +51,8 @@ make test              # unit tests (fast, CPU, synthetic data) — run before e
 make test-integration  # small real-data subset from development folds
 make test-conformance  # DICOM path vs MHA path on overlapping ProstateX cases
 make data-fetch        # download + md5-verify PI-CAI + Prostate158 (pins Zenodo md5s on first run); pin picai_labels
-make modal-hello       # Modal hello-GPU smoke test (L4, ~cents)
+make modal-setup       # one-time Modal login in the dev container (token → host ~/.modal.toml)
+make modal-hello       # Modal hello-GPU smoke test in the dev container (L4, ~cents)
 make data-facts        # marksheet profile, fold composition, sequence inventory → docs/DATA.md
 make preprocess        # preprocess all studies locally (QC table + montages)
 modal run infra/modal_app.py::train --experiment=<name> --dry-run   # always dry-run first
@@ -149,4 +150,5 @@ Current notes / blockers:
 - P0 (17 Dec 2026): scaffold, dev Dockerfile, CI, pre-commit data guard, `data-fetch`, `data-facts`, LICENSES, ADR-0001..0005, leakage guard + test lock (with unit tests) are in. Plan §1 re-verified against picai_labels @ ce4a4723 and picai_baseline folds (counts and patient-disjointness match).
 - P0 remaining: run `make build && make data-fetch && make data-facts` on the Mac (commit the pinned `data_manifests/zenodo/*.json` and regenerated `docs/DATA.md`); confirm Prostate158 license, label derivation, positives and b-values; `make modal-hello`.
 - 17 Dec 2026: dropped all PI-CAI leaderboard submissions and the access request (ADR-0006). Evidence = locked fold 4 + Prostate158.
+- Docker Desktop on macOS needs Full Disk Access to bind-mount `/Volumes/...` (README).
 - Dev-fold PSAD vs PSA/volume r = 0.606 (n = 842), vs 0.66 on all 1,500 in plan §1 — different subset, not a contradiction.

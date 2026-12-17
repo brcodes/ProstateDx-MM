@@ -15,13 +15,30 @@ that appears here later will cite the logged run it came from.
 
 ## Quickstart (dev)
 
+Only Docker Desktop and `make` are needed on the host; every Python tool, including the Modal
+CLI, runs inside the dev image.
+
 ```bash
 cp .env.example .env          # set PROSTATEDX_DATA to your data drive
-make build                    # Docker dev image (linux/amd64)
+make build                    # Docker dev image (linux/amd64); rebuild after pulling dependency changes
 make test                     # unit tests in the container
 make data-fetch               # download + md5-verify PI-CAI, Prostate158; pin picai_labels
 make data-facts               # regenerate docs/DATA.md
+make modal-setup              # one-time Modal login (token saved to ~/.modal.toml on the host)
+make modal-hello              # Modal hello-GPU smoke test (L4, a few cents)
 ```
+
+### macOS setup notes
+
+- **External drive (`/Volumes/...`):** Docker Desktop needs macOS **Full Disk Access** to
+  bind-mount it. Open System Settings → Privacy & Security → Full Disk Access, turn on
+  Docker (Docker.app), then restart Docker Desktop. Without it, `make data-fetch` fails with
+  a mount or "operation not permitted" error.
+- **Docker resources:** Settings → Resources: all 6 CPUs and 20–24 GB of memory.
+- **`.env` format:** it is read by both `make` and `docker run --env-file`, so write plain
+  `KEY=value` lines: no quotes, no `export`, no spaces around `=`.
+- **Modal credentials:** either run `make modal-setup` once, or put `MODAL_TOKEN_ID` and
+  `MODAL_TOKEN_SECRET` in `.env`. Both stay outside git and outside the image.
 
 All Python runs inside the Docker `dev` image (`make shell`); see `CLAUDE.md` for the rules
 of the project and `docs/PROJECT_PLAN_ProstateDx-MM.md` for the design and roadmap.
