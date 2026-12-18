@@ -11,7 +11,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS | Workstream | % done | State | Needs (upstream gate) | Own gate | Branch | Last update |
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
-| WS1 | Labels, splits, clinical baseline | 70% | provisional | GATE 0 (data verified) | GATE 1 | `ws1-labels` | 2026-12-17 |
+| WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
 | WS2 | Imaging I/O, preprocessing, DICOM conformance | 50% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
@@ -26,16 +26,14 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `data-fetch`, `data-fetch-p158`, `data-facts` with Zenodo md5s pinned in
   `data_manifests/zenodo/` and `docs/DATA.md` regenerated (17 Dec 2026). **GATE 0 passed**
   (see gate log). Open (not gating): confirm `make modal-hello` ran on the Mac.
-- **WS1** — done (provisional on GATE 0): marksheet schema + leakage guard; case-label
-  consistency check and lesion-label binarization per source (`data/labels.py`, values checked
-  against the picai_labels README at the pinned commit); dev-fold CV splits with patient and
-  fold-4 re-checks (`data/splits.py`, `test_lock.assert_none_locked`); `docs/LABELS.md`
-  (definitions, caveats, lesion sources, flow generator `make labels-flow`); clinical-only LRs
-  (`lr_psa`, `lr_age_psa`, `lr_report`) + PSAD rules on folds 0–3 CV with patient-clustered
-  bootstrap CIs and the GATE 1 sanity check (`make clinical-baseline`); run provenance
-  (`utils/provenance.py`, written next to outputs until MLflow arrives in WS3). Open, waiting
-  for GATE 0: run `make labels-flow` and `make clinical-baseline` on the Mac from a clean tree,
-  first `RESULTS.md` entry (CV only, citing the run dir), GATE 1 review.
+- **WS1** — done: marksheet schema + leakage guard; case-label consistency check and
+  lesion-label binarization per source (`data/labels.py`); dev-fold CV splits with patient and
+  fold-4 re-checks (`data/splits.py`, `test_lock.assert_none_locked`); `docs/LABELS.md` with the
+  study flow generated on the real marksheet (`make labels-flow`); clinical-only LRs + PSAD rules
+  on folds 0–3 CV (`make clinical-baseline`), first `docs/RESULTS.md` entry (R1, run at
+  `96955d8`). **GATE 1 passed** (see gate log). Carried forward: PSAD is missing for ~99% of
+  PCNN dev studies, so the report-based comparator and PSAD rules behave differently by center
+  (RESULTS R1, limitation 1); WS4 LOCO analysis should report it.
 - **WS2** — done (provisional on GATE 0; synthetic data only): `prostatedx.io` (MHA reader with
   fold-4 guard, DICOM reader via site sequence maps, multi-b DWI split, HBV computation,
   synthetic MHA/DICOM fixtures), `prostatedx.preprocess` (QC gate with reason codes, resample to
@@ -100,6 +98,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | Date | Gate | Result | Evidence |
 |---|---|---|---|
 | 2026-12-17 | GATE 0 (WS0) | **passed** | Data complete and verified: PI-CAI Zenodo 6624726 (5 fold zips + LICENSE/README) md5-pinned in `data_manifests/zenodo/6624726.json`, each file md5-verified by `fetch.download` before extraction; T2W/ADC/HBV present for all 1,500 studies (`docs/DATA.md` image inventory); `picai_labels` @ `ce4a4723`. Plan §1 facts reproduced in DATA.md (fold sizes 300/298/302/304/296, patient-disjoint, centers, lesion/gland annotation coverage 1,500/1,500, T2W spacing order 3.0×0.5×0.5 > 3.6×0.3×0.3 > 3.0×0.342×0.342). Leakage guard and test locks unit-tested in CI. Prostate158: 158 cases (139 + 19); license field null on both Zenodo records (no data license, `docs/LICENSES.md`); label derivation per ADR-0007; non-empty reader-1 tumor masks 83 + 19 = 102 = the article's PCa count, so the secondary case-level analysis is eligible (56 mask-free controls); DWI is one 3-D volume per case (b = 1000 per the data article; NIfTI headers carry no b-value). |
+| 2026-12-17 | GATE 1 (WS1) | **passed** | `docs/RESULTS.md` R1: `make clinical-baseline` at `96955d8` (clean tree; outputs sha256-cited). Pooled OOF AUROC `lr_psa` 0.629, `lr_age_psa` 0.671, `lr_report` 0.765. Like-for-like vs plan §1.2: `lr_psa` 0.629 vs raw PSA 0.633 (plan 0.63); `lr_report` 0.801 vs raw PSAD 0.767 on the 850 studies with PSAD (plan 0.77); all three pre-specified `gate1_sanity` checks pass. Independently recomputed from `oof.csv` (AUROCs, per-fold, rule operating points match; no fold-4 key; folds match the manifest). Study flow (`docs/LABELS.md` §4) adds up to the marksheet (425 positives = 335 dev + 90 fold 4). |
 
 ## Rework / sunk-cost log
 
