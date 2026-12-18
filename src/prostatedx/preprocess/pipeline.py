@@ -74,16 +74,33 @@ def _center_start(image: sitk.Image, crop_zyx: tuple[int, int, int]) -> tuple[in
 
 
 def _outside_fov(dwi: sitk.Image, t2w: sitk.Image, grid: sitk.Image) -> sitk.Image:
-    """uint8 mask on ``grid`` (resampled T2W): 1 inside T2W's field of view but outside ``dwi``'s.
+    """uint8 mask on ``grid`` (resampled T2W): 1 inside T2W's field of view where ``dwi`` values
+    are not fully real.
 
-    "Inside" is :func:`geometry.inside_fov` (voxel centre within half a voxel of the image), the
-    same test as the FOV-coverage QC. Voxels outside T2W's own field of view are 0 here: they
-    are padding in every channel alike and keep the existing behaviour.
+    An all-ones image on the DWI grid goes through the same two linear resamplings as ADC/HBV
+    (onto T2W with 0 outside, then to the target spacing); a voxel is valid only where that
+    stays ~1. So voxels outside the DWI field of view *and* the boundary band whose values are
+    blended with the zero fill are both excluded and filled neutrally (ADR-0011). Voxels
+    outside T2W's own field of view are 0 here: they are padding in every channel alike.
     """
-    out = geo.inside_fov(t2w, grid) & ~geo.inside_fov(dwi, grid)
+    ones = sitk.Image(dwi.GetSize(), sitk.sitkFloat32) + 1.0
+    ones.CopyInformation(dwi)
+    w = geo.resample_to_spacing(
+        geo.resample_to_reference(ones, t2w, geo.LINEAR, 0.0), grid_spacing_zyx(grid), geo.LINEAR
+    )
+    w_arr = sitk.GetArrayFromImage(w)
+    if w_arr.shape != sitk.GetArrayViewFromImage(grid).shape:
+        raise ValueError(f"DWI FOV weight grid {w_arr.shape} != image grid")
+    out = geo.inside_fov(t2w, grid) & (w_arr < 1.0 - 1e-3)
     img = sitk.GetImageFromArray(out.astype(np.uint8))
     img.CopyInformation(grid)
     return img
+
+
+def grid_spacing_zyx(img: sitk.Image) -> tuple[float, float, float]:
+    """Spacing in (z, y, x) mm order."""
+    sx, sy, sz = img.GetSpacing()
+    return (sz, sy, sx)
 
 
 def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, sitk.Image]:

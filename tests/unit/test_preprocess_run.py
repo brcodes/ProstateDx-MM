@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import csv
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
+import SimpleITK as sitk
 
-import prostatedx.preprocess.__main__ as cli
+import prostatedx.preprocess.run as cli
 from prostatedx.io.synthetic import PhantomSpec, make_phantom, write_picai_layout
 from prostatedx.preprocess.config import PreprocessConfig
 from prostatedx.preprocess.sidecar import verify_outputs
@@ -116,3 +120,53 @@ def test_parallel_run_matches_serial(archive: tuple[list[str], Path], tmp_path: 
     assert cli.main([*args[:-1], str(serial)]) == 0
     assert json.loads((serial / f"{GOOD}.json").read_text())["sha256"] == par
     assert set(_table(out)) == {GOOD, BOOM}
+
+
+def test_parallel_run_via_python_m_uses_importable_workers(
+    archive: tuple[list[str], Path],
+) -> None:
+    """``python -m prostatedx.preprocess --workers 2`` (what ``make preprocess`` runs) works with
+    spawn workers: the worker function must be importable outside ``__main__``."""
+    args, out = archive
+    proc = subprocess.run(
+        [sys.executable, "-m", "prostatedx.preprocess", *args, "--workers", "2"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert not (out / "errors").exists() or not list((out / "errors").iterdir())
+    assert {r["passed"] for r in _table(out).values()} == {"True"}
+
+
+def test_dwi_fov_edge_band_is_filled_not_blended() -> None:
+    """Target voxels whose ADC is interpolated with the zero fill count as uncovered."""
+    from prostatedx.preprocess import geometry as geo
+    from prostatedx.preprocess.pipeline import _outside_fov
+
+    # 3.6 mm T2W slices: the second resampling (to 3.0 mm) blends covered and zero-filled slices
+    ph = make_phantom(
+        PhantomSpec(
+            t2w_spacing_xyz=(0.6, 0.6, 3.6),
+            t2w_size_xyz=(192, 192, 20),
+            # DWI ends at z = -12.5 mm: T2W slice centre -12.9 is outside, target slice -12.0
+            # is inside but interpolates between -12.9 (zero fill) and -9.3
+            dwi_center_offset_mm=(0.0, 0.0, 23.5),
+        )
+    )
+    t2w = sitk.Cast(ph.t2w, sitk.sitkFloat32)
+    grid = geo.resample_to_spacing(t2w, (3.0, 0.5, 0.5), geo.LINEAR)
+    mask = sitk.GetArrayFromImage(_outside_fov(ph.adc, t2w, grid)).astype(bool)
+    strict = geo.inside_fov(t2w, grid) & ~geo.inside_fov(ph.adc, grid)
+    assert mask[strict].all()  # everything outside the FOV is filled...
+    assert mask.sum() > strict.sum()  # ...plus the blended boundary band
+    ones = sitk.Image(ph.adc.GetSize(), sitk.sitkFloat32) + 1.0
+    ones.CopyInformation(ph.adc)
+    w = sitk.GetArrayFromImage(
+        geo.resample_to_spacing(
+            geo.resample_to_reference(ones, t2w, geo.LINEAR), (3.0, 0.5, 0.5), geo.LINEAR
+        )
+    )
+    in_t2w = geo.inside_fov(t2w, grid)
+    np.testing.assert_allclose(w[in_t2w & ~mask], 1.0, atol=1e-3)
