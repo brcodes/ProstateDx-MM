@@ -46,7 +46,14 @@ from prostatedx.utils.test_lock import assert_none_locked
 
 log = get_logger(__name__)
 TARGETS_VERSION = "1.1.0"  # 1.1.0: records the preprocessing version each target was built on
-CSV_COLUMNS = ("study_key", "source", "lesion_valid", "lesion_voxels", "preprocess_version")
+CSV_COLUMNS = (
+    "study_key",
+    "source",
+    "lesion_valid",
+    "lesion_voxels",
+    "preprocess_version",
+    "image_sha256",
+)
 
 
 def lesion_on_crop_grid(
@@ -80,14 +87,16 @@ def make_target(
         "lesion_valid": 0,
         "lesion_voxels": "",
         "preprocess_version": "",
+        "image_sha256": "",
     }
     if not ref_path.exists():
         return row  # failed QC or not preprocessed: no image, so no target
     side_path = preprocessed / f"{key}.json"
     if side_path.exists():
-        row["preprocess_version"] = (
-            json.loads(side_path.read_text()).get("config", {}).get("version", "")
-        )
+        # ties the target to this exact preprocessed crop (checked by train.data.build_records)
+        side = json.loads(side_path.read_text())
+        row["preprocess_version"] = side.get("config", {}).get("version", "")
+        row["image_sha256"] = side.get("sha256", {}).get("image", "")
     reader = sitk.ImageFileReader()
     reader.SetFileName(str(ref_path))
     reader.ReadImageInformation()

@@ -83,8 +83,8 @@ def layout(tmp_path: Path) -> tuple[Path, Path, Path]:
     lesion[2, 12:16, 12:16] = 1
     _write(tgt / f"{DEV_KEYS[1]}_lesion.nii.gz", lesion)
     (tgt / "lesion_targets.csv").write_text(
-        "study_key,source,lesion_valid,lesion_voxels,preprocess_version\n"
-        f"{DEV_KEYS[0]},,1,0,9.9.9\n{DEV_KEYS[1]},human_expert/resampled,1,16,9.9.9\n"
+        "study_key,source,lesion_valid,lesion_voxels,preprocess_version,image_sha256\n"
+        f"{DEV_KEYS[0]},,1,0,9.9.9,h0\n{DEV_KEYS[1]},human_expert/resampled,1,16,9.9.9,h1\n"
     )
     ms = tmp_path / "marksheet.csv"
     pd.DataFrame(rows, columns=list(EXPECTED_COLUMNS)).to_csv(ms, index=False)
@@ -108,8 +108,8 @@ def test_targets_from_another_preprocessing_run_are_rejected(
     pre, tgt, ms = layout
     p = tgt / "lesion_targets.csv"
     original = p.read_text()
-    p.write_text(original.replace("9.9.9", "1.0.0"))
-    with pytest.raises(ValueError, match="rerun make train-targets"):
+    p.write_text(original.replace(",h0", ",h0-old"))
+    with pytest.raises(ValueError, match="different preprocessed image"):
         build_records(DEV_KEYS, pre, tgt, ms)
     # a QC-passed study with no row at all (e.g. newly passing after a QC change)
     p.write_text("\n".join(original.splitlines()[:2]) + "\n")

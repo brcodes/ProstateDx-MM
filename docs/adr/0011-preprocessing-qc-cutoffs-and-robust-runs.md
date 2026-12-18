@@ -63,9 +63,10 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
 5. **Robust runs** (what production imaging pipelines do):
    - *Failure isolation:* one study raising becomes a `PROCESSING_ERROR` row plus
      `errors/<key>.json` (traceback); the run continues and exits non-zero at the end. If a
-     worker process dies (e.g. out of memory), the pool is rebuilt and unfinished studies are
-     resubmitted; studies that were in flight (`.inflight/<key>` marker) are suspects, and one
-     whose worker dies twice is recorded as an error, so one bad study cannot stall the night.
+     worker process dies (e.g. out of memory), the pool is rebuilt; the studies that were in
+     flight (`.inflight/<key>` markers) are re-run one at a time so only the culprit is charged,
+     and a study whose worker dies twice is recorded as an error, so one bad study cannot stall
+     the night or take healthy neighbours down with it.
    - *Atomic, idempotent outputs:* NIfTIs are written to temp names and renamed; the sidecar is
      written last (fsync + rename) and is the commit marker. Reprocessing a study removes its
      old sidecar first.
@@ -106,7 +107,7 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
   lower. Report results by `PARTIAL_DWI_COVERAGE` and `SLICE_THICKER_THAN_PIRADS` strata.
 - The serving QC gate gets the same cutoffs (one code path, hard rule 8): fewer 422s.
 - `v1.0.0` outputs are stale; the default output folder is now `preprocessed/v1.1.0`.
-- Lesion targets record the preprocessing version they were built on (`TARGETS_VERSION` 1.1.0,
-  `targets/v1.1.0`), and training refuses a QC-passed study whose target row is missing or from
-  another version, so studies newly passing QC can't train without lesion supervision.
+- Lesion targets record the preprocessing version and the sha256 of the preprocessed image they
+  were built on (`TARGETS_VERSION` 1.1.0, `targets/v1.1.0`), and training refuses a QC-passed
+  study whose target row is missing or was built on a different image, so studies newly passing QC can't train without lesion supervision.
 - Not handled: two runs writing the same folder at once (no lock file; run one at a time).

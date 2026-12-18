@@ -223,66 +223,93 @@ def _run_pool(
 
     Workers use ``spawn``, not ``fork``: SimpleITK runs threads, and fork() of a multi-threaded
     process can deadlock a child. They are recycled every 50 studies to bound memory growth. If a
-    worker dies (e.g. killed for memory), the pool is rebuilt and the unfinished studies are
-    resubmitted; only studies that were in flight (``.inflight/<key>`` marker) are counted as
-    suspects, and a study whose worker died ``MAX_WORKER_DEATHS`` times is recorded as an error.
+    worker dies (e.g. killed for memory), the pool is rebuilt: the studies that were in flight
+    (``.inflight/<key>`` markers; the executor kills every worker, so innocent neighbours are
+    among them) are re-run one at a time in a single-worker pool, where a death identifies the
+    culprit, and the rest continue at full width. A study whose worker died
+    ``MAX_WORKER_DEATHS`` times is recorded as an error.
     """
     inflight = out / ".inflight"
     deaths: Counter[str] = Counter()
     pending = list(keys)
-    while pending:
-        shutil.rmtree(inflight, ignore_errors=True)
-        inflight.mkdir(parents=True)
-        finished: set[str] = set()
-        with ProcessPoolExecutor(
-            workers, mp_context=multiprocessing.get_context("spawn"), max_tasks_per_child=50
-        ) as ex:
-            futs = {ex.submit(fn, k, inflight=inflight, **kw): k for k in pending}
-            try:
-                for fut in as_completed(futs):
-                    try:
-                        row = fut.result()
-                    except BrokenProcessPool:
-                        break
-                    record(row)
-                    finished.add(futs[fut])
-            except KeyboardInterrupt:
-                # stop now: queued studies are cancelled; finished ones are on disk and a
-                # re-run resumes after them
-                ex.shutdown(wait=False, cancel_futures=True)
-                raise
-            # keep results that completed before the pool broke
-            for fut, k in futs.items():
-                done_ok = fut.done() and not fut.cancelled() and fut.exception() is None
-                if k not in finished and done_ok:
-                    record(fut.result())
-                    finished.add(k)
-        pending = [k for k in pending if k not in finished]
-        if not pending:
-            break
-        suspects = {p.name for p in inflight.iterdir()} & set(pending)
-        log.error(
-            "worker process died; restarting the pool",
-            extra=log_fields(remaining=len(pending), suspects=sorted(suspects)),
+    isolate: list[str] = []  # suspects of a worker death, re-run one at a time
+
+    def give_up(k: str, detail: str) -> None:
+        _write_error(out, k, detail, "", run)
+        record(_error_row(k, detail))
+
+    while pending or isolate:
+        solo = bool(isolate)
+        batch = isolate if solo else pending
+        finished, broke, suspects = _pool_round(
+            batch, 1 if solo else workers, kw, record, inflight, fn
         )
-        for k in suspects:
+        if solo:
+            isolate = [k for k in isolate if k not in finished]
+            if broke:
+                # one study in flight at a time: the suspect is the killer
+                culprit = sorted(suspects & set(isolate)) or isolate[:1]
+                for k in culprit:
+                    deaths[k] += 1
+                    if deaths[k] >= MAX_WORKER_DEATHS:
+                        give_up(k, f"worker process died {deaths[k]} times on this study")
+                        isolate.remove(k)
+            continue
+        pending = [k for k in pending if k not in finished]
+        if not broke:
+            continue
+        # studies in flight when a worker died (the pool kills every worker, so innocent
+        # neighbours are suspects too): re-run them alone, so only the culprit is charged
+        moved = sorted(suspects & set(pending)) or pending[:1]
+        log.error(
+            "worker process died; re-running the in-flight studies one at a time",
+            extra=log_fields(remaining=len(pending), suspects=moved),
+        )
+        for k in moved:
             deaths[k] += 1
-            if deaths[k] >= MAX_WORKER_DEATHS:
-                detail = f"worker process died {deaths[k]} times on this study (out of memory?)"
-                _write_error(out, k, detail, "", run)
-                record(_error_row(k, detail))
-                pending.remove(k)
-        if not suspects:
-            # cannot tell which study killed the worker: charge every unfinished one, so the
-            # loop always terminates
-            for k in list(pending):
-                deaths[k] += 1
-                if deaths[k] >= MAX_WORKER_DEATHS:
-                    detail = "worker pool died repeatedly; study not finished"
-                    _write_error(out, k, detail, "", run)
-                    record(_error_row(k, detail))
-                    pending.remove(k)
+        isolate = moved
+        pending = [k for k in pending if k not in moved]
     shutil.rmtree(inflight, ignore_errors=True)
+
+
+def _pool_round(
+    batch: list[str],
+    workers: int,
+    kw: dict[str, Any],
+    record: Callable[[dict[str, Any]], None],
+    inflight: Path,
+    fn: Callable[..., dict[str, Any]],
+) -> tuple[set[str], bool, set[str]]:
+    """One worker pool over ``batch``: returns (finished keys, pool broke, in-flight keys)."""
+    shutil.rmtree(inflight, ignore_errors=True)
+    inflight.mkdir(parents=True)
+    finished: set[str] = set()
+    broke = False
+    with ProcessPoolExecutor(
+        workers, mp_context=multiprocessing.get_context("spawn"), max_tasks_per_child=50
+    ) as ex:
+        futs = {ex.submit(fn, k, inflight=inflight, **kw): k for k in batch}
+        try:
+            for fut in as_completed(futs):
+                try:
+                    row = fut.result()
+                except BrokenProcessPool:
+                    broke = True
+                    break
+                record(row)
+                finished.add(futs[fut])
+        except KeyboardInterrupt:
+            # stop now: queued studies are cancelled; finished ones are on disk and a
+            # re-run resumes after them
+            ex.shutdown(wait=False, cancel_futures=True)
+            raise
+        # keep results that completed before the pool broke
+        for fut, k in futs.items():
+            done_ok = fut.done() and not fut.cancelled() and fut.exception() is None
+            if k not in finished and done_ok:
+                record(fut.result())
+                finished.add(k)
+    return finished, broke, {p.name for p in inflight.iterdir()}
 
 
 def _collect_table(out: Path, cfg: dict[str, Any]) -> list[dict[str, Any]]:

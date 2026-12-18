@@ -74,8 +74,8 @@ output `$DATA/preprocessed/v<version>/`.
 Robustness (ADR-0011): a study that raises is recorded (`PROCESSING_ERROR`,
 `errors/<key>.json`) and the run goes on; the command exits non-zero if any study raised, and
 re-running the same command retries only those. A worker process that dies (e.g. out of memory)
-is replaced and the unfinished studies resubmitted; a study whose worker dies twice is recorded
-as an error. Outputs are written to temp names and renamed,
+is replaced; the studies that were in flight are re-run one at a time so only the culprit is
+charged, and a study whose worker dies twice is recorded as an error. Outputs are written to temp names and renamed,
 sidecar last, so an interrupted run (Ctrl-C, sleep, power loss) never leaves a half-written
 study that looks finished. A re-run skips a study only if its sidecar has the current config and
 version, every output file matches its recorded size and sha256, and the input files still
