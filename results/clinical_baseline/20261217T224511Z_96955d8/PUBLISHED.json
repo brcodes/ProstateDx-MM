@@ -1,0 +1,17 @@
+{
+  "experiment": "clinical_baseline",
+  "run_id": "20261217T224511Z_96955d8",
+  "source_run_dir": "ws1-clinical-baseline-96955d8",
+  "git_sha": "96955d832a7d297e4a94b53006a8252abc1606a4",
+  "locked_cohorts": [],
+  "test_unlocked": null,
+  "published_utc": "2026-12-17T23:12:18Z",
+  "files_sha256": {
+    "metrics.json": "872e1eb8c90df1cd1276b9802db2b6ebb2e804b09247c459b0ba00819fb82bb7",
+    "provenance.json": "e2062be6ed08f57928b5dd6cf2f8e135d23c98fec61cc01af73c8ee9e574d96d"
+  },
+  "withheld_sha256": {
+    "oof.csv": "6814f3b791a5e78d78a8895c07b6a6c1dc3fb85a171a5b1061416b637a283b9c"
+  },
+  "note": "Aggregates only. Withheld files stay in $PROSTATEDX_DATA/runs (hard rule 1). Research use only."
+}

@@ -1,0 +1,153 @@
+{
+  "n_studies": 1204,
+  "n_positive": 335,
+  "models": {
+    "lr_psa": {
+      "features": [
+        "log_psa"
+      ],
+      "auroc": {
+        "estimate": 0.6286330144444635,
+        "ci95": [
+          0.5927717852448597,
+          0.6632778075831826
+        ]
+      },
+      "auprc": {
+        "estimate": 0.4129954756063899,
+        "ci95": [
+          0.3634215813030103,
+          0.4667084161243681
+        ]
+      },
+      "per_fold_auroc": {
+        "0": 0.6649398305542065,
+        "1": 0.6294881588999236,
+        "2": 0.6017151656754461,
+        "3": 0.6230714714059858
+      },
+      "calibration": {
+        "brier": 0.19071221180146863,
+        "calibration_slope": 0.9804880763091017,
+        "calibration_intercept_joint": -0.017826042135834743,
+        "mean_predicted": 0.278251589336509,
+        "observed_rate": 0.2782392026578073
+      }
+    },
+    "lr_age_psa": {
+      "features": [
+        "age",
+        "log_psa"
+      ],
+      "auroc": {
+        "estimate": 0.6710080208852172,
+        "ci95": [
+          0.6358010856256199,
+          0.7050235758165831
+        ]
+      },
+      "auprc": {
+        "estimate": 0.44290228237904206,
+        "ci95": [
+          0.3909786300400837,
+          0.5048205045529651
+        ]
+      },
+      "per_fold_auroc": {
+        "0": 0.6965085532351195,
+        "1": 0.6653346653346653,
+        "2": 0.6446208581138488,
+        "3": 0.690072507223464
+      },
+      "calibration": {
+        "brier": 0.1851841375979193,
+        "calibration_slope": 0.9686848702653829,
+        "calibration_intercept_joint": -0.02623920534081829,
+        "mean_predicted": 0.2780090791639268,
+        "observed_rate": 0.2782392026578073
+      }
+    },
+    "lr_report": {
+      "features": [
+        "age",
+        "log_psa",
+        "log_psad",
+        "log_volume"
+      ],
+      "auroc": {
+        "estimate": 0.7651237483468731,
+        "ci95": [
+          0.7348210660647367,
+          0.7952600366126681
+        ]
+      },
+      "auprc": {
+        "estimate": 0.54676341507887,
+        "ci95": [
+          0.4955267146805423,
+          0.6052243475363118
+        ]
+      },
+      "per_fold_auroc": {
+        "0": 0.7386001834763369,
+        "1": 0.7493682787800434,
+        "2": 0.7834536958368735,
+        "3": 0.7998691598975085
+      },
+      "calibration": {
+        "brier": 0.16598864694836282,
+        "calibration_slope": 0.9449777561977306,
+        "calibration_intercept_joint": -0.04487827823749203,
+        "mean_predicted": 0.2781535251129265,
+        "observed_rate": 0.2782392026578073
+      }
+    }
+  },
+  "psad_rules": {
+    "psad_ge_0.10": {
+      "sensitivity": 0.9582089552238806,
+      "specificity": 0.24050632911392406,
+      "ppv": 0.327217125382263,
+      "npv": 0.9372197309417041,
+      "biopsies_avoided": 0.1852159468438538,
+      "missed_cspca": 14,
+      "n": 1204,
+      "missing_psad_referred": 354
+    },
+    "psad_ge_0.15": {
+      "sensitivity": 0.8298507462686567,
+      "specificity": 0.43958573072497126,
+      "ppv": 0.3633986928104575,
+      "npv": 0.8701594533029613,
+      "biopsies_avoided": 0.3646179401993355,
+      "missed_cspca": 57,
+      "n": 1204,
+      "missing_psad_referred": 354
+    },
+    "psad_ge_0.20": {
+      "sensitivity": 0.7223880597014926,
+      "specificity": 0.5466052934407365,
+      "ppv": 0.3805031446540881,
+      "npv": 0.8362676056338029,
+      "biopsies_avoided": 0.4717607973421927,
+      "missed_cspca": 93,
+      "n": 1204,
+      "missing_psad_referred": 354
+    }
+  },
+  "gate1_sanity": {
+    "raw_psa_auroc": 0.6328853369894646,
+    "raw_psa_n": 1173,
+    "raw_psad_auroc": 0.7672182962513112,
+    "raw_psad_n": 850,
+    "lr_psa_auroc": 0.6286330144444635,
+    "lr_report_auroc": 0.7651237483468731,
+    "lr_report_auroc_on_psad_rows": 0.8007025340915365,
+    "checks": {
+      "lr_psa_matches_raw_psa": true,
+      "lr_report_not_worse_than_psad": true,
+      "lr_report_below_leakage_ceiling": true
+    },
+    "all_pass": true
+  }
+}

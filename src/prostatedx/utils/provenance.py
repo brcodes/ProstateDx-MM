@@ -3,6 +3,11 @@
 Every run that produces a number records :func:`collect` in its output. MLflow logging is
 added with the training stack (WS3); until then the provenance is written next to the
 run's outputs (``provenance.json``), which hard rule 7 accepts as a citable output path.
+
+:func:`collect` records ``test_unlocked`` and ``locked_cohorts`` (default ``[]``). A run that
+evaluates a locked cohort (after ``sap-v1``) must pass ``extra={"locked_cohorts":
+["picai_fold4"]}`` (or ``"prostate158"``), so ``prostatedx.publish`` can enforce the test lock
+and publish its summary exactly once.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ from typing import Any
 
 from prostatedx.data.manifests import REPO_ROOT, load_sources
 from prostatedx.data.splits import splits_manifest_sha256
+from prostatedx.utils import test_lock
 
 SCRATCH = "scratch"
 #: Set by the Modal launcher: the image has no ``.git``, so the launcher (which checked for a
@@ -80,6 +86,8 @@ def collect(experiment: str, seed: int, extra: dict[str, Any] | None = None) -> 
         "splits_manifest_sha256": splits_manifest_sha256(),
         "python": sys.version.split()[0],
         "created_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "test_unlocked": test_lock.is_unlocked(),
+        "locked_cohorts": [],
         **(extra or {}),
     }
 

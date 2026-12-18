@@ -6,8 +6,11 @@ repos:
         args: ["--maxkb=1024"]
       - id: detect-private-key
       - id: check-merge-conflict
+      # results/ holds byte-exact copies whose sha256 is recorded (prostatedx.publish): never rewrite.
       - id: end-of-file-fixer
+        exclude: ^results/
       - id: trailing-whitespace
+        exclude: ^results/
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.8.6
     hooks:

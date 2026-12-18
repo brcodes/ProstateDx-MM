@@ -4,6 +4,12 @@ Every number here comes from a logged run. The source (run directory, git SHA, o
 hash) is cited with each entry (hard rule 7). Entries are appended in date order and never edited
 after the fact. A correction is a new entry that names the one it supersedes.
 
+**Published summaries.** Each entry's aggregate outputs (`metrics.json`, `provenance.json`, and a
+`PUBLISHED.json` with the sha256 of every copied and withheld file) are committed under
+`results/<experiment>/<run_id>/` by `make publish-results`, in the same commit as the entry.
+Per-case outputs (`oof.csv`, predictions) are never committed; their hashes are. See
+`results/README.md`.
+
 **Research use only.** None of this is clinical validation. Development-fold CV numbers
 are **not** test-set results: they were used to build and check the pipeline. Locked test numbers
 (fold 4, Prostate158) appear only after `sap-v1` (WS5).
@@ -21,6 +27,7 @@ predictions. They are not a test result.
 | Field | Value |
 |---|---|
 | Run directory | `$PROSTATEDX_DATA/runs/clinical_baseline/<UTC stamp>_96955d8/` (`provenance.json` `created_utc` 2026-12-17T22:45:11Z) |
+| Published summary | `results/clinical_baseline/20261217T224511Z_96955d8/` (`metrics.json`, `provenance.json`; `oof.csv` withheld, hash in `PUBLISHED.json`) |
 | git SHA | `96955d832a7d297e4a94b53006a8252abc1606a4` (`git_dirty: false`) |
 | picai_labels | `ce4a4723d7c46d882a6cbaacb40ed6c4be86282f` |
 | Split manifest sha256 | `b063aac50fd343ac9204ee81186bc95bb2fbd1d7917804db8fbcf1a7187f6baf` (matches the committed file) |
