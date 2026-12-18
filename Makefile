@@ -30,7 +30,7 @@ endif
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
         preprocess train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
-        serve-logs demo
+        serve-logs demo publish-results
 
 help:  ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -85,6 +85,20 @@ labels-flow:  ## check case labels (dev folds) + write the TRIPOD-style flow int
 clinical-baseline:  ## clinical-only LR + PSAD rules on folds 0-3 CV -> $$PROSTATEDX_DATA/runs (clean tree)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.clinical.baseline $(ARGS)
+
+# RUN_DIR (not RUN, which is the command runner above) may be the host path
+# ($$PROSTATEDX_DATA/runs/...) or relative to $$PROSTATEDX_DATA (runs/<experiment>/<run_id>); on the
+# Mac the container sees $$PROSTATEDX_DATA at /data, so a host path is rewritten.
+ifeq ($(IN_CONTAINER),1)
+RUN_PATH = $(RUN_DIR)
+else
+RUN_PATH = $(patsubst $(DATA)/%,/data/%,$(RUN_DIR))
+endif
+
+publish-results:  ## run summary (aggregates only) -> results/<exp>/<run_id>/ for git: RUN_DIR=runs/<exp>/<id> [ARGS="--dry-run"]
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	@test -n "$(RUN_DIR)" || (echo 'Usage: make publish-results RUN_DIR=runs/<experiment>/<run_id>  (relative to PROSTATEDX_DATA)' && exit 1)
+	$(RUN) python -m prostatedx.publish "$(RUN_PATH)" $(ARGS)
 
 preprocess:  ## preprocess PI-CAI MHA -> $$DATA/preprocessed/v<ver> + qc_table.csv (ARGS="--limit 3", then 30, then all)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

@@ -1,10 +1,15 @@
 """Pre-commit + CI guard: refuse imaging data, arrays, weights and run artifacts (rule 1).
 
+Under ``results/`` only published run summaries are allowed (aggregate JSON written by
+``make publish-results``); per-case outputs such as ``oof.csv`` are refused there.
+
 Usage: ``python scripts/check_no_data.py FILE...`` or ``--all`` to scan every tracked file.
 """
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +21,38 @@ BLOCKED_SUFFIXES = (
 BLOCKED_DIRS = ("mlruns/", "mlartifacts/", "predictions/")
 DICOM_MAGIC_OFFSET = 128
 MAX_MANIFEST_BYTES = 5 * 1024 * 1024
+# results/ holds published run summaries only (prostatedx.publish): aggregates, never per-case.
+# Kept in sync with prostatedx.publish (tests/unit/test_publish.py checks it); this script must
+# run without the package installed (pre-commit runs it on the host).
+RESULTS_DIR = "results/"
+RESULTS_FILES = ("metrics.json", "provenance.json", "timing.json", "mlflow.json", "PUBLISHED.json")
+RESULTS_INDEX = "results/README.md"
+MAX_RESULT_BYTES = 256 * 1024
+STUDY_KEY = re.compile(r"(?<!\d)\d{5}_\d{7}(?!\d)")
+
+
+def results_violation(name: str, p: Path) -> str | None:
+    """Reason a path under results/ is not an allowed published aggregate, else None."""
+    if name == RESULTS_INDEX:
+        return None
+    parts = name.split("/")
+    if len(parts) != 4 or parts[3] not in RESULTS_FILES:
+        return (
+            f"{name}: results/ holds only results/<experiment>/<run_id>/ with "
+            f"{', '.join(RESULTS_FILES)} (per-case outputs stay in $PROSTATEDX_DATA/runs; "
+            "use make publish-results)"
+        )
+    if p.is_file():
+        if p.stat().st_size > MAX_RESULT_BYTES:
+            return f"{name}: published summary > 256 KB (per-case table?)"
+        text = p.read_text(encoding="utf-8", errors="replace")
+        if STUDY_KEY.search(text):
+            return f"{name}: contains a PI-CAI study key (per-case content)"
+        try:
+            json.loads(text)
+        except json.JSONDecodeError:
+            return f"{name}: not valid JSON"
+    return None
 
 
 def violations(paths: list[str]) -> list[str]:
@@ -28,6 +65,8 @@ def violations(paths: list[str]) -> list[str]:
             bad.append(f"{name}: blocked file type")
         elif any(d in low for d in BLOCKED_DIRS):
             bad.append(f"{name}: run artifact directory")
+        elif name.startswith(RESULTS_DIR) and (why := results_violation(name, p)):
+            bad.append(why)
         elif p.is_file():
             with p.open("rb") as f:
                 head = f.read(DICOM_MAGIC_OFFSET + 4)
