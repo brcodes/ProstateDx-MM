@@ -63,19 +63,35 @@ class NormStats:
 
 
 def clip_zscore(
-    arr: np.ndarray, percentiles: tuple[float, float] = (0.5, 99.5)
+    arr: np.ndarray,
+    percentiles: tuple[float, float] = (0.5, 99.5),
+    valid: np.ndarray | None = None,
 ) -> tuple[np.ndarray, NormStats]:
     """Clip at the given percentiles, then z-score with the clipped mean and std (float32).
+
+    ``valid`` (optional, bool, same shape) restricts the statistics to those voxels; voxels
+    outside it are set to 0 (the neutral z-score) in the output. This is how ADC/HBV voxels
+    outside the DWI field of view are filled (ADR-0011): a raw 0 would read as maximally
+    restricted diffusion. With ``valid`` None (or all True) the result is bit-identical to the
+    unmasked computation.
 
     Raises ValueError if the clipped array is constant (std == 0) or non-finite.
     """
     a = np.asarray(arr, dtype=np.float64)
     if not np.all(np.isfinite(a)):
         raise ValueError("non-finite values")
-    lo, hi = np.percentile(a, percentiles)
+    if valid is not None and bool(np.all(valid)):
+        valid = None
+    sample = a if valid is None else a[valid]
+    if sample.size == 0:
+        raise ValueError("constant image")
+    lo, hi = np.percentile(sample, percentiles)
     c = np.clip(a, lo, hi)
-    mean, std = float(c.mean()), float(c.std())
+    cs = c if valid is None else c[valid]
+    mean, std = float(cs.mean()), float(cs.std())
     if std <= 1e-8 * max(1.0, abs(mean)):
         raise ValueError("constant image")
     out = ((c - mean) / std).astype(np.float32)
+    if valid is not None:
+        out[~valid] = 0.0
     return out, NormStats(p_low=float(lo), p_high=float(hi), mean=mean, std=std)

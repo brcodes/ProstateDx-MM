@@ -65,7 +65,8 @@ def build_records(
 
     Raises ``TestSetLockedError`` if any key is a locked fold-4 study, and ``ValueError`` if
     ``keys`` is non-empty and the lesion-target manifest (``lesion_targets.csv``, written by
-    ``make train-targets``) is missing, so a run can never silently lose lesion supervision.
+    ``make train-targets``) is missing, or if a QC-passed study has no manifest row built on its
+    exact preprocessed image (sha256), so a run can never silently lose lesion supervision.
     """
     assert_none_locked(keys, "training records")
     if not keys:
@@ -102,7 +103,17 @@ def build_records(
             excluded["missing_files"] += 1
             continue
         lesion = targets_dir / f"{k}_lesion.nii.gz"
-        row = manifest.get(k, {})
+        row = manifest.get(k)
+        image_sha = str(side.get("sha256", {}).get("image", ""))
+        if row is None or row.get("image_sha256", "") != image_sha:
+            # targets made from another preprocessing output (other version, or the study was
+            # re-run, e.g. after a gland mask changed) would silently drop or misplace lesion
+            # supervision (ADR-0011): refuse instead
+            why = "row missing" if row is None else "built on a different preprocessed image"
+            raise ValueError(
+                f"lesion targets in {targets_dir} do not match this preprocessing output "
+                f"(study {k}: {why}); rerun make train-targets"
+            )
         lesion_ok = row.get("lesion_valid") == "1" and lesion.exists()
         sha = side.get("sha256", {})
         out.append(

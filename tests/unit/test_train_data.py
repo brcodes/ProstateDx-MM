@@ -46,7 +46,13 @@ def layout(tmp_path: Path) -> tuple[Path, Path, Path]:
     for i, k in enumerate(DEV_KEYS):
         passed = k != DEV_KEYS[2]
         (pre / f"{k}.json").write_text(
-            json.dumps({"qc": {"passed": passed}, "sha256": {"image": f"h{i}"}})
+            json.dumps(
+                {
+                    "qc": {"passed": passed},
+                    "sha256": {"image": f"h{i}"},
+                    "config": {"version": "9.9.9"},
+                }
+            )
         )
         if passed:
             for s in ("t2w", "adc", "hbv"):
@@ -77,8 +83,8 @@ def layout(tmp_path: Path) -> tuple[Path, Path, Path]:
     lesion[2, 12:16, 12:16] = 1
     _write(tgt / f"{DEV_KEYS[1]}_lesion.nii.gz", lesion)
     (tgt / "lesion_targets.csv").write_text(
-        "study_key,source,lesion_valid,lesion_voxels\n"
-        f"{DEV_KEYS[0]},,1,0\n{DEV_KEYS[1]},human_expert/resampled,1,16\n"
+        "study_key,source,lesion_valid,lesion_voxels,preprocess_version,image_sha256\n"
+        f"{DEV_KEYS[0]},,1,0,9.9.9,h0\n{DEV_KEYS[1]},human_expert/resampled,1,16,9.9.9,h1\n"
     )
     ms = tmp_path / "marksheet.csv"
     pd.DataFrame(rows, columns=list(EXPECTED_COLUMNS)).to_csv(ms, index=False)
@@ -94,6 +100,21 @@ def test_build_records_filters_and_reads_clinical(layout: tuple[Path, Path, Path
     assert np.isnan(r0.psa) and r1.psa == 6.0 and r1.y == 1
     # key 0 is listed as valid but has no file on disk -> no lesion target
     assert r0.lesion_path is None and r1.lesion_path is not None
+
+
+def test_targets_from_another_preprocessing_run_are_rejected(
+    layout: tuple[Path, Path, Path],
+) -> None:
+    pre, tgt, ms = layout
+    p = tgt / "lesion_targets.csv"
+    original = p.read_text()
+    p.write_text(original.replace(",h0", ",h0-old"))
+    with pytest.raises(ValueError, match="different preprocessed image"):
+        build_records(DEV_KEYS, pre, tgt, ms)
+    # a QC-passed study with no row at all (e.g. newly passing after a QC change)
+    p.write_text("\n".join(original.splitlines()[:2]) + "\n")
+    with pytest.raises(ValueError, match="row missing"):
+        build_records(DEV_KEYS, pre, tgt, ms)
 
 
 def test_missing_target_manifest_is_rejected(layout: tuple[Path, Path, Path]) -> None:

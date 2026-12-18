@@ -16,7 +16,7 @@ from prostatedx.preprocess.config import PREPROCESS_VERSION
 from prostatedx.preprocess.pipeline import preprocess_study
 from prostatedx.preprocess.sidecar import array_sha256
 
-GOLDEN_VERSION = "1.0.0"
+GOLDEN_VERSION = "1.1.0"  # 1.1.0: neutral fill outside the DWI FOV; this phantom is fully covered
 GOLDEN_IMAGE = "b3bb980170f9138df216196a37d146c24bc1182c5991158def8e2ace9179affd"
 GOLDEN_GLAND = "c7fa8c248dea2be4b8be345047877119617b69c49c8a61bd398291a5f54f6b3c"
 GOLDEN_START = [18, -29, 3]

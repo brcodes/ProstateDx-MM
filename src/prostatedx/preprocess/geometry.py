@@ -135,17 +135,24 @@ def slice_normal_cosine(image: sitk.Image) -> float:
     return float(abs(d[2, 2]))
 
 
-def coverage(moving: sitk.Image, reference: sitk.Image, roi: np.ndarray | None = None) -> float:
-    """Share of ``reference`` voxels inside ``moving``'s field of view.
+def inside_fov(
+    moving: sitk.Image, reference: sitk.Image, roi: np.ndarray | None = None
+) -> np.ndarray:
+    """Which ``reference`` voxel centres fall inside ``moving``'s field of view.
 
-    ``roi`` (optional) is a (z, y, x) bool array on the reference grid restricting the count.
+    A voxel is inside when its centre maps to a continuous index of ``moving`` within half a
+    voxel (+1e-3 tolerance) of the image, per axis. ``roi`` (optional, (z, y, x) bool on the
+    reference grid) restricts which voxels are tested. Returns a bool array: (z, y, x) on the
+    reference grid when ``roi`` is None, else one entry per ``roi`` voxel in ``np.argwhere``
+    order.
     """
     nx, ny, nz = reference.GetSize()
+    full = roi is None
     if roi is None:
         roi = np.ones((nz, ny, nx), dtype=bool)
     idx_zyx = np.argwhere(roi)
     if idx_zyx.size == 0:
-        return 0.0
+        return np.zeros((nz, ny, nx) if full else 0, dtype=bool)
     # reference voxel centres -> LPS -> moving continuous index (all x, y, z)
     d_ref = np.asarray(reference.GetDirection()).reshape(3, 3)
     pts = (
@@ -156,7 +163,16 @@ def coverage(moving: sitk.Image, reference: sitk.Image, roi: np.ndarray | None =
     ci = ((pts - np.asarray(moving.GetOrigin())) @ d_mov) / np.asarray(moving.GetSpacing())
     tol = 1e-3
     inside = np.all((ci >= -0.5 - tol) & (ci <= np.asarray(moving.GetSize()) - 0.5 + tol), axis=1)
-    return float(inside.mean())
+    return inside.reshape(nz, ny, nx) if full else inside
+
+
+def coverage(moving: sitk.Image, reference: sitk.Image, roi: np.ndarray | None = None) -> float:
+    """Share of ``reference`` voxels inside ``moving``'s field of view.
+
+    ``roi`` (optional) is a (z, y, x) bool array on the reference grid restricting the count.
+    """
+    inside = inside_fov(moving, reference, roi)
+    return float(inside.mean()) if inside.size else 0.0
 
 
 def central_roi(reference: sitk.Image, fraction: float = 0.5) -> np.ndarray:
