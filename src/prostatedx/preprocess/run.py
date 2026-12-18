@@ -403,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if n_bad else 0
 
     out.mkdir(parents=True, exist_ok=True)
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(3)
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + secrets.token_hex(3)
     run = {"run_id": run_id, "code": code_version()}
     started = time.monotonic()
     log.info("preprocess start", extra=log_fields(n=len(keys), out=str(out), run_id=run_id))
