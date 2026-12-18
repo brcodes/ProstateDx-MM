@@ -119,7 +119,11 @@ def _raw_with(ph, **changes) -> RawStudy:  # type: ignore[no-untyped-def]
         (PhantomSpec(), {"t2w": None}, "MISSING_T2W"),
         (PhantomSpec(dwi_fov_scale=0.4, dwi_center_offset_mm=(40.0, 0.0, 0.0)), {}, "FOV_MISMATCH"),
         (PhantomSpec(t2w_tilt_x_deg=50.0), {}, "NOT_AXIAL"),
-        (PhantomSpec(dwi_spacing_xyz=(2.0, 2.0, 5.0)), {}, "SLICE_TOO_THICK"),
+        (
+            PhantomSpec(dwi_spacing_xyz=(2.0, 2.0, 6.5), dwi_size_xyz=(64, 64, 12)),
+            {},
+            "SLICE_TOO_THICK",
+        ),
     ],
 )
 def test_qc_rejections(spec: PhantomSpec, changes: dict[str, object], code: str) -> None:
@@ -127,6 +131,41 @@ def test_qc_rejections(spec: PhantomSpec, changes: dict[str, object], code: str)
     res = preprocess_study(_raw_with(ph, **changes), gland_mask=ph.gland)
     assert not res.passed and code in res.qc.errors and res.image is None
     assert res.sidecar["qc"]["passed"] is False
+
+
+def test_dwi_thicker_than_pirads_but_usable_is_kept_with_a_warning() -> None:
+    ph = make_phantom(PhantomSpec(dwi_spacing_xyz=(2.0, 2.0, 5.0), dwi_size_xyz=(64, 64, 15)))
+    res = preprocess_study(ph.raw(), gland_mask=ph.gland)
+    assert res.passed, res.qc.errors
+    assert "SLICE_THICKER_THAN_PIRADS" in res.qc.warnings
+
+
+def test_partial_dwi_coverage_is_kept_and_filled_neutrally() -> None:
+    """DWI misses the gland's lower ~7 %: kept with a warning; uncovered ADC/HBV voxels -> 0."""
+    ph = make_phantom(PhantomSpec(dwi_center_offset_mm=(0.0, 0.0, 26.0)))
+    res = preprocess_study(ph.raw(), gland_mask=ph.gland)
+    assert res.passed and res.image is not None, res.qc.errors
+    assert "PARTIAL_DWI_COVERAGE" in res.qc.warnings
+    cov = res.sidecar["fov_coverage"]["adc"]
+    assert 0.85 <= cov < 0.99
+    filled = res.sidecar["dwi_fov_filled_fraction"]
+    assert filled["adc"] > 0 and filled["hbv"] > 0
+    # the lowest crop slices lie below the DWI field of view: inside the T2W field of view
+    # (centre of the crop) ADC and HBV are exactly 0 there, T2W is not; covered slices keep
+    # real contrast
+    centre = (slice(None), 0, slice(100, 156), slice(100, 156))
+    assert np.all(res.image[1:][centre] == 0.0)
+    assert np.any(res.image[0][centre[1:]] != 0.0)
+    assert res.image[1, -1].std() > 0.1
+    # z-score statistics come from covered voxels only (no spike of fake "restricted diffusion")
+    covered = res.image[1][res.image[1] != 0.0]
+    assert abs(float(covered.mean())) < 0.05
+
+
+def test_dwi_covering_too_little_of_the_gland_is_rejected() -> None:
+    ph = make_phantom(PhantomSpec(dwi_center_offset_mm=(0.0, 0.0, 40.0)))
+    res = preprocess_study(ph.raw(), gland_mask=ph.gland)
+    assert "FOV_MISMATCH" in res.qc.errors
 
 
 def test_qc_rejects_empty_gland_mask_nonfinite_and_unknown_adc_units() -> None:

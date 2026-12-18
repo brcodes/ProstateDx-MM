@@ -12,7 +12,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
-| WS2 | Imaging I/O, preprocessing, DICOM conformance | 50% | provisional | GATE 0 (images downloaded) | GATE 2 | `ws2-imaging` | 2026-12-17 |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-nd50o4` (QC cutoffs + robust runs) | 2026-12-18 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
@@ -41,8 +41,14 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   3.0×0.5×0.5, gland / two-pass / centre crop, clip + z-score, NIfTI + provenance sidecar,
   `make preprocess` CLI with QC table), hypothesis geometry tests, golden hash, synthetic
   DICOM↔MHA parity, ProstateX sequence-map stub (unverified). ADR-0009 (HBV/ADC/crop
-  conventions) accepted. Open: run on 3 → 30 → all studies; QC montages; gland-mask QC;
-  ProstateX real conformance test.
+  conventions) accepted. First real runs on the Mac (18 Dec 2026, v1.0.0): 3 then 30 studies,
+  28/30 passed (one DWI slice-thickness and one DWI-coverage failure). ADR-0011 (proposed):
+  QC cutoffs re-derived from PI-RADS v2.1 and PI-CAI practice (thickness error > 6 mm, DWI
+  gland coverage error < 85 %, PI-RADS deviations as warnings), neutral fill outside the DWI
+  field of view, and robust runs (failure isolation, atomic outputs, hash-verified resume,
+  per-study provenance, `make preprocess-verify`); `PREPROCESS_VERSION` 1.1.0. Open: full
+  v1.1.0 run on all studies (GATE 2 needs ≥ 98 % pass); QC montages; gland-mask QC; ProstateX
+  real conformance test.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
 - **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI

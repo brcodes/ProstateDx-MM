@@ -28,7 +28,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
+        preprocess preprocess-verify train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -99,6 +99,10 @@ publish-results:  ## run summary (aggregates only) -> results/<exp>/<run_id>/ fo
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	@test -n "$(RUN_DIR)" || (echo 'Usage: make publish-results RUN_DIR=runs/<experiment>/<run_id>  (relative to PROSTATEDX_DATA)' && exit 1)
 	$(RUN) python -m prostatedx.publish "$(RUN_PATH)" $(ARGS)
+
+preprocess-verify:  ## check preprocessed outputs against their sidecars (sizes + sha256); no processing
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.preprocess --verify $(ARGS)
 
 preprocess:  ## preprocess PI-CAI MHA -> $$DATA/preprocessed/v<ver> + qc_table.csv (ARGS="--limit 3", then 30, then all)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

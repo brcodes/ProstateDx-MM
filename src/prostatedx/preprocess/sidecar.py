@@ -22,7 +22,7 @@ import SimpleITK as sitk
 from prostatedx import __version__ as PACKAGE_VERSION  # noqa: N812
 from prostatedx.utils.test_lock import REPO_ROOT
 
-SIDECAR_SCHEMA = 1
+SIDECAR_SCHEMA = 2
 
 
 def array_sha256(arr: np.ndarray) -> str:
@@ -77,6 +77,30 @@ def geometry(img: sitk.Image) -> dict[str, Any]:
     }
 
 
+def file_sha256(path: Path, chunk: int = 1 << 20) -> str:
+    """sha256 of a file's bytes (streamed)."""
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while block := f.read(chunk):
+            h.update(block)
+    return h.hexdigest()
+
+
+def file_record(path: Path) -> dict[str, Any]:
+    """``{"file": name, "bytes": size, "sha256": digest}`` for a written or input file."""
+    return {"file": path.name, "bytes": path.stat().st_size, "sha256": file_sha256(path)}
+
+
+def write_json_atomic(path: Path, obj: Any) -> None:
+    """Write JSON via a temp file + fsync + rename, so readers never see a partial file."""
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    with tmp.open("w") as f:
+        f.write(json.dumps(obj, indent=1, sort_keys=True, default=str) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+
+
 def write_study(
     out_dir: Path,
     key: str,
@@ -85,18 +109,64 @@ def write_study(
     reference: sitk.Image,
     sidecar: dict[str, Any],
 ) -> dict[str, Path]:
-    """Write ``<key>_<name>.nii.gz`` per channel/mask (crop-grid geometry) and ``<key>.json``."""
+    """Write ``<key>_<name>.nii.gz`` per channel/mask (crop-grid geometry), then ``<key>.json``.
+
+    Crash-safe (ADR-0011): each NIfTI is written to a temp name and renamed into place, its
+    size and sha256 go into ``sidecar["files"]``, and the sidecar is written last, atomically.
+    The sidecar is the commit marker: a study is complete only if its sidecar exists and every
+    file it lists matches (:func:`verify_outputs`).
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
+    files: dict[str, dict[str, Any]] = {}
     for name, arr in {**channels, **masks}.items():
         img = sitk.GetImageFromArray(arr)
         img.CopyInformation(reference)
         p = out_dir / f"{key}_{name}.nii.gz"
-        sitk.WriteImage(img, str(p), useCompression=True)
+        tmp = out_dir / f".{key}_{name}.tmp-{os.getpid()}.nii.gz"
+        sitk.WriteImage(img, str(tmp), useCompression=True)
+        files[name] = {**file_record(tmp), "file": p.name}
+        tmp.replace(p)
         written[name] = p
+    sidecar["files"] = files
     p = out_dir / f"{key}.json"
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(sidecar, indent=1, sort_keys=True, default=str) + "\n")
-    tmp.replace(p)
+    write_json_atomic(p, sidecar)
     written["sidecar"] = p
     return written
+
+
+def verify_outputs(
+    out_dir: Path, key: str, config: dict[str, Any], *, check_hash: bool = True
+) -> tuple[bool, str]:
+    """Is ``key`` completely and correctly preprocessed in ``out_dir`` with ``config``?
+
+    Complete means: the sidecar parses, has the current schema and exactly this config (which
+    includes the preprocessing version), and, for a QC-passed study, every file listed under
+    ``files`` exists with the recorded size (and sha256 when ``check_hash``). A QC-failed study
+    is complete with its sidecar alone. Returns ``(ok, reason)``.
+    """
+    p = out_dir / f"{key}.json"
+    if not p.exists():
+        return False, "no sidecar"
+    try:
+        side = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return False, "unreadable sidecar"
+    if side.get("schema") != SIDECAR_SCHEMA:
+        return False, f"sidecar schema {side.get('schema')} != {SIDECAR_SCHEMA}"
+    if side.get("config") != json.loads(json.dumps(config, default=str)):
+        return False, "config or version changed"
+    if not side.get("qc", {}).get("passed", False):
+        return True, "qc failed (final)"
+    files = side.get("files") or {}
+    if not {"t2w", "adc", "hbv"} <= set(files):
+        return False, "sidecar lists no output files"
+    for name, rec in files.items():
+        f = out_dir / rec["file"]
+        if not f.exists():
+            return False, f"missing {name}"
+        if f.stat().st_size != rec["bytes"]:
+            return False, f"size mismatch {name}"
+        if check_hash and file_sha256(f) != rec["sha256"]:
+            return False, f"sha256 mismatch {name}"
+    return True, "complete"

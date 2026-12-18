@@ -73,6 +73,19 @@ def _center_start(image: sitk.Image, crop_zyx: tuple[int, int, int]) -> tuple[in
     return (out[0], out[1], out[2])
 
 
+def _outside_fov(dwi: sitk.Image, t2w: sitk.Image, grid: sitk.Image) -> sitk.Image:
+    """uint8 mask on ``grid`` (resampled T2W): 1 inside T2W's field of view but outside ``dwi``'s.
+
+    "Inside" is :func:`geometry.inside_fov` (voxel centre within half a voxel of the image), the
+    same test as the FOV-coverage QC. Voxels outside T2W's own field of view are 0 here: they
+    are padding in every channel alike and keep the existing behaviour.
+    """
+    out = geo.inside_fov(t2w, grid) & ~geo.inside_fov(dwi, grid)
+    img = sitk.GetImageFromArray(out.astype(np.uint8))
+    img.CopyInformation(grid)
+    return img
+
+
 def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, sitk.Image]:
     for code in raw.meta.get("io_issues", []):
         if code in _IO_CODES:
@@ -98,8 +111,13 @@ def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, s
         if not np.all(np.isfinite(arr)):
             qc.add(Reason.NON_FINITE, seq)
             continue
-        if img.GetSpacing()[2] > cfg.max_slice_thickness_mm + 1e-6:
-            qc.add(Reason.SLICE_TOO_THICK, f"{seq}: {img.GetSpacing()[2]:.2f} mm")
+        dz = img.GetSpacing()[2]
+        if dz > cfg.max_slice_thickness_mm + 1e-6:
+            qc.add(Reason.SLICE_TOO_THICK, f"{seq}: {dz:.2f} mm")
+        else:
+            pirads = cfg.pirads_t2w_thickness_mm if seq == "t2w" else cfg.pirads_dwi_thickness_mm
+            if dz > pirads + 0.05:  # tolerance for rounded DICOM spacing
+                qc.add(Reason.SLICE_THICKER_THAN_PIRADS, f"{seq}: {dz:.2f} mm")
         if float(arr.max()) == float(arr.min()):
             qc.add(Reason.CONSTANT_IMAGE, seq)
         present[seq] = sitk.Cast(img, sitk.sitkFloat32)
@@ -200,6 +218,8 @@ def preprocess_study(
         side["fov_coverage"][seq] = round(cov, 4)
         if cov < cfg.min_fov_coverage:
             qc.add(Reason.FOV_MISMATCH, f"{seq}: {cov:.3f}")
+        elif cov < cfg.warn_fov_coverage:
+            qc.add(Reason.PARTIAL_DWI_COVERAGE, f"{seq}: {cov:.3f}")
     if not qc.passed:
         return done()
 
@@ -214,12 +234,20 @@ def preprocess_study(
         k: geo.resample_to_spacing(m, cfg.spacing_zyx, geo.NEAREST) for k, m in masks_t2.items()
     }
     grid = vols["t2w"]
+    # voxels inside the T2W field of view but outside ADC/HBV's: filled neutrally (ADR-0011)
+    outside_dwi = {seq: _outside_fov(src, t2w, grid) for seq, src in (("adc", adc), ("hbv", hbv))}
 
     def crop_all(start: tuple[int, int, int]) -> tuple[np.ndarray, list[NormStats]]:
         chans, stats = [], []
         for seq in SEQUENCES:
             arr = sitk.GetArrayFromImage(geo.crop_at(vols[seq], start, cfg.crop_zyx))
-            z, st = clip_zscore(arr, cfg.clip_percentiles)
+            valid = None
+            if seq in outside_dwi:
+                # GetArrayFromImage (a copy): a view of a temporary image would dangle
+                valid = (
+                    sitk.GetArrayFromImage(geo.crop_at(outside_dwi[seq], start, cfg.crop_zyx)) == 0
+                )
+            z, st = clip_zscore(arr, cfg.clip_percentiles, valid)
             chans.append(z)
             stats.append(st)
         return np.stack(chans), stats
@@ -278,6 +306,10 @@ def preprocess_study(
         qc.add(Reason.CONSTANT_IMAGE, str(e))
         return done()
     ref = geo.crop_at(grid, start, cfg.crop_zyx)
+    side["dwi_fov_filled_fraction"] = {
+        seq: round(float(sitk.GetArrayFromImage(geo.crop_at(m, start, cfg.crop_zyx)).mean()), 5)
+        for seq, m in outside_dwi.items()
+    }
     masks = {
         k: sitk.GetArrayFromImage(geo.crop_at(m, start, cfg.crop_zyx)).astype(np.uint8)
         for k, m in masks_rs.items()
