@@ -62,14 +62,18 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
    cutoffs.
 5. **Robust runs** (what production imaging pipelines do):
    - *Failure isolation:* one study raising becomes a `PROCESSING_ERROR` row plus
-     `errors/<key>.json` (traceback); the run continues and exits non-zero at the end. A worker
-     process dying (e.g. out of memory) records every unfinished study the same way.
+     `errors/<key>.json` (traceback); the run continues and exits non-zero at the end. If a
+     worker process dies (e.g. out of memory), the pool is rebuilt and unfinished studies are
+     resubmitted; studies that were in flight (`.inflight/<key>` marker) are suspects, and one
+     whose worker dies twice is recorded as an error, so one bad study cannot stall the night.
    - *Atomic, idempotent outputs:* NIfTIs are written to temp names and renamed; the sidecar is
      written last (fsync + rename) and is the commit marker. Reprocessing a study removes its
      old sidecar first.
    - *Verified resume:* a study is skipped only if its sidecar parses, has the current schema
      and exactly the current config (incl. version), and every listed output exists with the
-     recorded size and sha256. Anything else is reprocessed. `--fast-resume` checks sizes only;
+     recorded size and sha256, and the input files on disk still match the recorded names and
+     sizes (so a study that failed for a missing input is redone once the input appears).
+     Anything else is reprocessed. `--fast-resume` checks sizes only;
      `--verify` (`make preprocess-verify`) checks without processing. QC-failed studies are
      final for a given config; changing a cutoff changes the config, so they are re-run.
    - *Incremental record:* `qc_progress.csv` gets one flushed line per finished study;
@@ -102,4 +106,7 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
   lower. Report results by `PARTIAL_DWI_COVERAGE` and `SLICE_THICKER_THAN_PIRADS` strata.
 - The serving QC gate gets the same cutoffs (one code path, hard rule 8): fewer 422s.
 - `v1.0.0` outputs are stale; the default output folder is now `preprocessed/v1.1.0`.
+- Lesion targets record the preprocessing version they were built on (`TARGETS_VERSION` 1.1.0,
+  `targets/v1.1.0`), and training refuses a QC-passed study whose target row is missing or from
+  another version, so studies newly passing QC can't train without lesion supervision.
 - Not handled: two runs writing the same folder at once (no lock file; run one at a time).

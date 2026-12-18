@@ -170,3 +170,33 @@ def test_dwi_fov_edge_band_is_filled_not_blended() -> None:
     )
     in_t2w = geo.inside_fov(t2w, grid)
     np.testing.assert_allclose(w[in_t2w & ~mask], 1.0, atol=1e-3)
+
+
+def test_worker_death_restarts_pool_and_isolates_the_killer(tmp_path: Path) -> None:
+    from tests.unit._pool_helpers import KILLER, die_on_killer
+
+    keys = [f"99999{i}_199999{i}" for i in range(8)]
+    assert KILLER in keys
+    rows: list[dict[str, Any]] = []
+    cli._run_pool(keys, 2, {}, rows.append, tmp_path, {"run_id": "t"}, fn=die_on_killer)
+    by_key = {r["study_key"]: r for r in rows}
+    assert set(by_key) == set(keys) and len(rows) == len(keys)  # every study exactly once
+    assert by_key[KILLER]["errors"] == "PROCESSING_ERROR"
+    assert "died" in by_key[KILLER]["warnings"]
+    assert all(by_key[k]["passed"] is True for k in keys if k != KILLER)
+    assert (tmp_path / "errors" / f"{KILLER}.json").exists()
+    assert not (tmp_path / ".inflight").exists()
+
+
+def test_changed_inputs_trigger_reprocessing(archive: tuple[list[str], Path]) -> None:
+    """A study that failed QC for a missing gland mask is redone once the mask appears."""
+    args, out = archive
+    gl = Path(args[3])
+    mask = gl / f"{GOOD}.nii.gz"
+    hidden = mask.with_suffix(".hidden")
+    mask.rename(hidden)
+    assert cli.main(args) == 0
+    assert _table(out)[GOOD]["errors"] == "GLAND_MASK_MISSING"
+    hidden.rename(mask)
+    assert cli.main(args) == 0
+    assert _table(out)[GOOD]["passed"] == "True"

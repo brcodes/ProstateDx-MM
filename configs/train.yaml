@@ -14,7 +14,7 @@ seed: 20261217
 data:
   source: preprocessed            # preprocessed (WS2 outputs) | synthetic
   preprocessed_dir: ${paths.data}/preprocessed/v1.1.0
-  targets_dir: ${paths.data}/targets/v1.0.0
+  targets_dir: ${paths.data}/targets/v1.1.0
   marksheet: ${paths.data}/picai_labels/clinical_information/marksheet.csv
   val_fold: 0                     # development fold 0-3 held out (out-of-fold); null = refit on all 4
   batch_size: 8                   # PI-CAI U-Net baseline

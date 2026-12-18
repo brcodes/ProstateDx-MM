@@ -73,10 +73,13 @@ output `$DATA/preprocessed/v<version>/`.
 
 Robustness (ADR-0011): a study that raises is recorded (`PROCESSING_ERROR`,
 `errors/<key>.json`) and the run goes on; the command exits non-zero if any study raised, and
-re-running the same command retries only those. Outputs are written to temp names and renamed,
+re-running the same command retries only those. A worker process that dies (e.g. out of memory)
+is replaced and the unfinished studies resubmitted; a study whose worker dies twice is recorded
+as an error. Outputs are written to temp names and renamed,
 sidecar last, so an interrupted run (Ctrl-C, sleep, power loss) never leaves a half-written
 study that looks finished. A re-run skips a study only if its sidecar has the current config and
-version and every output file matches its recorded size and sha256 (`--fast-resume`: sizes
+version, every output file matches its recorded size and sha256, and the input files still
+match the recorded names and sizes (`--fast-resume`: sizes
 only; `--overwrite`: redo everything). Files: `qc_table.csv` (whole folder, rebuilt at the end),
 `qc_progress.csv` (one line per finished study, appended as it goes), `runs/<run_id>.json`
 (config, code SHA, counts, duration per run). Workers use `spawn` and are recycled every 50

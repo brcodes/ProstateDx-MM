@@ -26,11 +26,12 @@ import csv
 import json
 import multiprocessing
 import secrets
+import shutil
 import sys
 import time
 import traceback
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from datetime import UTC, datetime
@@ -158,6 +159,7 @@ def process_one(
     overwrite: bool = False,
     run: dict[str, Any] | None = None,
     check_hash: bool = True,
+    inflight: Path | None = None,
 ) -> dict[str, Any]:
     """Preprocess one study unless it is verified complete; returns its QC-table row.
 
@@ -165,12 +167,17 @@ def process_one(
     an ``errors/<key>.json`` record (with traceback), and the study is retried on the next run.
     """
     err_path = out / "errors" / f"{key}.json"
+    marker = None if inflight is None else inflight / key
     try:
+        if marker is not None:
+            marker.touch()
         if not overwrite:
             ok, _ = verify_outputs(out, key, PreprocessConfig().to_dict(), check_hash=check_hash)
             if ok:
-                err_path.unlink(missing_ok=True)
-                return _row(key, json.loads((out / f"{key}.json").read_text()))
+                side = json.loads((out / f"{key}.json").read_text())
+                if _inputs_unchanged(side, images, glands, key):
+                    err_path.unlink(missing_ok=True)
+                    return _row(key, side)
         row = _process(key, images, glands, out, run or {})
         err_path.unlink(missing_ok=True)
         return row
@@ -179,6 +186,103 @@ def process_one(
         log.error("preprocess failed", extra=log_fields(study=key, error=detail[:300]))
         _write_error(out, key, detail, traceback.format_exc(), run or {})
         return _error_row(key, detail)
+    finally:
+        if marker is not None:
+            marker.unlink(missing_ok=True)
+
+
+def _inputs_unchanged(side: dict[str, Any], images: Path, glands: Path, key: str) -> bool:
+    """Do the input files on disk still match (names and sizes) those the sidecar recorded?
+
+    Catches inputs that appeared, vanished or were replaced since the study was processed, e.g.
+    a run started before an unzip or the gland masks finished (a missing input is otherwise a
+    final QC failure). Sizes only, so the check is cheap; content is hashed in the sidecar.
+    """
+    recorded = {k: v.get("bytes") for k, v in (side.get("input_files") or {}).items()}
+    current = {s: p.stat().st_size for s, p in study_paths(images, key).items() if p.exists()}
+    g = glands / f"{key}.nii.gz"
+    if g.exists():
+        current["gland"] = g.stat().st_size
+    return recorded == current
+
+
+#: A study whose worker died this many times is recorded as an error (and retried next run).
+MAX_WORKER_DEATHS = 2
+
+
+def _run_pool(
+    keys: list[str],
+    workers: int,
+    kw: dict[str, Any],
+    record: Callable[[dict[str, Any]], None],
+    out: Path,
+    run: dict[str, Any],
+    fn: Callable[..., dict[str, Any]] = process_one,
+) -> None:
+    """Process ``keys`` in worker processes (``fn`` = :func:`process_one`); survive workers dying.
+
+    Workers use ``spawn``, not ``fork``: SimpleITK runs threads, and fork() of a multi-threaded
+    process can deadlock a child. They are recycled every 50 studies to bound memory growth. If a
+    worker dies (e.g. killed for memory), the pool is rebuilt and the unfinished studies are
+    resubmitted; only studies that were in flight (``.inflight/<key>`` marker) are counted as
+    suspects, and a study whose worker died ``MAX_WORKER_DEATHS`` times is recorded as an error.
+    """
+    inflight = out / ".inflight"
+    deaths: Counter[str] = Counter()
+    pending = list(keys)
+    while pending:
+        shutil.rmtree(inflight, ignore_errors=True)
+        inflight.mkdir(parents=True)
+        finished: set[str] = set()
+        with ProcessPoolExecutor(
+            workers, mp_context=multiprocessing.get_context("spawn"), max_tasks_per_child=50
+        ) as ex:
+            futs = {ex.submit(fn, k, inflight=inflight, **kw): k for k in pending}
+            try:
+                for fut in as_completed(futs):
+                    try:
+                        row = fut.result()
+                    except BrokenProcessPool:
+                        break
+                    record(row)
+                    finished.add(futs[fut])
+            except KeyboardInterrupt:
+                # stop now: queued studies are cancelled; finished ones are on disk and a
+                # re-run resumes after them
+                ex.shutdown(wait=False, cancel_futures=True)
+                raise
+            # keep results that completed before the pool broke
+            for fut, k in futs.items():
+                done_ok = fut.done() and not fut.cancelled() and fut.exception() is None
+                if k not in finished and done_ok:
+                    record(fut.result())
+                    finished.add(k)
+        pending = [k for k in pending if k not in finished]
+        if not pending:
+            break
+        suspects = {p.name for p in inflight.iterdir()} & set(pending)
+        log.error(
+            "worker process died; restarting the pool",
+            extra=log_fields(remaining=len(pending), suspects=sorted(suspects)),
+        )
+        for k in suspects:
+            deaths[k] += 1
+            if deaths[k] >= MAX_WORKER_DEATHS:
+                detail = f"worker process died {deaths[k]} times on this study (out of memory?)"
+                _write_error(out, k, detail, "", run)
+                record(_error_row(k, detail))
+                pending.remove(k)
+        if not suspects:
+            # cannot tell which study killed the worker: charge every unfinished one, so the
+            # loop always terminates
+            for k in list(pending):
+                deaths[k] += 1
+                if deaths[k] >= MAX_WORKER_DEATHS:
+                    detail = "worker pool died repeatedly; study not finished"
+                    _write_error(out, k, detail, "", run)
+                    record(_error_row(k, detail))
+                    pending.remove(k)
+    shutil.rmtree(inflight, ignore_errors=True)
 
 
 def _collect_table(out: Path, cfg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -279,7 +383,6 @@ def main(argv: list[str] | None = None) -> int:
     progress = out / "qc_progress.csv"
     new_file = not progress.exists()
     rows: list[dict[str, Any]] = []
-    crashed: list[str] = []
     with progress.open("a", newline="") as pf:
         pw = csv.DictWriter(pf, fieldnames=("run_id", *QC_COLUMNS))
         if new_file:
@@ -310,36 +413,7 @@ def main(argv: list[str] | None = None) -> int:
             "check_hash": check_hash,
         }
         if args.workers > 1:
-            # spawn, not fork: SimpleITK runs threads, and fork() of a multi-threaded process
-            # can deadlock a child; workers are recycled to bound memory growth
-            with ProcessPoolExecutor(
-                args.workers,
-                mp_context=multiprocessing.get_context("spawn"),
-                max_tasks_per_child=50,
-            ) as ex:
-                futs = {ex.submit(process_one, k, **kw): k for k in keys}
-                try:
-                    for fut in as_completed(futs):
-                        record(fut.result())
-                except BrokenProcessPool:
-                    # a worker died (e.g. killed for memory). Keep results that did finish;
-                    # every other study is recorded as an error and retried on the next run.
-                    done = {r["study_key"] for r in rows}
-                    for fut, k in futs.items():
-                        finished = fut.done() and not fut.cancelled()
-                        if k not in done and finished and fut.exception() is None:
-                            record(fut.result())
-                            done.add(k)
-                    crashed = [k for k in keys if k not in done]
-                    for k in crashed:
-                        detail = "worker process died (out of memory?) before this study finished"
-                        _write_error(out, k, detail, "", run)
-                        record(_error_row(k, detail))
-                except KeyboardInterrupt:
-                    # stop now: queued studies are cancelled; finished ones are on disk and a
-                    # re-run resumes after them
-                    ex.shutdown(wait=False, cancel_futures=True)
-                    raise
+            _run_pool(keys, args.workers, kw, record, out, run)
         else:
             for k in keys:
                 record(process_one(k, **kw))
