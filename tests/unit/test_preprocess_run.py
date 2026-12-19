@@ -338,6 +338,34 @@ def test_hang_before_marker_stops_the_run_and_kills_workers(
         pytest.fail("worker still running after the run stopped")
 
 
+def test_worker_that_will_not_exit_at_shutdown_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bounded shutdown join is live: a pool whose manager thread cannot finish (a worker
+    that never exits) raises instead of returning or hanging."""
+    import threading
+
+    from tests.unit._pool_helpers import report_pid
+
+    monkeypatch.setattr(cli, "KILL_GRACE_S", 0.3)
+    real_join = threading.Thread.join
+
+    def stuck_join(self: threading.Thread, timeout: float | None = None) -> None:
+        if timeout is not None and "ExecutorManagerThread" in type(self).__name__:
+            return  # pretend the manager is still joining a stuck worker
+        real_join(self, timeout)
+
+    monkeypatch.setattr(threading.Thread, "join", stuck_join)
+    real_alive = threading.Thread.is_alive
+
+    def stuck_alive(self: threading.Thread) -> bool:
+        return "ExecutorManagerThread" in type(self).__name__ or real_alive(self)
+
+    monkeypatch.setattr(threading.Thread, "is_alive", stuck_alive)
+    with pytest.raises(cli.PoolStalledError, match="did not exit at pool shutdown"):
+        cli._pool_round(["999990_1999990"], 1, {}, lambda r: None, tmp_path / "f", report_pid)
+
+
 def test_main_records_unkillable_studies_and_exits_stopped(
     archive: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

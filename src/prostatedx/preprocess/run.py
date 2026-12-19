@@ -435,6 +435,7 @@ def _pool_round(
     # Not a `with` block: its exit joins the workers, which would hang on an unkillable one.
     ex = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))
     procs: dict[int, Any] = {}  # every worker process this pool started (pid -> Process)
+    manager: Any = None
     futs: dict[Future[dict[str, Any]], str] = {}
     killed_at: dict[str, float] = {}
 
@@ -451,11 +452,14 @@ def _pool_round(
 
     try:
         futs = {ex.submit(fn, k, inflight=inflight, **kw): k for k in batch}
+        # private but stable executor attributes: the only handles on its worker processes and
+        # its manager thread (shutdown() clears both, so keep our own references)
+        manager = getattr(ex, "_executor_manager_thread", None)
+        procs.update(getattr(ex, "_processes", None) or {})
         waiting = set(futs)
         last_beat = last_event = time.monotonic()
         while waiting and not broke:
             done, waiting = wait(waiting, timeout=POLL_S, return_when=FIRST_COMPLETED)
-            # private but stable executor attribute: the only handle on its worker processes
             procs.update(getattr(ex, "_processes", None) or {})
             if done:
                 last_event = time.monotonic()
@@ -492,8 +496,8 @@ def _pool_round(
     # = shutdown(wait=True) with a time limit: the executor's manager thread joins the workers
     # and exits. (Not Process.join/is_alive here: the manager thread reaps the workers, and a
     # second waiter's is_alive() then reports a reaped worker as alive.)
+    procs.update(getattr(ex, "_processes", None) or {})
     ex.shutdown(wait=False)
-    manager = getattr(ex, "_executor_manager_thread", None)  # private but stable
     if manager is not None:
         manager.join(KILL_GRACE_S)
         if manager.is_alive():
