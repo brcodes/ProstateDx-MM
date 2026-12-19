@@ -60,7 +60,7 @@ make data-facts        # marksheet profile, fold composition, sequence inventory
 make labels-flow       # check case labels (dev folds) + write the study flow into docs/LABELS.md (after GATE 0)
 make clinical-baseline # clinical-only LR + PSAD rules, folds 0–3 CV → $PROSTATEDX_DATA/runs (clean tree; ARGS="--experiment scratch" otherwise)
 make publish-results RUN_DIR=runs/<experiment>/<run_id>  # aggregates of an official run -> results/<exp>/<run_id>/ (ARGS="--dry-run"); then a RESULTS.md entry, one commit
-make preprocess        # preprocess locally: ARGS="--limit 3", then 30, then all (+ --workers 4); writes NIfTI + sidecars + qc_table.csv; resumable (ADR-0011)
+make preprocess        # preprocess locally: ARGS="--limit 3", then 30, then all (+ --workers 4); writes NIfTI + sidecars + qc_table.csv; resumable; per-study timeout --study-timeout 600 (ADR-0011)
 make preprocess-verify # check every preprocessed study against its sidecar (sizes + sha256), no processing
 make train-targets     # lesion targets on the crop grid, dev folds only (after preprocess)
 make train-smoke       # CPU fast_dev_run on synthetic data (experiment=scratch)

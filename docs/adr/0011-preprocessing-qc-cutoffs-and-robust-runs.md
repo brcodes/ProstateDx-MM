@@ -67,6 +67,18 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
      flight (`.inflight/<key>` markers) are re-run one at a time so only the culprit is charged,
      and a study whose worker dies twice is recorded as an error, so one bad study cannot stall
      the night or take healthy neighbours down with it.
+   - *Hang watchdog:* every study has a time limit (`--study-timeout`, default 600 s, about
+     100× a normal study). The worker of a study past it is killed, which is handled like any
+     worker death; a study that times out again when re-run alone is recorded as
+     `PROCESSING_TIMEOUT` (distinct from `PROCESSING_ERROR`, never dropped, retried on the next
+     run); only a study identified alone or by its own timeout is charged. If the pool stops
+     making progress (a killed worker survives 60 s, no study finishes for the timeout + 60 s,
+     or workers won't exit at shutdown; typically uninterruptible I/O), the run kills every
+     worker and stops loudly (exit code 3, `stopped` in the run summary) rather than wait
+     forever. The watchdog only signals this pool's own worker processes, and a lock on
+     `<out>/.lock` refuses a second run on the same folder (exit code 4). A
+     `preprocess heartbeat` log line every 60 s shows the run is alive. All runs use
+     isolated workers, `--workers 1` included; `--in-process` is for debugging only.
    - *Atomic, idempotent outputs:* NIfTIs are written to temp names and renamed; the sidecar is
      written last (fsync + rename) and is the commit marker. Reprocessing a study removes its
      old sidecar first.
