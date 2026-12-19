@@ -13,26 +13,32 @@ Outputs under ``--out-dir``: ``<key>_{t2w,adc,hbv,gland}.nii.gz`` + ``<key>.json
 studies finish), ``errors/<key>.json`` (studies that raised) and ``runs/<run_id>.json``.
 
 Run robustness (ADR-0011): one study raising does not stop the run (it is recorded as
-``PROCESSING_ERROR`` and retried next time); outputs are written atomically with the sidecar
-last; a re-run skips only studies verified complete (sidecar with the current config and
-version, every output file present with its recorded size and sha256); ``--verify`` checks
-without processing.
+``PROCESSING_ERROR`` and retried next time); a study that runs longer than ``--study-timeout``
+has its worker killed and, after a second attempt alone, is recorded as ``PROCESSING_TIMEOUT``;
+a heartbeat line is logged every minute while studies are in flight; outputs are written
+atomically with the sidecar last; a re-run skips only studies verified complete (sidecar
+with the current config and version, every output file present with its recorded size and
+sha256); ``--verify`` checks without processing. ``--in-process`` (debugging only) runs
+studies in this process with none of these protections.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import json
 import multiprocessing
+import os
 import secrets
 import shutil
+import signal
 import sys
 import time
 import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from datetime import UTC, datetime
 from pathlib import Path
@@ -87,13 +93,13 @@ def _row(key: str, side: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _error_row(key: str, detail: str) -> dict[str, Any]:
+def _error_row(key: str, detail: str, reason: Reason = Reason.PROCESSING_ERROR) -> dict[str, Any]:
     return {
         **{c: "" for c in QC_COLUMNS},
         "study_key": key,
         "fold4_locked": is_locked_study(key),
         "passed": False,
-        "errors": str(Reason.PROCESSING_ERROR),
+        "errors": str(reason),
         "warnings": detail[:200],
     }
 
@@ -141,12 +147,20 @@ def _process(
     return _row(key, res.sidecar)
 
 
-def _write_error(out: Path, key: str, detail: str, tb: str, run: dict[str, Any]) -> None:
-    """Record a study that raised (``errors/<key>.json``); best effort, never raises."""
+def _write_error(
+    out: Path,
+    key: str,
+    detail: str,
+    tb: str,
+    run: dict[str, Any],
+    reason: Reason = Reason.PROCESSING_ERROR,
+) -> None:
+    """Record a study that did not finish (``errors/<key>.json``); best effort, never raises."""
     p = out / "errors" / f"{key}.json"
+    rec = {"study_key": key, "reason": str(reason), "error": detail, "traceback": tb, "run": run}
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(p, {"study_key": key, "error": detail, "traceback": tb, "run": run})
+        write_json_atomic(p, rec)
     except OSError:
         log.error("could not write error record", extra=log_fields(study=key))
 
@@ -170,7 +184,10 @@ def process_one(
     marker = None if inflight is None else inflight / key
     try:
         if marker is not None:
-            marker.touch()
+            # start record for the parent's timeout watchdog: which process, since when
+            # time.monotonic() is system-wide (not per process) on Linux and macOS, and immune to
+            # wall-clock jumps
+            marker.write_text(json.dumps({"pid": os.getpid(), "started": time.monotonic()}))
         if not overwrite:
             ok, _ = verify_outputs(out, key, PreprocessConfig().to_dict(), check_hash=check_hash)
             if ok:
@@ -206,8 +223,16 @@ def _inputs_unchanged(side: dict[str, Any], images: Path, glands: Path, key: str
     return recorded == current
 
 
-#: A study whose worker died this many times is recorded as an error (and retried next run).
+#: A study whose worker died (or was killed for a timeout) this many times is recorded as an
+#: error, and retried on the next run.
 MAX_WORKER_DEATHS = 2
+#: Default per-study wall-clock limit (s). Real studies take seconds (~2 s per study per worker
+#: on the Mac mini); this is ~100x that, so only a hung study reaches it.
+DEFAULT_STUDY_TIMEOUT_S = 600.0
+#: Seconds between heartbeat log lines while a pool is working.
+HEARTBEAT_S = 60.0
+#: Seconds between checks of in-flight studies against the timeout.
+POLL_S = 5.0
 #: Studies per worker before its pool is replaced by a fresh one (bounds memory growth).
 STUDIES_PER_WORKER = 50
 
@@ -220,45 +245,71 @@ def _run_pool(
     out: Path,
     run: dict[str, Any],
     fn: Callable[..., dict[str, Any]] = process_one,
+    timeout_s: float | None = DEFAULT_STUDY_TIMEOUT_S,
 ) -> None:
-    """Process ``keys`` in worker processes (``fn`` = :func:`process_one`); survive workers dying.
+    """Process ``keys`` in worker processes (``fn`` = :func:`process_one`); survive workers dying
+    or hanging.
 
     Workers use ``spawn``, not ``fork``: SimpleITK runs threads, and fork() of a multi-threaded
     process can deadlock a child. To bound memory growth, each pool gets at most
     ``STUDIES_PER_WORKER`` studies per worker and is then replaced by a fresh one. (Not
     ``max_tasks_per_child``: on Python 3.12 the executor stops replacing retired workers once
     all of them have retired, so the run hangs forever after ``workers x max_tasks_per_child``
-    studies; CPython gh-115634, fixed in 3.13 only. A 4-worker run stalled at study 200.) If a
-    worker dies (e.g. killed for memory), the pool is rebuilt: the studies that were in flight
-    (``.inflight/<key>`` markers; the executor kills every worker, so innocent neighbours are
-    among them) are re-run one at a time in a single-worker pool, where a death identifies the
-    culprit, and the rest continue at full width. A study whose worker died
-    ``MAX_WORKER_DEATHS`` times is recorded as an error.
+    studies; CPython gh-115634, fixed in 3.13 only. A 4-worker run stalled at study 200.)
+
+    A study running longer than ``timeout_s`` seconds (elapsed time; ``None`` = no limit) has its
+    worker process killed, which breaks the pool like any worker death. If a worker dies, the
+    pool is rebuilt: the studies that were in flight (``.inflight/<key>`` markers; the executor
+    kills every worker, so innocent neighbours are among them) are re-run one at a time in a
+    single-worker pool, where a death or timeout identifies the culprit, and the rest continue
+    at full width. A study charged ``MAX_WORKER_DEATHS`` times is recorded as
+    ``PROCESSING_TIMEOUT`` (if its last attempt timed out) or ``PROCESSING_ERROR``, with
+    ``errors/<key>.json``; it is never dropped, and the next run retries it.
     """
     inflight = out / ".inflight"
     deaths: Counter[str] = Counter()
+    timeouts: Counter[str] = Counter()
+    last_timed_out: set[str] = set()
     pending = list(keys)
     isolate: list[str] = []  # suspects of a worker death, re-run one at a time
 
-    def give_up(k: str, detail: str) -> None:
-        _write_error(out, k, detail, "", run)
-        record(_error_row(k, detail))
+    def charge(k: str, timed_out: bool) -> None:
+        deaths[k] += 1
+        if timed_out:
+            timeouts[k] += 1
+            last_timed_out.add(k)
+        else:
+            last_timed_out.discard(k)
+
+    def give_up(k: str) -> None:
+        if k in last_timed_out:
+            reason = Reason.PROCESSING_TIMEOUT
+            detail = (
+                f"exceeded the {timeout_s:g} s study timeout on {timeouts[k]} of "
+                f"{deaths[k]} attempts (worker killed)"
+            )
+        else:
+            reason = Reason.PROCESSING_ERROR
+            detail = f"worker process died {deaths[k]} times on this study"
+        log.error("study failed", extra=log_fields(study=k, reason=str(reason), error=detail))
+        _write_error(out, k, detail, "", run, reason)
+        record(_error_row(k, detail, reason))
 
     while pending or isolate:
         solo = bool(isolate)
         batch = isolate if solo else pending[: workers * STUDIES_PER_WORKER]
-        finished, broke, suspects = _pool_round(
-            batch, 1 if solo else workers, kw, record, inflight, fn
+        finished, broke, suspects, timed_out = _pool_round(
+            batch, 1 if solo else workers, kw, record, inflight, fn, timeout_s
         )
         if solo:
             isolate = [k for k in isolate if k not in finished]
             if broke:
                 # one study in flight at a time: the suspect is the killer
-                culprit = sorted(suspects & set(isolate)) or isolate[:1]
+                culprit = sorted((suspects | timed_out) & set(isolate)) or isolate[:1]
                 for k in culprit:
-                    deaths[k] += 1
+                    charge(k, k in timed_out)
                     if deaths[k] >= MAX_WORKER_DEATHS:
-                        give_up(k, f"worker process died {deaths[k]} times on this study")
+                        give_up(k)
                         isolate.remove(k)
             continue
         pending = [k for k in pending if k not in finished]
@@ -266,16 +317,59 @@ def _run_pool(
             continue
         # studies in flight when a worker died (the pool kills every worker, so innocent
         # neighbours are suspects too): re-run them alone, so only the culprit is charged
-        moved = sorted(suspects & set(pending)) or pending[:1]
+        moved = sorted((suspects | timed_out) & set(pending)) or pending[:1]
         log.error(
-            "worker process died; re-running the in-flight studies one at a time",
-            extra=log_fields(remaining=len(pending), suspects=moved),
+            "worker process died or was killed; re-running the in-flight studies one at a time",
+            extra=log_fields(remaining=len(pending), suspects=moved, timed_out=sorted(timed_out)),
         )
         for k in moved:
-            deaths[k] += 1
+            charge(k, k in timed_out)
         isolate = moved
         pending = [k for k in pending if k not in moved]
     shutil.rmtree(inflight, ignore_errors=True)
+
+
+def _read_marker(p: Path) -> tuple[int, float] | None:
+    """(pid, start time) from an in-flight marker, or ``None`` if not (yet) readable."""
+    try:
+        m = json.loads(p.read_text())
+        return int(m["pid"]), float(m["started"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None  # vanished (study finished) or being written: look again next poll
+
+
+def _kill_hung(inflight: Path, timeout_s: float, already: set[str]) -> set[str]:
+    """Kill the worker of every in-flight study older than ``timeout_s``; returns their keys."""
+    hung: set[str] = set()
+    now = time.monotonic()
+    for p in inflight.iterdir():
+        m = _read_marker(p)
+        if p.name in already or m is None or now - m[1] <= timeout_s:
+            continue
+        pid, started = m
+        log.error(
+            "study timed out; killing its worker",
+            extra=log_fields(study=p.name, elapsed_s=round(now - started), timeout_s=timeout_s),
+        )
+        with contextlib.suppress(ProcessLookupError):  # exited on its own meanwhile
+            os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        hung.add(p.name)
+    return hung
+
+
+def _heartbeat(inflight: Path, n_done: int, n_batch: int) -> None:
+    """Log that the run is alive: studies finished in this pool, in flight, oldest age."""
+    now = time.monotonic()
+    ages = [now - m[1] for p in inflight.iterdir() if (m := _read_marker(p)) is not None]
+    log.info(
+        "preprocess heartbeat",
+        extra=log_fields(
+            pool_done=n_done,
+            pool_size=n_batch,
+            in_flight=len(ages),
+            oldest_in_flight_s=round(max(ages)) if ages else 0,
+        ),
+    )
 
 
 def _pool_round(
@@ -285,24 +379,42 @@ def _pool_round(
     record: Callable[[dict[str, Any]], None],
     inflight: Path,
     fn: Callable[..., dict[str, Any]],
-) -> tuple[set[str], bool, set[str]]:
-    """One worker pool over ``batch``: returns (finished keys, pool broke, in-flight keys)."""
+    timeout_s: float | None = None,
+) -> tuple[set[str], bool, set[str], set[str]]:
+    """One worker pool over ``batch``.
+
+    Returns (finished keys, pool broke, keys in flight at the end, keys killed for a timeout).
+    """
     shutil.rmtree(inflight, ignore_errors=True)
     inflight.mkdir(parents=True)
     finished: set[str] = set()
+    timed_out: set[str] = set()
     broke = False
     # no max_tasks_per_child: it hangs on Python 3.12 (see _run_pool); _run_pool recycles pools
     with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as ex:
-        futs = {ex.submit(fn, k, inflight=inflight, **kw): k for k in batch}
+        futs: dict[Future[dict[str, Any]], str] = {
+            ex.submit(fn, k, inflight=inflight, **kw): k for k in batch
+        }
+        waiting = set(futs)
+        last_beat = time.monotonic()
         try:
-            for fut in as_completed(futs):
-                try:
-                    row = fut.result()
-                except BrokenProcessPool:
-                    broke = True
+            while waiting and not broke:
+                done, waiting = wait(waiting, timeout=POLL_S, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    try:
+                        row = fut.result()
+                    except BrokenProcessPool:
+                        broke = True
+                        break
+                    record(row)
+                    finished.add(futs[fut])
+                if broke:
                     break
-                record(row)
-                finished.add(futs[fut])
+                if timeout_s is not None:
+                    timed_out |= _kill_hung(inflight, timeout_s, timed_out)
+                if time.monotonic() - last_beat >= HEARTBEAT_S:
+                    _heartbeat(inflight, len(finished), len(batch))
+                    last_beat = time.monotonic()
         except KeyboardInterrupt:
             # stop now: queued studies are cancelled; finished ones are on disk and a
             # re-run resumes after them
@@ -314,7 +426,7 @@ def _pool_round(
             if k not in finished and done_ok:
                 record(fut.result())
                 finished.add(k)
-    return finished, broke, {p.name for p in inflight.iterdir()}
+    return finished, broke, {p.name for p in inflight.iterdir()}, timed_out - finished
 
 
 def _collect_table(out: Path, cfg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -333,7 +445,10 @@ def _collect_table(out: Path, cfg: dict[str, Any]) -> list[dict[str, Any]]:
             err = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        rows.setdefault(err["study_key"], _error_row(err["study_key"], err.get("error", "")))
+        reason = Reason(err.get("reason", Reason.PROCESSING_ERROR))
+        rows.setdefault(
+            err["study_key"], _error_row(err["study_key"], err.get("error", ""), reason)
+        )
     return [rows[k] for k in sorted(rows)]
 
 
@@ -369,7 +484,22 @@ def main(argv: list[str] | None = None) -> int:
         "--limit", type=int, default=None, help="first N studies (3, then 30, then all)"
     )
     ap.add_argument("--keys", nargs="*", default=None, help="explicit study keys")
-    ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument(
+        "--workers", type=int, default=1, help="worker processes (each study runs in one)"
+    )
+    ap.add_argument(
+        "--study-timeout",
+        type=float,
+        default=DEFAULT_STUDY_TIMEOUT_S,
+        help="seconds before a study's worker is killed (PROCESSING_TIMEOUT after a second "
+        "attempt alone); 0 = no limit",
+    )
+    ap.add_argument(
+        "--in-process",
+        action="store_true",
+        help="debugging only: run studies in this process, one at a time, with no timeout, "
+        "heartbeat or crash isolation",
+    )
     ap.add_argument("--overwrite", action="store_true", help="reprocess even verified studies")
     ap.add_argument(
         "--verify", action="store_true", help="only check outputs (sizes + sha256); no processing"
@@ -444,16 +574,19 @@ def main(argv: list[str] | None = None) -> int:
             "run": run,
             "check_hash": check_hash,
         }
-        if args.workers > 1:
-            _run_pool(keys, args.workers, kw, record, out, run)
-        else:
+        if args.in_process:
             for k in keys:
                 record(process_one(k, **kw))
+        else:
+            timeout_s = args.study_timeout if args.study_timeout > 0 else None
+            _run_pool(keys, max(1, args.workers), kw, record, out, run, timeout_s=timeout_s)
 
     table = _collect_table(out, PreprocessConfig().to_dict())
     _write_table(out / "qc_table.csv", table)
     counts = Counter(
-        "error"
+        "timeout"
+        if r["errors"] == str(Reason.PROCESSING_TIMEOUT)
+        else "error"
         if r["errors"] == str(Reason.PROCESSING_ERROR)
         else ("passed" if str(r["passed"]) == "True" else "qc_failed")
         for r in rows
@@ -469,9 +602,10 @@ def main(argv: list[str] | None = None) -> int:
     (out / "runs").mkdir(exist_ok=True)
     write_json_atomic(out / "runs" / f"{run_id}.json", summary)
     log.info("preprocess done", extra=log_fields(**dict(counts), n=len(rows), run_id=run_id))
-    if counts.get("error"):
+    if counts.get("error") or counts.get("timeout"):
         sys.stderr.write(
-            f"{counts['error']} studies raised errors (see {out / 'errors'}); "
+            f"{counts['error'] + counts['timeout']} studies did not finish (errors or "
+            f"timeouts; see {out / 'errors'}); "
             "re-run the same command to retry them\n"
         )
         return 1

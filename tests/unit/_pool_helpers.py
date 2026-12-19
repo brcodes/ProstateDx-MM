@@ -24,3 +24,15 @@ def die_on_killer(key: str, inflight: Path, **_: Any) -> dict[str, Any]:
 def report_pid(key: str, inflight: Path, **_: Any) -> dict[str, Any]:
     """Stand-in for ``process_one`` that records which worker process ran the study."""
     return {"study_key": key, "passed": True, "errors": "", "pid": os.getpid()}
+
+
+def hang_on_killer(key: str, inflight: Path, **_: Any) -> dict[str, Any]:
+    """Stand-in for ``process_one`` that hangs forever on ``KILLER`` (like a stuck read)."""
+    import json
+
+    (inflight / key).write_text(json.dumps({"pid": os.getpid(), "started": time.monotonic()}))
+    if key == KILLER:
+        time.sleep(3600)
+    time.sleep(0.3)
+    (inflight / key).unlink()
+    return {"study_key": key, "passed": True, "errors": ""}

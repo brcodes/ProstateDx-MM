@@ -45,6 +45,7 @@ def test_one_study_raising_does_not_stop_the_run_and_is_retried(
         return real(raw, *a, **k)
 
     monkeypatch.setattr(cli, "preprocess_study", flaky)
+    args = [*args, "--in-process"]  # the monkeypatch only reaches this process
     assert cli.main(args) == 1
     rows = _table(out)
     assert rows[GOOD]["passed"] == "True"
@@ -117,7 +118,7 @@ def test_parallel_run_matches_serial(archive: tuple[list[str], Path], tmp_path: 
     assert cli.main([*args, "--workers", "2"]) == 0
     par = json.loads((out / f"{GOOD}.json").read_text())["sha256"]
     serial = tmp_path / "serial"
-    assert cli.main([*args[:-1], str(serial)]) == 0
+    assert cli.main([*args[:-1], str(serial), "--in-process"]) == 0
     assert json.loads((serial / f"{GOOD}.json").read_text())["sha256"] == par
     assert set(_table(out)) == {GOOD, BOOM}
 
@@ -215,6 +216,70 @@ def test_pool_recycles_workers_without_hanging(
     assert sorted(r["study_key"] for r in rows) == keys  # every study exactly once
     assert len({r["pid"] for r in rows}) >= 3  # pools were replaced, not reused
     assert "max_tasks_per_child=" not in Path(cli.__file__).read_text()
+
+
+def test_hung_study_is_killed_and_recorded_as_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A study that never finishes is killed after the timeout, retried alone, then recorded
+    as PROCESSING_TIMEOUT (never dropped); its neighbours finish; heartbeats are logged."""
+    import logging
+    import time
+
+    from prostatedx.utils.logging import get_logger
+    from tests.unit._pool_helpers import KILLER, hang_on_killer
+
+    monkeypatch.setattr(cli, "POLL_S", 0.1)
+    monkeypatch.setattr(cli, "HEARTBEAT_S", 0.2)
+    msgs: list[str] = []
+
+    class _H(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            msgs.append(record.getMessage())
+
+    h = _H()
+    get_logger("prostatedx").addHandler(h)
+    keys = [f"99999{i}_199999{i}" for i in range(6)]
+    assert KILLER in keys
+    rows: list[dict[str, Any]] = []
+    t0 = time.monotonic()
+    try:
+        cli._run_pool(
+            keys, 2, {}, rows.append, tmp_path, {"run_id": "t"}, fn=hang_on_killer, timeout_s=1.5
+        )
+    finally:
+        get_logger("prostatedx").removeHandler(h)
+    assert time.monotonic() - t0 < 60
+    by_key = {r["study_key"]: r for r in rows}
+    assert set(by_key) == set(keys) and len(rows) == len(keys)  # every study exactly once
+    assert by_key[KILLER]["errors"] == "PROCESSING_TIMEOUT"
+    assert "1.5 s study timeout on 2 of 2 attempts" in by_key[KILLER]["warnings"]
+    assert all(by_key[k]["passed"] is True for k in keys if k != KILLER)
+    err = json.loads((tmp_path / "errors" / f"{KILLER}.json").read_text())
+    assert err["reason"] == "PROCESSING_TIMEOUT"
+    assert "study timed out; killing its worker" in msgs
+    assert "preprocess heartbeat" in msgs
+    assert not (tmp_path / ".inflight").exists()
+    # the QC table keeps the reason when rebuilt from errors/
+    table = cli._collect_table(tmp_path, PreprocessConfig().to_dict())
+    assert [r["errors"] for r in table if r["study_key"] == KILLER] == ["PROCESSING_TIMEOUT"]
+
+
+def test_cli_defaults_to_isolated_workers_with_timeout(
+    archive: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--workers 1`` still runs in an isolated worker with the timeout (not in-process)."""
+    args, _ = archive
+    seen: dict[str, Any] = {}
+
+    def fake_pool(keys: list[str], workers: int, *a: Any, **k: Any) -> None:
+        seen.update(workers=workers, timeout_s=k.get("timeout_s"))
+
+    monkeypatch.setattr(cli, "_run_pool", fake_pool)
+    cli.main(args)
+    assert seen == {"workers": 1, "timeout_s": cli.DEFAULT_STUDY_TIMEOUT_S}
+    cli.main([*args, "--study-timeout", "0"])
+    assert seen["timeout_s"] is None
 
 
 def test_changed_inputs_trigger_reprocessing(archive: tuple[list[str], Path]) -> None:

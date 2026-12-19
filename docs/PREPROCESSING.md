@@ -50,6 +50,7 @@ of each input MHA and gland mask) and `run` (run id, code SHA).
 | CONSTANT_IMAGE | error | no intensity variation (input or crop) |
 | SLICE_TOO_THICK | error | z spacing > 6 mm in any sequence |
 | PROCESSING_ERROR | error | the study raised during preprocessing (traceback in `errors/<key>.json`); retried on the next run |
+| PROCESSING_TIMEOUT | error | the study ran past `--study-timeout` (default 600 s) twice, the second time alone; its worker was killed (`errors/<key>.json`); retried on the next run |
 | NOT_AXIAL | error | T2W slice normal > ~37° from patient z |
 | ADC_UNITS_UNKNOWN | error | ADC median fits no known unit |
 | FOV_MISMATCH | error | ADC or HBV covers < 85 % of the ROI |
@@ -75,7 +76,13 @@ Robustness (ADR-0011): a study that raises is recorded (`PROCESSING_ERROR`,
 `errors/<key>.json`) and the run goes on; the command exits non-zero if any study raised, and
 re-running the same command retries only those. A worker process that dies (e.g. out of memory)
 is replaced; the studies that were in flight are re-run one at a time so only the culprit is
-charged, and a study whose worker dies twice is recorded as an error. Outputs are written to temp names and renamed,
+charged, and a study whose worker dies twice is recorded as an error. A study still running
+after `--study-timeout` seconds (default 600, about 100× a normal study; `0` = no limit) has
+its worker killed and is retried alone; a second timeout records it as `PROCESSING_TIMEOUT`,
+so a hung read can no longer stall the run. While a pool works, a `preprocess heartbeat` line
+is logged every 60 s (studies finished in this pool, in flight, oldest in-flight age). Every
+run uses isolated worker processes, `--workers 1` included; `--in-process` (debugging only)
+runs studies in the main process with no timeout, heartbeat or crash isolation. Outputs are written to temp names and renamed,
 sidecar last, so an interrupted run (Ctrl-C, sleep, power loss) never leaves a half-written
 study that looks finished. A re-run skips a study only if its sidecar has the current config and
 version, every output file matches its recorded size and sha256, and the input files still
