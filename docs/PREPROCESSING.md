@@ -80,10 +80,11 @@ charged, and a study whose worker dies twice is recorded as an error. A study st
 after `--study-timeout` seconds (default 600, about 100× a normal study; `0` = no limit) has
 its worker killed and is retried alone; a second timeout records it as `PROCESSING_TIMEOUT`,
 so a hung read can no longer stall the run. Only a study timed out in its own right is
-charged, never a neighbour that shared its pool. If a killed worker still has not exited 60 s
-later (stuck in uninterruptible I/O, e.g. a stalled drive), the run stops with exit code 3,
-records the study as `PROCESSING_TIMEOUT`, and notes `stopped` in `runs/<run_id>.json`;
-check the drive, then re-run to resume. While a pool works, a `preprocess heartbeat` line
+charged, never a neighbour that shared its pool. If the pool itself stops making progress (a killed
+worker still alive 60 s later, no study finishing for the timeout + 60 s, or workers that
+won't exit at shutdown; typically uninterruptible I/O on a stalled drive), the run kills every
+worker, records the running studies as `PROCESSING_TIMEOUT`, notes `stopped` in
+`runs/<run_id>.json` and exits with code 3; check the drive, then re-run to resume. While a pool works, a `preprocess heartbeat` line
 is logged every 60 s (studies finished in this pool, in flight, oldest in-flight age). Every
 run uses isolated worker processes, `--workers 1` included; `--in-process` (debugging only)
 runs studies in the main process with no timeout, heartbeat or crash isolation. Outputs are written to temp names and renamed,

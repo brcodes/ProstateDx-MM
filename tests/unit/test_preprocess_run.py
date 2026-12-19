@@ -298,7 +298,7 @@ def test_unkillable_worker_stops_the_run_loudly(
     monkeypatch.setattr(cli, "KILL_GRACE_S", 0.5)
     monkeypatch.setattr(cli.os, "kill", lambda *a: None)  # the SIGKILL "does not take"
     t0 = time.monotonic()
-    with pytest.raises(cli.WorkerUnkillableError) as exc:
+    with pytest.raises(cli.PoolStalledError) as exc:
         cli._run_pool(
             [KILLER], 1, {}, lambda r: None, tmp_path, {}, fn=hang_on_killer, timeout_s=0.5
         )
@@ -309,19 +309,47 @@ def test_unkillable_worker_stops_the_run_loudly(
     real_kill(pid, signal.SIGKILL)  # clean up the "stuck" worker
 
 
+def test_hang_before_marker_stops_the_run_and_kills_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hang the per-study watchdog cannot see (no marker yet) is caught by the pool-level
+    no-progress check, and no worker is left running afterwards."""
+    import os
+    import time
+
+    from tests.unit._pool_helpers import KILLER, hang_without_marker
+
+    monkeypatch.setattr(cli, "POLL_S", 0.1)
+    monkeypatch.setattr(cli, "KILL_GRACE_S", 0.5)
+    with pytest.raises(cli.PoolStalledError) as exc:
+        cli._run_pool(
+            [KILLER], 1, {}, lambda r: None, tmp_path, {}, fn=hang_without_marker, timeout_s=0.5
+        )
+    assert "no study finished" in exc.value.why and exc.value.keys == [KILLER]
+    pid = int((tmp_path / f"{KILLER}.pid").read_text())
+    for _ in range(50):  # the kill is asynchronous
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("worker still running after the run stopped")
+
+
 def test_main_records_unkillable_studies_and_exits_stopped(
     archive: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     args, out = archive
 
     def stuck_pool(*a: Any, **k: Any) -> None:
-        raise cli.WorkerUnkillableError([BOOM])
+        raise cli.PoolStalledError([BOOM], "test")
 
     monkeypatch.setattr(cli, "_run_pool", stuck_pool)
     assert cli.main(args) == cli.EXIT_STOPPED
     assert _table(out)[BOOM]["errors"] == "PROCESSING_TIMEOUT"
     summary = json.loads(sorted((out / "runs").glob("*.json"))[-1].read_text())
-    assert summary["stopped"] == {"reason": "WORKER_UNKILLABLE", "studies": [BOOM]}
+    assert summary["stopped"] == {"reason": "POOL_STALLED", "why": "test", "studies": [BOOM]}
     assert summary["counts"] == {"timeout": 1}
 
 

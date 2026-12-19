@@ -233,7 +233,8 @@ DEFAULT_STUDY_TIMEOUT_S = 600.0
 HEARTBEAT_S = 60.0
 #: Seconds between checks of in-flight studies against the timeout.
 POLL_S = 5.0
-#: Seconds a killed worker gets to exit before the run is stopped (WorkerUnkillableError).
+#: Seconds a killed (or finishing) worker gets to exit before the run is stopped
+#: (PoolStalledError).
 KILL_GRACE_S = 60.0
 
 
@@ -241,12 +242,20 @@ KILL_GRACE_S = 60.0
 EXIT_STOPPED = 3
 
 
-class WorkerUnkillableError(RuntimeError):
-    """A timed-out study's worker survived SIGKILL (uninterruptible I/O): stop the run."""
+class PoolStalledError(RuntimeError):
+    """The worker pool stopped making progress and could not be recovered: stop the run.
 
-    def __init__(self, keys: list[str]) -> None:
-        super().__init__(f"worker did not exit after SIGKILL for {keys}")
+    Raised when a killed worker survives SIGKILL, or no study finishes and the pool does not
+    break for ``timeout_s + KILL_GRACE_S`` (a hang the per-study watchdog cannot see, e.g. a
+    worker stuck before writing its marker), or worker processes do not exit at pool shutdown.
+    Typical cause: uninterruptible I/O on a stalled drive. ``keys`` are the studies that were
+    running (they are recorded as ``PROCESSING_TIMEOUT`` and retried on the next run).
+    """
+
+    def __init__(self, keys: list[str], why: str) -> None:
+        super().__init__(f"worker pool stalled ({why}); studies running: {keys}")
         self.keys = keys
+        self.why = why
 
 
 #: Studies per worker before its pool is replaced by a fresh one (bounds memory growth).
@@ -283,9 +292,9 @@ def _run_pool(
     ``PROCESSING_TIMEOUT`` (if its last attempt timed out) or ``PROCESSING_ERROR``, with
     ``errors/<key>.json``; it is never dropped, and the next run retries it.
 
-    Raises :class:`WorkerUnkillableError` if a killed worker has not exited ``KILL_GRACE_S`` seconds
-    later (e.g. stuck in uninterruptible I/O on a stalled drive): the run must stop loudly
-    rather than wait forever.
+    Raises :class:`PoolStalledError` (after killing every worker it can) if the pool cannot be
+    recovered, e.g. a worker stuck in uninterruptible I/O on a stalled drive: the run stops
+    loudly rather than wait forever.
     """
     inflight = out / ".inflight"
     deaths: Counter[str] = Counter()
@@ -368,6 +377,8 @@ def _kill_hung(inflight: Path, timeout_s: float, already: set[str]) -> set[str]:
         if p.name in already or m is None or now - m[1] <= timeout_s:
             continue
         pid, started = m
+        if _read_marker(p) != m:
+            continue  # finished (or moved on) since the first read: not this study's worker
         log.error(
             "study timed out; killing its worker",
             extra=log_fields(study=p.name, elapsed_s=round(now - started), timeout_s=timeout_s),
@@ -405,6 +416,7 @@ def _pool_round(
     """One worker pool over ``batch``.
 
     Returns (finished keys, pool broke, keys in flight at the end, keys killed for a timeout).
+    Raises :class:`PoolStalledError` if the pool stops making progress (see ``_run_pool``).
     """
     shutil.rmtree(inflight, ignore_errors=True)
     inflight.mkdir(parents=True)
@@ -414,15 +426,26 @@ def _pool_round(
     # no max_tasks_per_child: it hangs on Python 3.12 (see _run_pool); _run_pool recycles pools.
     # Not a `with` block: its exit joins the workers, which would hang on an unkillable one.
     ex = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))
+    procs: dict[int, Any] = {}  # every worker process this pool started (pid -> Process)
+    futs: dict[Future[dict[str, Any]], str] = {}
     killed_at: dict[str, float] = {}
+
+    def stalled(why: str) -> PoolStalledError:
+        marked = {p.name for p in inflight.iterdir()} - finished
+        running = sorted(marked or {futs[f] for f in futs if f.running()} - finished)
+        log.error("worker pool stalled; stopping the run", extra=log_fields(why=why))
+        return PoolStalledError(running, why)
+
     try:
-        futs: dict[Future[dict[str, Any]], str] = {
-            ex.submit(fn, k, inflight=inflight, **kw): k for k in batch
-        }
+        futs = {ex.submit(fn, k, inflight=inflight, **kw): k for k in batch}
         waiting = set(futs)
-        last_beat = time.monotonic()
+        last_beat = last_event = time.monotonic()
         while waiting and not broke:
             done, waiting = wait(waiting, timeout=POLL_S, return_when=FIRST_COMPLETED)
+            # private but stable executor attribute: the only handle on its worker processes
+            procs.update(getattr(ex, "_processes", None) or {})
+            if done:
+                last_event = time.monotonic()
             for fut in done:
                 try:
                     row = fut.result()
@@ -431,33 +454,38 @@ def _pool_round(
                     break
                 record(row)
                 finished.add(futs[fut])
-            if broke:
-                break
-            if timeout_s is not None:
+            if broke or timeout_s is None:
+                pass
+            else:
                 new = _kill_hung(inflight, timeout_s, timed_out)
                 timed_out |= new
                 killed_at.update(dict.fromkeys(new, time.monotonic()))
-                stuck = [
-                    k
-                    for k, t in killed_at.items()
-                    if k not in finished and time.monotonic() - t > KILL_GRACE_S
-                ]
-                if stuck:
-                    log.error(
-                        "worker did not exit after SIGKILL (stuck in uninterruptible I/O?); "
-                        "stopping the run",
-                        extra=log_fields(studies=sorted(stuck), grace_s=KILL_GRACE_S),
-                    )
-                    raise WorkerUnkillableError(sorted(stuck))
-            if time.monotonic() - last_beat >= HEARTBEAT_S:
+                now = time.monotonic()
+                if any(now - t > KILL_GRACE_S for k, t in killed_at.items() if k not in finished):
+                    raise stalled("a killed worker did not exit (uninterruptible I/O?)")
+                if now - last_event > timeout_s + KILL_GRACE_S:
+                    raise stalled(f"no study finished for {round(now - last_event)} s")
+            if not broke and time.monotonic() - last_beat >= HEARTBEAT_S:
                 _heartbeat(inflight, len(finished), len(batch))
                 last_beat = time.monotonic()
     except BaseException:
-        # Ctrl-C or an unkillable worker: stop now without joining workers; queued studies are
-        # cancelled, finished ones are on disk and a re-run resumes after them
+        # Ctrl-C or a stalled pool: stop now. Kill every worker so none keeps writing outputs
+        # after the run has exited; never join them (a stuck one would hang the exit too).
         ex.shutdown(wait=False, cancel_futures=True)
+        _kill_all(procs)
         raise
-    ex.shutdown(wait=True)
+    # bounded shutdown: a worker that will not exit (e.g. stuck after the pool broke) must
+    # stop the run, not hang it
+    # = shutdown(wait=True) with a time limit: the executor's manager thread joins the workers
+    # and exits. (Not Process.join/is_alive here: the manager thread reaps the workers, and a
+    # second waiter's is_alive() then reports a reaped worker as alive.)
+    ex.shutdown(wait=False)
+    manager = getattr(ex, "_executor_manager_thread", None)  # private but stable
+    if manager is not None:
+        manager.join(KILL_GRACE_S)
+        if manager.is_alive():
+            _kill_all(procs)
+            raise stalled("worker processes did not exit at pool shutdown")
     # keep results that completed before the pool broke
     for fut, k in futs.items():
         done_ok = fut.done() and not fut.cancelled() and fut.exception() is None
@@ -465,6 +493,13 @@ def _pool_round(
             record(fut.result())
             finished.add(k)
     return finished, broke, {p.name for p in inflight.iterdir()}, timed_out - finished
+
+
+def _kill_all(procs: dict[int, Any]) -> None:
+    """SIGKILL every still-running worker process (best effort, never waits)."""
+    for proc in procs.values():
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            proc.kill()  # no-op for a worker already reaped; ProcessLookupError if just gone
 
 
 def _collect_table(out: Path, cfg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -581,7 +616,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     log.info("preprocess start", extra=log_fields(n=len(keys), out=str(out), run_id=run_id))
     progress = out / "qc_progress.csv"
-    unkillable: WorkerUnkillableError | None = None
+    stalled_run: PoolStalledError | None = None
     new_file = not progress.exists()
     rows: list[dict[str, Any]] = []
     with progress.open("a", newline="") as pf:
@@ -620,15 +655,12 @@ def main(argv: list[str] | None = None) -> int:
             timeout_s = args.study_timeout if args.study_timeout > 0 else None
             try:
                 _run_pool(keys, max(1, args.workers), kw, record, out, run, timeout_s=timeout_s)
-            except WorkerUnkillableError as e:
+            except PoolStalledError as e:
                 for k in e.keys:
-                    detail = (
-                        f"exceeded the {timeout_s:g} s study timeout and its worker did not exit "
-                        "after SIGKILL (stuck I/O?); run stopped"
-                    )
+                    detail = f"running when the worker pool stalled ({e.why}); run stopped"
                     _write_error(out, k, detail, "", run, Reason.PROCESSING_TIMEOUT)
                     record(_error_row(k, detail, Reason.PROCESSING_TIMEOUT))
-                unkillable = e
+                stalled_run = e
 
     table = _collect_table(out, PreprocessConfig().to_dict())
     _write_table(out / "qc_table.csv", table)
@@ -648,16 +680,20 @@ def main(argv: list[str] | None = None) -> int:
         "elapsed_s": round(time.monotonic() - started, 1),
         "args": {k: str(v) for k, v in vars(args).items() if k not in ("keys",)},
     }
-    if unkillable is not None:
-        summary["stopped"] = {"reason": "WORKER_UNKILLABLE", "studies": unkillable.keys}
+    if stalled_run is not None:
+        summary["stopped"] = {
+            "reason": "POOL_STALLED",
+            "why": stalled_run.why,
+            "studies": stalled_run.keys,
+        }
     (out / "runs").mkdir(exist_ok=True)
     write_json_atomic(out / "runs" / f"{run_id}.json", summary)
     log.info("preprocess done", extra=log_fields(**dict(counts), n=len(rows), run_id=run_id))
-    if unkillable is not None:
+    if stalled_run is not None:
         sys.stderr.write(
-            f"STOPPED: the worker for {', '.join(unkillable.keys)} could not be killed (stuck "
-            f"I/O?). {len(rows)}/{len(keys)} studies recorded. Check the data drive, then "
-            "re-run the same command to resume.\n"
+            f"STOPPED: the worker pool stalled ({stalled_run.why}); running: "
+            f"{', '.join(stalled_run.keys) or 'unknown'}. {len(rows)}/{len(keys)} studies "
+            "recorded. Check the data drive, then re-run the same command to resume.\n"
         )
         return EXIT_STOPPED
     if counts.get("error") or counts.get("timeout"):

@@ -36,3 +36,11 @@ def hang_on_killer(key: str, inflight: Path, **_: Any) -> dict[str, Any]:
     time.sleep(0.3)
     (inflight / key).unlink()
     return {"study_key": key, "passed": True, "errors": ""}
+
+
+def hang_without_marker(key: str, inflight: Path, **_: Any) -> dict[str, Any]:
+    """Hangs before writing its in-flight marker (e.g. blocked on a stalled drive); leaves its
+    pid next to the marker folder so the test can check it was killed."""
+    (inflight.parent / f"{key}.pid").write_text(str(os.getpid()))
+    time.sleep(3600)
+    return {"study_key": key, "passed": True, "errors": ""}
