@@ -253,7 +253,7 @@ def test_hung_study_is_killed_and_recorded_as_timeout(
     by_key = {r["study_key"]: r for r in rows}
     assert set(by_key) == set(keys) and len(rows) == len(keys)  # every study exactly once
     assert by_key[KILLER]["errors"] == "PROCESSING_TIMEOUT"
-    assert "1.5 s study timeout on 2 of 2 attempts" in by_key[KILLER]["warnings"]
+    assert "exceeded the 1.5 s study timeout 2 times" in by_key[KILLER]["warnings"]
     assert all(by_key[k]["passed"] is True for k in keys if k != KILLER)
     err = json.loads((tmp_path / "errors" / f"{KILLER}.json").read_text())
     assert err["reason"] == "PROCESSING_TIMEOUT"
@@ -325,7 +325,8 @@ def test_hang_before_marker_stops_the_run_and_kills_workers(
         cli._run_pool(
             [KILLER], 1, {}, lambda r: None, tmp_path, {}, fn=hang_without_marker, timeout_s=0.5
         )
-    assert "no study finished" in exc.value.why and exc.value.keys == [KILLER]
+    assert "no study finished" in exc.value.why
+    assert exc.value.keys == [] and exc.value.interrupted == []  # it never started a study
     pid = int((tmp_path / f"{KILLER}.pid").read_text())
     for _ in range(50):  # the kill is asynchronous
         try:
@@ -349,8 +350,32 @@ def test_main_records_unkillable_studies_and_exits_stopped(
     assert cli.main(args) == cli.EXIT_STOPPED
     assert _table(out)[BOOM]["errors"] == "PROCESSING_TIMEOUT"
     summary = json.loads(sorted((out / "runs").glob("*.json"))[-1].read_text())
-    assert summary["stopped"] == {"reason": "POOL_STALLED", "why": "test", "studies": [BOOM]}
+    assert summary["stopped"] == {
+        "reason": "POOL_STALLED",
+        "why": "test",
+        "timed_out": [BOOM],
+        "interrupted": [],
+    }
     assert summary["counts"] == {"timeout": 1}
+
+
+def test_second_run_on_the_same_folder_is_refused(archive: tuple[list[str], Path]) -> None:
+    import fcntl
+
+    args, out = archive
+    out.mkdir(parents=True)
+    with (out / ".lock").open("a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert cli.main(args) == cli.EXIT_LOCKED
+    assert cli.main(args) == 0  # released
+
+
+def test_watchdog_never_signals_a_foreign_pid(tmp_path: Path) -> None:
+    import os
+    import time
+
+    (tmp_path / "x").write_text(json.dumps({"pid": os.getpid(), "started": time.monotonic() - 99}))
+    assert cli._kill_hung(tmp_path, 1.0, set(), {}) == set()  # our own pid is not a worker
 
 
 def test_changed_inputs_trigger_reprocessing(archive: tuple[list[str], Path]) -> None:

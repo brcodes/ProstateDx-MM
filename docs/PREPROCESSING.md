@@ -83,8 +83,8 @@ so a hung read can no longer stall the run. Only a study timed out in its own ri
 charged, never a neighbour that shared its pool. If the pool itself stops making progress (a killed
 worker still alive 60 s later, no study finishing for the timeout + 60 s, or workers that
 won't exit at shutdown; typically uninterruptible I/O on a stalled drive), the run kills every
-worker, records the running studies as `PROCESSING_TIMEOUT`, notes `stopped` in
-`runs/<run_id>.json` and exits with code 3; check the drive, then re-run to resume. While a pool works, a `preprocess heartbeat` line
+worker, records the timed-out study as `PROCESSING_TIMEOUT`, lists it and any interrupted
+studies under `stopped` in `runs/<run_id>.json` and exits with code 3; check the drive, then re-run to resume. While a pool works, a `preprocess heartbeat` line
 is logged every 60 s (studies finished in this pool, in flight, oldest in-flight age). Every
 run uses isolated worker processes, `--workers 1` included; `--in-process` (debugging only)
 runs studies in the main process with no timeout, heartbeat or crash isolation. Outputs are written to temp names and renamed,
@@ -96,7 +96,7 @@ only; `--overwrite`: redo everything). Files: `qc_table.csv` (whole folder, rebu
 `qc_progress.csv` (one line per finished study, appended as it goes), `runs/<run_id>.json`
 (config, code SHA, counts, duration per run). Workers use `spawn` and are recycled every 50
 studies by starting a fresh pool (`max_tasks_per_child` hangs on Python 3.12 after
-workers × 50 studies, CPython gh-115634). Run one preprocessing command per output folder at a time.
+workers × 50 studies, CPython gh-115634). One run per output folder at a time, enforced by a lock on `<out>/.lock` (a second run exits with code 4).
 This is the label-blind generic QC run (hard rule 2 exception): every study, fold 4 included,
 goes through the same pipeline; no csPCa labels or lesion annotations are read. Training code
 must still drop fold 4 (`utils.test_lock.drop_locked`).

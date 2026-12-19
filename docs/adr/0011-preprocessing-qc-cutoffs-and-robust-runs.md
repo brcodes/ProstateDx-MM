@@ -75,7 +75,9 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
      making progress (a killed worker survives 60 s, no study finishes for the timeout + 60 s,
      or workers won't exit at shutdown; typically uninterruptible I/O), the run kills every
      worker and stops loudly (exit code 3, `stopped` in the run summary) rather than wait
-     forever. A `preprocess heartbeat` log line every 60 s shows the run is alive. All runs use
+     forever. The watchdog only signals this pool's own worker processes, and a lock on
+     `<out>/.lock` refuses a second run on the same folder (exit code 4). A
+     `preprocess heartbeat` log line every 60 s shows the run is alive. All runs use
      isolated workers, `--workers 1` included; `--in-process` is for debugging only.
    - *Atomic, idempotent outputs:* NIfTIs are written to temp names and renamed; the sidecar is
      written last (fsync + rename) and is the commit marker. Reprocessing a study removes its

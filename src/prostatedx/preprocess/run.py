@@ -32,7 +32,6 @@ import multiprocessing
 import os
 import secrets
 import shutil
-import signal
 import sys
 import time
 import traceback
@@ -248,14 +247,17 @@ class PoolStalledError(RuntimeError):
     Raised when a killed worker survives SIGKILL, or no study finishes and the pool does not
     break for ``timeout_s + KILL_GRACE_S`` (a hang the per-study watchdog cannot see, e.g. a
     worker stuck before writing its marker), or worker processes do not exit at pool shutdown.
-    Typical cause: uninterruptible I/O on a stalled drive. ``keys`` are the studies that were
-    running (they are recorded as ``PROCESSING_TIMEOUT`` and retried on the next run).
+    Typical cause: uninterruptible I/O on a stalled drive. ``keys`` are the studies whose worker
+    was killed for the timeout (recorded as ``PROCESSING_TIMEOUT``); ``interrupted`` are other
+    studies that had started and were cut off when the run stopped (not failures: listed in the
+    run summary). All are retried on the next run.
     """
 
-    def __init__(self, keys: list[str], why: str) -> None:
-        super().__init__(f"worker pool stalled ({why}); studies running: {keys}")
+    def __init__(self, keys: list[str], why: str, interrupted: list[str] | None = None) -> None:
+        super().__init__(f"worker pool stalled ({why}); timed out: {keys}")
         self.keys = keys
         self.why = why
+        self.interrupted = interrupted or []
 
 
 #: Studies per worker before its pool is replaced by a fresh one (bounds memory growth).
@@ -312,15 +314,13 @@ def _run_pool(
             last_timed_out.discard(k)
 
     def give_up(k: str) -> None:
-        if k in last_timed_out:
-            reason = Reason.PROCESSING_TIMEOUT
-            detail = (
-                f"exceeded the {timeout_s:g} s study timeout on {timeouts[k]} of "
-                f"{deaths[k]} attempts (worker killed)"
-            )
-        else:
-            reason = Reason.PROCESSING_ERROR
-            detail = f"worker process died {deaths[k]} times on this study"
+        reason = Reason.PROCESSING_TIMEOUT if k in last_timed_out else Reason.PROCESSING_ERROR
+        parts = []
+        if timeouts[k]:
+            parts.append(f"exceeded the {timeout_s:g} s study timeout {timeouts[k]} times")
+        if deaths[k] - timeouts[k]:
+            parts.append(f"worker process died {deaths[k] - timeouts[k]} times")
+        detail = f"{' and '.join(parts)} on this study (last attempt: {reason})"
         log.error("study failed", extra=log_fields(study=k, reason=str(reason), error=detail))
         _write_error(out, k, detail, "", run, reason)
         record(_error_row(k, detail, reason))
@@ -368,8 +368,14 @@ def _read_marker(p: Path) -> tuple[int, float] | None:
         return None  # vanished (study finished) or being written: look again next poll
 
 
-def _kill_hung(inflight: Path, timeout_s: float, already: set[str]) -> set[str]:
-    """Kill the worker of every in-flight study older than ``timeout_s``; returns their keys."""
+def _kill_hung(
+    inflight: Path, timeout_s: float, already: set[str], procs: dict[int, Any]
+) -> set[str]:
+    """Kill the worker of every in-flight study older than ``timeout_s``; returns their keys.
+
+    Only this pool's own workers (``procs``, pid -> Process) are ever signalled: a marker whose
+    pid is not one of them (e.g. left by another run in the same folder) is ignored.
+    """
     hung: set[str] = set()
     now = time.monotonic()
     for p in inflight.iterdir():
@@ -377,14 +383,16 @@ def _kill_hung(inflight: Path, timeout_s: float, already: set[str]) -> set[str]:
         if p.name in already or m is None or now - m[1] <= timeout_s:
             continue
         pid, started = m
+        if pid not in procs:
+            continue  # not one of this pool's workers: never signal a foreign process
         if _read_marker(p) != m:
             continue  # finished (or moved on) since the first read: not this study's worker
         log.error(
             "study timed out; killing its worker",
             extra=log_fields(study=p.name, elapsed_s=round(now - started), timeout_s=timeout_s),
         )
-        with contextlib.suppress(ProcessLookupError):  # exited on its own meanwhile
-            os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        with contextlib.suppress(OSError, ValueError):  # exited on its own meanwhile
+            procs[pid].kill()
         hung.add(p.name)
     return hung
 
@@ -431,10 +439,15 @@ def _pool_round(
     killed_at: dict[str, float] = {}
 
     def stalled(why: str) -> PoolStalledError:
-        marked = {p.name for p in inflight.iterdir()} - finished
-        running = sorted(marked or {futs[f] for f in futs if f.running()} - finished)
-        log.error("worker pool stalled; stopping the run", extra=log_fields(why=why))
-        return PoolStalledError(running, why)
+        # blame only studies identified by the watchdog; others that had started (have a
+        # marker) were merely interrupted; queued ones never started and are not listed
+        culprits = sorted(set(killed_at) - finished)
+        started = {p.name for p in inflight.iterdir()} - finished - set(culprits)
+        log.error(
+            "worker pool stalled; stopping the run",
+            extra=log_fields(why=why, timed_out=culprits, interrupted=sorted(started)),
+        )
+        return PoolStalledError(culprits, why, sorted(started))
 
     try:
         futs = {ex.submit(fn, k, inflight=inflight, **kw): k for k in batch}
@@ -457,7 +470,7 @@ def _pool_round(
             if broke or timeout_s is None:
                 pass
             else:
-                new = _kill_hung(inflight, timeout_s, timed_out)
+                new = _kill_hung(inflight, timeout_s, timed_out, procs)
                 timed_out |= new
                 killed_at.update(dict.fromkeys(new, time.monotonic()))
                 now = time.monotonic()
@@ -518,7 +531,10 @@ def _collect_table(out: Path, cfg: dict[str, Any]) -> list[dict[str, Any]]:
             err = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        reason = Reason(err.get("reason", Reason.PROCESSING_ERROR))
+        try:
+            reason = Reason(err.get("reason", Reason.PROCESSING_ERROR))
+        except ValueError:  # record from another code version: still a failure
+            reason = Reason.PROCESSING_ERROR
         rows.setdefault(
             err["study_key"], _error_row(err["study_key"], err.get("error", ""), reason)
         )
@@ -543,6 +559,33 @@ def verify(out: Path, keys: list[str], check_hash: bool = True) -> dict[str, lis
         if not ok:
             bad.setdefault(why, []).append(k)
     return bad
+
+
+#: Exit code when another run holds the output folder's lock.
+EXIT_LOCKED = 4
+
+
+def _lock_folder(out: Path) -> Any:
+    """Take an exclusive, non-blocking lock on ``out/.lock`` (one run per output folder).
+
+    Returns the open lock file (keep it open to hold the lock), ``False`` if another run holds
+    it, or ``None`` if the filesystem does not support locking (warned, run continues).
+    """
+    try:
+        import fcntl
+    except ImportError:  # not POSIX: cannot lock
+        return None
+    fh = (out / ".lock").open("a")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return False
+    except OSError as e:
+        log.warning("output folder lock not supported here", extra=log_fields(error=str(e)))
+        fh.close()
+        return None
+    return fh
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -611,6 +654,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if n_bad else 0
 
     out.mkdir(parents=True, exist_ok=True)
+    lock_fh = _lock_folder(out)  # held (open) until main returns
+    if lock_fh is False:
+        sys.stderr.write(
+            f"another preprocessing run is using {out}; wait for it to finish (or stop it) "
+            "before starting a new one\n"
+        )
+        return EXIT_LOCKED
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + secrets.token_hex(3)
     run = {"run_id": run_id, "code": code_version()}
     started = time.monotonic()
@@ -657,7 +707,10 @@ def main(argv: list[str] | None = None) -> int:
                 _run_pool(keys, max(1, args.workers), kw, record, out, run, timeout_s=timeout_s)
             except PoolStalledError as e:
                 for k in e.keys:
-                    detail = f"running when the worker pool stalled ({e.why}); run stopped"
+                    detail = (
+                        f"exceeded the {timeout_s:g} s study timeout; its worker could not be "
+                        f"stopped and the run was stopped ({e.why})"
+                    )
                     _write_error(out, k, detail, "", run, Reason.PROCESSING_TIMEOUT)
                     record(_error_row(k, detail, Reason.PROCESSING_TIMEOUT))
                 stalled_run = e
@@ -684,15 +737,17 @@ def main(argv: list[str] | None = None) -> int:
         summary["stopped"] = {
             "reason": "POOL_STALLED",
             "why": stalled_run.why,
-            "studies": stalled_run.keys,
+            "timed_out": stalled_run.keys,
+            "interrupted": stalled_run.interrupted,
         }
     (out / "runs").mkdir(exist_ok=True)
     write_json_atomic(out / "runs" / f"{run_id}.json", summary)
     log.info("preprocess done", extra=log_fields(**dict(counts), n=len(rows), run_id=run_id))
     if stalled_run is not None:
         sys.stderr.write(
-            f"STOPPED: the worker pool stalled ({stalled_run.why}); running: "
-            f"{', '.join(stalled_run.keys) or 'unknown'}. {len(rows)}/{len(keys)} studies "
+            f"STOPPED: the worker pool stalled ({stalled_run.why}); timed out: "
+            f"{', '.join(stalled_run.keys) or 'none identified'}. "
+            f"{len(rows)}/{len(keys)} studies "
             "recorded. Check the data drive, then re-run the same command to resume.\n"
         )
         return EXIT_STOPPED
