@@ -139,8 +139,19 @@ def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, s
             qc.add(Reason.CONSTANT_IMAGE, seq)
         present[seq] = sitk.Cast(img, sitk.sitkFloat32)
     t2w = present.get("t2w")
-    if t2w is not None and geo.slice_normal_cosine(t2w) < cfg.min_axial_cosine:
-        qc.add(Reason.NOT_AXIAL, f"|cos|={geo.slice_normal_cosine(t2w):.2f}")
+    if t2w is not None:
+        cos = geo.slice_normal_cosine(t2w)
+        tilt = float(np.degrees(np.arccos(min(1.0, cos))))
+        if cos < cfg.min_axial_cosine:
+            qc.add(Reason.NOT_AXIAL, f"|cos|={cos:.3f} (tilt {tilt:.1f} deg)")
+        elif cos < cfg.warn_axial_cosine:
+            # slice normal = third direction column (SimpleITK, row-major 3x3), LPS
+            n_lr = abs(float(np.asarray(t2w.GetDirection()).reshape(3, 3)[0, 2]))
+            detail = f"|cos|={cos:.3f} (tilt {tilt:.1f} deg, normal L-R component {n_lr:.2f})"
+            if n_lr > cfg.max_oblique_lr_component:
+                qc.add(Reason.NOT_AXIAL, detail + ": not tilted about the left-right axis")
+            else:
+                qc.add(Reason.OBLIQUE_T2W, detail)
     return present
 
 

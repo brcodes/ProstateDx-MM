@@ -99,6 +99,31 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
      `max_tasks_per_child`, which hangs on Python 3.12 once every worker has retired: CPython
      gh-115634; the first full Mac run stalled at study 200 = 4 workers × 50).
 
+## Amendment 1 (19 Dec 2026): oblique-axial T2W
+- *Context.* The full v1.1.0 run (run `20261219T214126112335Z-cb6bea`) passed 1481/1500. 18
+  failed `NOT_AXIAL` (|slice normal · z| < 0.8, tilt > ~36.9°), 5 of them in fold 4. The rule
+  for this amendment was written down before any angle was looked at, and only the 13
+  dev-fold studies' T2W geometry (direction cosines from their sidecars) was read; no fold-4
+  data and no labels. Their tilts were 36.9–40.7°, each a rotation about the left-right axis
+  (direction rows ≈ [1, 0, 0], [0, cos, sin], [0, −sin, cos]): textbook oblique-axial
+  prostate planning (slices perpendicular to the gland's long axis), not a sagittal or coronal
+  series.
+- *Decision.* `NOT_AXIAL` only above 60° (`min_axial_cosine` 0.5: closer to coronal/sagittal
+  than axial, so a wrong series or a bad header); 37–60° is kept with an `OBLIQUE_T2W`
+  warning (`warn_axial_cosine` 0.8), provided the tilt is mainly about the left-right axis
+  (slice normal's L-R component ≤ 0.34 = sin 20°; the dev studies' was ≤ 0.045), as in
+  oblique-axial planning; a steep tilt toward left or right stays `NOT_AXIAL`. No resampling to true axial: every step already works in
+  the T2W's own grid (ADC/HBV are resampled onto it, the crop follows it), PI-CAI kept these
+  studies, and neither the PI-CAI baseline nor nnU-Net reorients; reslicing would interpolate
+  across 3 mm slices and blur. `PREPROCESS_VERSION` → **1.2.0** (QC change; outputs for
+  studies that already passed are unchanged; golden hash unchanged). The same rule applies
+  to every study, fold 4 included, and to the serving QC gate.
+- *Consequences.* The 18 studies are expected to pass on the v1.2.0 run, which needs a full
+  re-run into `preprocessed/v1.2.0`. Report results by the `OBLIQUE_T2W` stratum, so any drop
+  in performance on steep obliques is visible. Lesion targets move to `targets/v1.2.0`
+  (`TARGETS_VERSION` 1.2.0) and training reads `preprocessed/v1.2.0`; the serving bundle must
+  be re-exported (`make export-dummy`), because it refuses another preprocessing version.
+
 ## Alternatives considered
 - **Keep the PI-RADS v2.1 values as hard cutoffs** (v1.0.0). Rejected: excludes studies that
   were read clinically and that PI-CAI itself included, and turns protocol variation (a site
@@ -124,4 +149,4 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
 - Lesion targets record the preprocessing version and the sha256 of the preprocessed image they
   were built on (`TARGETS_VERSION` 1.1.0, `targets/v1.1.0`), and training refuses a QC-passed
   study whose target row is missing or was built on a different image, so studies newly passing QC can't train without lesion supervision.
-- Not handled: two runs writing the same folder at once (no lock file; run one at a time).
+- Two runs on the same folder are refused by a lock on `<out>/.lock` (exit code 4).

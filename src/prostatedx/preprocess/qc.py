@@ -41,6 +41,7 @@ class Reason(StrEnum):
     SEQUENCE_MAP_UNVERIFIED = "SEQUENCE_MAP_UNVERIFIED"
     SLICE_THICKER_THAN_PIRADS = "SLICE_THICKER_THAN_PIRADS"
     PARTIAL_DWI_COVERAGE = "PARTIAL_DWI_COVERAGE"
+    OBLIQUE_T2W = "OBLIQUE_T2W"
 
 
 WARNINGS: frozenset[Reason] = frozenset(
@@ -53,6 +54,7 @@ WARNINGS: frozenset[Reason] = frozenset(
         Reason.SEQUENCE_MAP_UNVERIFIED,
         Reason.SLICE_THICKER_THAN_PIRADS,
         Reason.PARTIAL_DWI_COVERAGE,
+        Reason.OBLIQUE_T2W,
     }
 )
 

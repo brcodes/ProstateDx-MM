@@ -10,7 +10,7 @@ not yet run on PI-CAI — GATE 0/GATE 2).
    map → series → picai_prep `DICOMImageReader` (`io.dicom`, see SEQUENCE_MAPPING.md).
 2. **Sequence QC** (reason codes below; cutoffs and their sources in ADR-0011): sequences
    present, 3-D, finite, not constant; slice thickness ≤ 6 mm (thicker than PI-RADS v2.1, i.e.
-   T2W > 3 mm or DWI > 4 mm, is a warning only); T2W axial (|slice normal · z| ≥ 0.8); ADC units
+   T2W > 3 mm or DWI > 4 mm, is a warning only); T2W axial or oblique-axial (|slice normal · z| ≥ 0.5, i.e. tilt ≤ 60°; 37–60° is a warning, ADR-0011 amendment 1); ADC units
    detected and converted to 1e-6 mm²/s (ADR-0009); ADC and HBV cover ≥ 85 % of the region of
    interest (the gland mask if given, else the central half of the T2W field of view), with a
    warning below 99 %.
@@ -51,7 +51,7 @@ of each input MHA and gland mask) and `run` (run id, code SHA).
 | SLICE_TOO_THICK | error | z spacing > 6 mm in any sequence |
 | PROCESSING_ERROR | error | the study raised during preprocessing (traceback in `errors/<key>.json`); retried on the next run |
 | PROCESSING_TIMEOUT | error | the study ran past `--study-timeout` (default 600 s) twice, the second time alone; its worker was killed (`errors/<key>.json`); retried on the next run |
-| NOT_AXIAL | error | T2W slice normal > ~37° from patient z |
+| NOT_AXIAL | error | T2W slice normal > 60° from patient z (closer to coronal/sagittal than axial: wrong series or header) |
 | ADC_UNITS_UNKNOWN | error | ADC median fits no known unit |
 | FOV_MISMATCH | error | ADC or HBV covers < 85 % of the ROI |
 | GLAND_MASK_EMPTY / GLAND_MASK_MISSING | error | training crop has no gland mask |
@@ -63,6 +63,7 @@ of each input MHA and gland mask) and `run` (run id, code SHA).
 | SEQUENCE_MAP_UNVERIFIED | warning | DICOM read with an unverified site map |
 | SLICE_THICKER_THAN_PIRADS | warning | T2W > 3 mm or ADC/HBV > 4 mm (PI-RADS v2.1), but ≤ 6 mm |
 | PARTIAL_DWI_COVERAGE | warning | ADC or HBV covers 85–99 % of the ROI; uncovered voxels filled neutrally |
+| OBLIQUE_T2W | warning | T2W slice normal 37–60° from patient z, tilted about the left-right axis (steep oblique-axial); processed on its own grid. Tilted that far toward left/right instead: `NOT_AXIAL` |
 
 ## Running it (Mac, inside the dev image)
 ```bash
@@ -110,7 +111,10 @@ test on synthetic data, and a golden hash (`test_golden_hash.py`; bump `PREPROCE
 when outputs change on purpose).
 
 ## Open (WS2)
-- Run on all PI-CAI studies with v1.1.0; review `qc_table.csv` (GATE 2 needs ≥ 98 % pass).
+- Run on all PI-CAI studies with v1.2.0; review `qc_table.csv` (GATE 2 needs ≥ 98 % pass).
+  v1.1.0 full run (19 Dec 2026, run `20261219T214126112335Z-cb6bea`,
+  `$DATA/preprocessed/v1.1.0/qc_progress.csv`): 1481/1500 passed, 18 `NOT_AXIAL` (all
+  oblique-axial; fixed in v1.2.0), 1 `FOV_MISMATCH`.
   Done: 3 and 30 studies with v1.0.0 (18 Dec 2026; 28/30 passed, both failures motivated
   ADR-0011).
 - QC montages per study; gland-mask QC (AI vs human Dice, volume vs reported volume).
