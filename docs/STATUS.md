@@ -12,7 +12,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
-| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-3po477` (per-study timeout + heartbeat) | 2026-12-19 |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-3po477` (oblique-axial T2W kept, v1.2.0) | 2026-12-19 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
@@ -50,8 +50,10 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   v1.1.0 run (4 workers) hung after 200 studies: `max_tasks_per_child` deadlocks on Python 3.12
   (CPython gh-115634); fixed 19 Dec 2026 by recycling whole pools (outputs unchanged). Added a per-study timeout
   (`PROCESSING_TIMEOUT`, default 600 s) and a 60 s heartbeat log so a hung study can't stall a
-  run silently. Open: full
-  v1.1.0 run on all studies (GATE 2 needs ≥ 98 % pass); QC montages; gland-mask QC; ProstateX
+  run silently. Full v1.1.0 run (19 Dec, run `…-cb6bea`): 1481/1500 passed; the 18
+  `NOT_AXIAL` were steep oblique-axial T2W (dev-fold tilts 36.9–40.7°), so ADR-0011
+  amendment 1 keeps tilts up to 60° with an `OBLIQUE_T2W` warning (`PREPROCESS_VERSION`
+  1.2.0). Open: full v1.2.0 run on all studies (GATE 2 needs ≥ 98 % pass); QC montages; gland-mask QC; ProstateX
   real conformance test.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.

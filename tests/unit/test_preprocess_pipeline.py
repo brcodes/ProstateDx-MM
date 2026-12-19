@@ -118,7 +118,7 @@ def _raw_with(ph, **changes) -> RawStudy:  # type: ignore[no-untyped-def]
         (PhantomSpec(), {"adc": None}, "MISSING_ADC"),
         (PhantomSpec(), {"t2w": None}, "MISSING_T2W"),
         (PhantomSpec(dwi_fov_scale=0.4, dwi_center_offset_mm=(40.0, 0.0, 0.0)), {}, "FOV_MISMATCH"),
-        (PhantomSpec(t2w_tilt_x_deg=50.0), {}, "NOT_AXIAL"),
+        (PhantomSpec(t2w_tilt_x_deg=70.0), {}, "NOT_AXIAL"),
         (
             PhantomSpec(dwi_spacing_xyz=(2.0, 2.0, 6.5), dwi_size_xyz=(64, 64, 12)),
             {},
@@ -131,6 +131,26 @@ def test_qc_rejections(spec: PhantomSpec, changes: dict[str, object], code: str)
     res = preprocess_study(_raw_with(ph, **changes), gland_mask=ph.gland)
     assert not res.passed and code in res.qc.errors and res.image is None
     assert res.sidecar["qc"]["passed"] is False
+
+
+@pytest.mark.parametrize("tilt", [38.0, 41.0, 55.0])
+def test_steep_oblique_axial_t2w_is_kept_with_a_warning(tilt: float) -> None:
+    """Oblique-axial T2W tilted like the 13 dev-fold studies v1.1.0 rejected (36.9-40.7 deg,
+    about the left-right axis) is processed on its own grid: kept, gland in the crop."""
+    ph = make_phantom(PhantomSpec(t2w_tilt_x_deg=tilt))
+    res = preprocess_study(ph.raw(), gland_mask=ph.gland)
+    assert res.passed, res.qc.errors
+    assert "OBLIQUE_T2W" in res.qc.warnings and "NOT_AXIAL" not in res.qc.errors
+    assert res.sidecar["crop"]["gland_fraction_outside"] <= PreprocessConfig().max_gland_truncation
+    assert res.masks["gland"].sum() > 0
+
+
+def test_axial_cutoffs_sit_at_60_and_37_degrees() -> None:
+    import math
+
+    cfg = PreprocessConfig()
+    assert math.degrees(math.acos(cfg.min_axial_cosine)) == pytest.approx(60.0)
+    assert math.degrees(math.acos(cfg.warn_axial_cosine)) == pytest.approx(36.87, abs=0.01)
 
 
 def test_dwi_thicker_than_pirads_but_usable_is_kept_with_a_warning() -> None:

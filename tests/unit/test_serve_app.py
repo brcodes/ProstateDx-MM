@@ -188,7 +188,7 @@ def test_invalid_clinical_input_is_rejected(
     ("spec", "drop", "reason"),
     [
         (PhantomSpec(), "s2", "MISSING_ADC"),
-        (PhantomSpec(t2w_tilt_x_deg=50.0), None, "NOT_AXIAL"),
+        (PhantomSpec(t2w_tilt_x_deg=70.0), None, "NOT_AXIAL"),
         (
             PhantomSpec(dwi_fov_scale=0.4, dwi_center_offset_mm=(40.0, 0.0, 0.0)),
             None,

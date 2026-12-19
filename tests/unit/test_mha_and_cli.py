@@ -58,7 +58,7 @@ def test_cli_writes_outputs_and_qc_table_and_resumes(tmp_path: Path) -> None:
     img, gl, out = tmp_path / "img", tmp_path / "gland", tmp_path / "out"
     good = make_phantom(PhantomSpec(key="999990_1999990"))
     no_mask = make_phantom(PhantomSpec(key="999991_1999991", seed=1))
-    bad = make_phantom(PhantomSpec(key="999992_1999992", seed=2, t2w_tilt_x_deg=60.0))
+    bad = make_phantom(PhantomSpec(key="999992_1999992", seed=2, t2w_tilt_x_deg=70.0))
     write_picai_layout(good, img, gl)
     write_picai_layout(no_mask, img)
     write_picai_layout(bad, img, gl)

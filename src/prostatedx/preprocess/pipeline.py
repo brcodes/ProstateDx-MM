@@ -139,8 +139,13 @@ def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, s
             qc.add(Reason.CONSTANT_IMAGE, seq)
         present[seq] = sitk.Cast(img, sitk.sitkFloat32)
     t2w = present.get("t2w")
-    if t2w is not None and geo.slice_normal_cosine(t2w) < cfg.min_axial_cosine:
-        qc.add(Reason.NOT_AXIAL, f"|cos|={geo.slice_normal_cosine(t2w):.2f}")
+    if t2w is not None:
+        cos = geo.slice_normal_cosine(t2w)
+        tilt = float(np.degrees(np.arccos(min(1.0, cos))))
+        if cos < cfg.min_axial_cosine:
+            qc.add(Reason.NOT_AXIAL, f"|cos|={cos:.3f} (tilt {tilt:.1f} deg)")
+        elif cos < cfg.warn_axial_cosine:
+            qc.add(Reason.OBLIQUE_T2W, f"|cos|={cos:.3f} (tilt {tilt:.1f} deg)")
     return present
 
 
