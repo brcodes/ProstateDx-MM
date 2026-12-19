@@ -12,7 +12,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
-| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-nd50o4` (QC cutoffs + robust runs) | 2026-12-18 |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-3po477` (fix: full run hung at study 200) | 2026-12-19 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
@@ -46,7 +46,9 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   QC cutoffs re-derived from PI-RADS v2.1 and PI-CAI practice (thickness error > 6 mm, DWI
   gland coverage error < 85 %, PI-RADS deviations as warnings), neutral fill outside the DWI
   field of view, and robust runs (failure isolation, atomic outputs, hash-verified resume,
-  per-study provenance, `make preprocess-verify`); `PREPROCESS_VERSION` 1.1.0. Open: full
+  per-study provenance, `make preprocess-verify`); `PREPROCESS_VERSION` 1.1.0. The first full
+  v1.1.0 run (4 workers) hung after 200 studies: `max_tasks_per_child` deadlocks on Python 3.12
+  (CPython gh-115634); fixed 19 Dec 2026 by recycling whole pools (outputs unchanged). Open: full
   v1.1.0 run on all studies (GATE 2 needs ≥ 98 % pass); QC montages; gland-mask QC; ProstateX
   real conformance test.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC

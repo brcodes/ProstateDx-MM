@@ -83,7 +83,9 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
    - *Per-study provenance:* the sidecar gains `run` (run id, code SHA), `input_files` (name,
      size, sha256 of each input MHA and gland mask) and `files` (size, sha256 of each output).
    - Workers use the `spawn` start method (SimpleITK is multi-threaded; `fork` can deadlock)
-     and are recycled every 50 studies.
+     and are recycled every 50 studies by replacing the whole pool (not with
+     `max_tasks_per_child`, which hangs on Python 3.12 once every worker has retired: CPython
+     gh-115634; the first full Mac run stalled at study 200 = 4 workers × 50).
 
 ## Alternatives considered
 - **Keep the PI-RADS v2.1 values as hard cutoffs** (v1.0.0). Rejected: excludes studies that
