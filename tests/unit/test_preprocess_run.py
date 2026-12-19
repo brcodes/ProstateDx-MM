@@ -282,6 +282,49 @@ def test_cli_defaults_to_isolated_workers_with_timeout(
     assert seen["timeout_s"] is None
 
 
+def test_unkillable_worker_stops_the_run_loudly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If a killed worker never exits (uninterruptible I/O), the pool raises instead of
+    waiting forever, without joining the stuck worker."""
+    import os
+    import signal
+    import time
+
+    from tests.unit._pool_helpers import KILLER, hang_on_killer
+
+    real_kill = os.kill
+    monkeypatch.setattr(cli, "POLL_S", 0.1)
+    monkeypatch.setattr(cli, "KILL_GRACE_S", 0.5)
+    monkeypatch.setattr(cli.os, "kill", lambda *a: None)  # the SIGKILL "does not take"
+    t0 = time.monotonic()
+    with pytest.raises(cli.WorkerUnkillableError) as exc:
+        cli._run_pool(
+            [KILLER], 1, {}, lambda r: None, tmp_path, {}, fn=hang_on_killer, timeout_s=0.5
+        )
+    assert exc.value.keys == [KILLER]
+    assert time.monotonic() - t0 < 30
+    pid = json.loads((tmp_path / ".inflight" / KILLER).read_text())["pid"]
+    monkeypatch.undo()
+    real_kill(pid, signal.SIGKILL)  # clean up the "stuck" worker
+
+
+def test_main_records_unkillable_studies_and_exits_stopped(
+    archive: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args, out = archive
+
+    def stuck_pool(*a: Any, **k: Any) -> None:
+        raise cli.WorkerUnkillableError([BOOM])
+
+    monkeypatch.setattr(cli, "_run_pool", stuck_pool)
+    assert cli.main(args) == cli.EXIT_STOPPED
+    assert _table(out)[BOOM]["errors"] == "PROCESSING_TIMEOUT"
+    summary = json.loads(sorted((out / "runs").glob("*.json"))[-1].read_text())
+    assert summary["stopped"] == {"reason": "WORKER_UNKILLABLE", "studies": [BOOM]}
+    assert summary["counts"] == {"timeout": 1}
+
+
 def test_changed_inputs_trigger_reprocessing(archive: tuple[list[str], Path]) -> None:
     """A study that failed QC for a missing gland mask is redone once the mask appears."""
     args, out = archive
