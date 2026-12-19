@@ -110,7 +110,9 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
   series.
 - *Decision.* `NOT_AXIAL` only above 60° (`min_axial_cosine` 0.5: closer to coronal/sagittal
   than axial, so a wrong series or a bad header); 37–60° is kept with an `OBLIQUE_T2W`
-  warning (`warn_axial_cosine` 0.8). No resampling to true axial: every step already works in
+  warning (`warn_axial_cosine` 0.8), provided the tilt is mainly about the left-right axis
+  (slice normal's L-R component ≤ 0.34 = sin 20°; the dev studies' was ≤ 0.045), as in
+  oblique-axial planning; a steep tilt toward left or right stays `NOT_AXIAL`. No resampling to true axial: every step already works in
   the T2W's own grid (ADC/HBV are resampled onto it, the crop follows it), PI-CAI kept these
   studies, and neither the PI-CAI baseline nor nnU-Net reorients; reslicing would interpolate
   across 3 mm slices and blur. `PREPROCESS_VERSION` → **1.2.0** (QC change; outputs for
@@ -118,7 +120,9 @@ That matches PI-CAI's own inclusion (diagnostic quality, not protocol compliance
   to every study, fold 4 included, and to the serving QC gate.
 - *Consequences.* The 18 studies are expected to pass on the v1.2.0 run, which needs a full
   re-run into `preprocessed/v1.2.0`. Report results by the `OBLIQUE_T2W` stratum, so any drop
-  in performance on steep obliques is visible.
+  in performance on steep obliques is visible. Lesion targets move to `targets/v1.2.0`
+  (`TARGETS_VERSION` 1.2.0) and training reads `preprocessed/v1.2.0`; the serving bundle must
+  be re-exported (`make export-dummy`), because it refuses another preprocessing version.
 
 ## Alternatives considered
 - **Keep the PI-RADS v2.1 values as hard cutoffs** (v1.0.0). Rejected: excludes studies that

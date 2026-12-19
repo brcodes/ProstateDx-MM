@@ -145,7 +145,13 @@ def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, s
         if cos < cfg.min_axial_cosine:
             qc.add(Reason.NOT_AXIAL, f"|cos|={cos:.3f} (tilt {tilt:.1f} deg)")
         elif cos < cfg.warn_axial_cosine:
-            qc.add(Reason.OBLIQUE_T2W, f"|cos|={cos:.3f} (tilt {tilt:.1f} deg)")
+            # slice normal = third direction column (SimpleITK, row-major 3x3), LPS
+            n_lr = abs(float(np.asarray(t2w.GetDirection()).reshape(3, 3)[0, 2]))
+            detail = f"|cos|={cos:.3f} (tilt {tilt:.1f} deg, normal L-R component {n_lr:.2f})"
+            if n_lr > cfg.max_oblique_lr_component:
+                qc.add(Reason.NOT_AXIAL, detail + ": not tilted about the left-right axis")
+            else:
+                qc.add(Reason.OBLIQUE_T2W, detail)
     return present
 
 

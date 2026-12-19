@@ -32,6 +32,9 @@ class PreprocessConfig:
         warn_axial_cosine: below this (but >= ``min_axial_cosine``) the T2W is kept with an
             ``OBLIQUE_T2W`` warning (0.8 = ~37 deg; steep oblique-axial, processed on its own
             grid like any other study).
+        max_oblique_lr_component: in the 37-60 deg band, the slice normal's left-right
+            component must be at most this (0.34 = sin 20 deg), i.e. the tilt is mainly about
+            the left-right axis as in oblique-axial planning; otherwise ``NOT_AXIAL``.
         min_fov_coverage: share of the region of interest (gland mask if given) that ADC and
             HBV must cover; below it the study is rejected (ADR-0011).
         warn_fov_coverage: below this (but >= ``min_fov_coverage``) the study is kept with a
@@ -50,6 +53,7 @@ class PreprocessConfig:
     pirads_dwi_thickness_mm: float = 4.0
     min_axial_cosine: float = 0.5
     warn_axial_cosine: float = 0.8
+    max_oblique_lr_component: float = 0.34
     min_fov_coverage: float = 0.85
     warn_fov_coverage: float = 0.99
     max_gland_truncation: float = 0.01

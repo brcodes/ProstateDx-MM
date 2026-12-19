@@ -45,7 +45,8 @@ from prostatedx.utils.logging import get_logger, log_fields
 from prostatedx.utils.test_lock import assert_none_locked
 
 log = get_logger(__name__)
-TARGETS_VERSION = "1.1.0"  # 1.1.0: records the preprocessing version each target was built on
+# 1.1.0: records the preprocessing version; 1.2.0: built on preprocessing 1.2.0 (new folder)
+TARGETS_VERSION = "1.2.0"
 CSV_COLUMNS = (
     "study_key",
     "source",

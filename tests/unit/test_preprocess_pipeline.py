@@ -145,6 +145,26 @@ def test_steep_oblique_axial_t2w_is_kept_with_a_warning(tilt: float) -> None:
     assert res.masks["gland"].sum() > 0
 
 
+def test_steep_tilt_toward_left_right_is_not_axial() -> None:
+    """45 deg tilted about the anterior-posterior axis (normal leans left/right) is not the
+    oblique-axial planning seen in PI-CAI: rejected even inside the 37-60 deg band."""
+    ph = make_phantom(PhantomSpec(t2w_rotation_z_deg=90.0, t2w_tilt_x_deg=45.0))
+    res = preprocess_study(ph.raw(), gland_mask=ph.gland)
+    assert "NOT_AXIAL" in res.qc.errors
+
+
+def test_training_config_reads_the_current_versions() -> None:
+    """configs/train.yaml paths must follow PREPROCESS_VERSION / TARGETS_VERSION."""
+    import yaml
+
+    from prostatedx.preprocess.config import PREPROCESS_VERSION
+    from prostatedx.train.targets import TARGETS_VERSION
+
+    cfg = yaml.safe_load((Path(__file__).parents[2] / "configs" / "train.yaml").read_text())
+    assert cfg["data"]["preprocessed_dir"].endswith(f"/preprocessed/v{PREPROCESS_VERSION}")
+    assert cfg["data"]["targets_dir"].endswith(f"/targets/v{TARGETS_VERSION}")
+
+
 def test_axial_cutoffs_sit_at_60_and_37_degrees() -> None:
     import math
 

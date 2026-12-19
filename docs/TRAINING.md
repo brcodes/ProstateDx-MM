@@ -8,7 +8,7 @@ recipe: ADR-0010. No results are reported here.
 
 ```
 make preprocess        (WS2, label-blind)  -> $DATA/preprocessed/v1.2.0/<key>_{t2w,adc,hbv,gland}.nii.gz + <key>.json
-make train-targets     (dev folds only; training refuses to start without its manifest or with targets built on a different preprocessed image)    -> $DATA/targets/v1.1.0/<key>_lesion.nii.gz + lesion_targets.csv
+make train-targets     (dev folds only; training refuses to start without its manifest or with targets built on a different preprocessed image)    -> $DATA/targets/v1.2.0/<key>_lesion.nii.gz + lesion_targets.csv
 python -m prostatedx.train +experiment=<name> [hydra overrides]
                                            -> $DATA/runs/train/<name>/<UTC>_<sha7>/
                                               provenance.json  oof.csv  timing.json  mlflow.json  checkpoints/last.ckpt
