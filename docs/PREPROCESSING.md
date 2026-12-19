@@ -83,7 +83,8 @@ match the recorded names and sizes (`--fast-resume`: sizes
 only; `--overwrite`: redo everything). Files: `qc_table.csv` (whole folder, rebuilt at the end),
 `qc_progress.csv` (one line per finished study, appended as it goes), `runs/<run_id>.json`
 (config, code SHA, counts, duration per run). Workers use `spawn` and are recycled every 50
-studies. Run one preprocessing command per output folder at a time.
+studies by starting a fresh pool (`max_tasks_per_child` hangs on Python 3.12 after
+workers × 50 studies, CPython gh-115634). Run one preprocessing command per output folder at a time.
 This is the label-blind generic QC run (hard rule 2 exception): every study, fold 4 included,
 goes through the same pipeline; no csPCa labels or lesion annotations are read. Training code
 must still drop fold 4 (`utils.test_lock.drop_locked`).

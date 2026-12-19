@@ -19,3 +19,8 @@ def die_on_killer(key: str, inflight: Path, **_: Any) -> dict[str, Any]:
     time.sleep(0.5)  # still running when the killer dies
     (inflight / key).unlink()
     return {"study_key": key, "passed": True, "errors": ""}
+
+
+def report_pid(key: str, inflight: Path, **_: Any) -> dict[str, Any]:
+    """Stand-in for ``process_one`` that records which worker process ran the study."""
+    return {"study_key": key, "passed": True, "errors": "", "pid": os.getpid()}

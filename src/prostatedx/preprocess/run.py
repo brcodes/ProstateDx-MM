@@ -208,6 +208,8 @@ def _inputs_unchanged(side: dict[str, Any], images: Path, glands: Path, key: str
 
 #: A study whose worker died this many times is recorded as an error (and retried next run).
 MAX_WORKER_DEATHS = 2
+#: Studies per worker before its pool is replaced by a fresh one (bounds memory growth).
+STUDIES_PER_WORKER = 50
 
 
 def _run_pool(
@@ -222,7 +224,11 @@ def _run_pool(
     """Process ``keys`` in worker processes (``fn`` = :func:`process_one`); survive workers dying.
 
     Workers use ``spawn``, not ``fork``: SimpleITK runs threads, and fork() of a multi-threaded
-    process can deadlock a child. They are recycled every 50 studies to bound memory growth. If a
+    process can deadlock a child. To bound memory growth, each pool gets at most
+    ``STUDIES_PER_WORKER`` studies per worker and is then replaced by a fresh one. (Not
+    ``max_tasks_per_child``: on Python 3.12 the executor stops replacing retired workers once
+    all of them have retired, so the run hangs forever after ``workers x max_tasks_per_child``
+    studies; CPython gh-115634, fixed in 3.13 only. A 4-worker run stalled at study 200.) If a
     worker dies (e.g. killed for memory), the pool is rebuilt: the studies that were in flight
     (``.inflight/<key>`` markers; the executor kills every worker, so innocent neighbours are
     among them) are re-run one at a time in a single-worker pool, where a death identifies the
@@ -240,7 +246,7 @@ def _run_pool(
 
     while pending or isolate:
         solo = bool(isolate)
-        batch = isolate if solo else pending
+        batch = isolate if solo else pending[: workers * STUDIES_PER_WORKER]
         finished, broke, suspects = _pool_round(
             batch, 1 if solo else workers, kw, record, inflight, fn
         )
@@ -285,9 +291,8 @@ def _pool_round(
     inflight.mkdir(parents=True)
     finished: set[str] = set()
     broke = False
-    with ProcessPoolExecutor(
-        workers, mp_context=multiprocessing.get_context("spawn"), max_tasks_per_child=50
-    ) as ex:
+    # no max_tasks_per_child: it hangs on Python 3.12 (see _run_pool); _run_pool recycles pools
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as ex:
         futs = {ex.submit(fn, k, inflight=inflight, **kw): k for k in batch}
         try:
             for fut in as_completed(futs):

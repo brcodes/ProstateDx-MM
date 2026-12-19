@@ -188,6 +188,35 @@ def test_worker_death_restarts_pool_and_isolates_the_killer(tmp_path: Path) -> N
     assert not (tmp_path / ".inflight").exists()
 
 
+def test_pool_recycles_workers_without_hanging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """More studies than workers x STUDIES_PER_WORKER finish, on fresh worker processes.
+
+    Regression: ``max_tasks_per_child`` hangs on Python 3.12 once every worker has retired
+    (CPython gh-115634); a 4-worker run stalled forever at study 200 = 4 x 50.
+    """
+    import threading
+
+    from tests.unit._pool_helpers import report_pid
+
+    monkeypatch.setattr(cli, "STUDIES_PER_WORKER", 2)
+    keys = [f"9999{i:02d}_19999{i:02d}" for i in range(9)]  # 3 pools of 2 workers x 2 studies
+    rows: list[dict[str, Any]] = []
+    t = threading.Thread(
+        target=cli._run_pool,
+        args=(keys, 2, {}, rows.append, tmp_path, {"run_id": "t"}),
+        kwargs={"fn": report_pid},
+        daemon=True,
+    )
+    t.start()
+    t.join(timeout=120)
+    assert not t.is_alive(), "worker pool hung"
+    assert sorted(r["study_key"] for r in rows) == keys  # every study exactly once
+    assert len({r["pid"] for r in rows}) >= 3  # pools were replaced, not reused
+    assert "max_tasks_per_child=" not in Path(cli.__file__).read_text()
+
+
 def test_changed_inputs_trigger_reprocessing(archive: tuple[list[str], Path]) -> None:
     """A study that failed QC for a missing gland mask is redone once the mask appears."""
     args, out = archive
