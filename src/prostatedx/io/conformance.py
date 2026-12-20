@@ -54,7 +54,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +105,19 @@ MAX_UNREADABLE_SHARE = 0.05
 #: PI-CAI); far more means the DICOM reader's geometry is wrong, which also shows as "no
 #: match", so it must fail the run rather than pass unnoticed.
 MAX_UNMATCHED_SHARE = 0.40
+
+# ADR-0012 (20 Dec 2026): studies whose public DICOM copy is itself defective, named one by
+# one after the run that found them. Excluded from the pass count only while the observed
+# failure is exactly the recorded one (the reader rejects the defective series with this code
+# and that sequence is missing on the DICOM side); any other failure still fails.
+KNOWN_INPUT_DEFECTS: dict[str, tuple[str, str, str]] = {
+    # study key: (sequence, reader issue code, what is wrong with the public copy)
+    "10655_1000671": (
+        "adc",
+        "NON_UNIFORM_SLICES",
+        "IDC v26 ADC series has 18 of 19 slices (one 6 mm gap); checked 20 Dec 2026",
+    ),
+}
 #: Default number of ProstateX studies to try (sorted by folder name; 0 = all).
 DEFAULT_LIMIT = 40
 
@@ -428,6 +441,10 @@ def check_study(
         if res["series_candidates"].get("t2w", 0) > 1:
             mha_t2w = mha.t2w
             _diagnose(res, "t2w_repeats", lambda: compare_t2w_repeats(dicom_dir, seq_map, mha_t2w))
+            _judge_on_reference_series(res, dicom_dir, seq_map, raw, mha, gland, cfg)
+        defect = KNOWN_INPUT_DEFECTS.get(key)
+        if defect is not None and not res["ok"] and _is_known_defect(res, defect):
+            res.update(status="input_defect", input_defect=defect[2])
     except TestSetLockedError:
         raise  # never swallow a lock violation
     except Exception as e:  # one unreadable study must not hide the others
@@ -634,6 +651,65 @@ def compare_t2w_repeats(
     return out
 
 
+def _is_known_defect(res: Mapping[str, Any], defect: tuple[str, str, str]) -> bool:
+    """True only if the study fails exactly as recorded in KNOWN_INPUT_DEFECTS."""
+    seq, code, _ = defect
+    raw = res["raw"]
+    return (
+        code in res.get("io_issues", [])
+        and raw[seq].get("why") == "missing in dicom"
+        and all(c["ok"] for s, c in raw.items() if s != seq)
+    )
+
+
+def _judge_on_reference_series(
+    res: dict[str, Any],
+    dicom_dir: Path,
+    seq_map: SequenceMap,
+    raw: RawStudy,
+    mha: RawStudy,
+    gland: sitk.Image | None,
+    cfg: PreprocessConfig | None,
+) -> None:
+    """ADR-0012: with repeated T2W series, conversion is judged on PI-CAI's series.
+
+    PI-CAI's series is the one repeat whose voxels equal the MHA T2W exactly (``t2w_repeats``);
+    an exact match on the wrong series cannot happen by chance. If the reader selected it,
+    nothing changes (``selection_agrees``). If the reader selected another repeat, the study
+    is re-compared with PI-CAI's series in place of the reader's: ``raw``, ``preprocessed``
+    and ``ok`` then describe that comparison (``judged_on: "picai_series"``), and the
+    reader's own comparison is kept under ``selected_series``. Selection agreement is
+    reported apart and is never a pass condition. If no single repeat matches, nothing
+    changes and the study is judged on the reader's selection.
+    """
+    rows = res.get("t2w_repeats") or []
+    hits = [i for i, c in enumerate(rows) if c["matches_mha"]]
+    if len(hits) != 1:
+        return
+    res["selection_agrees"] = rows[hits[0]]["selected"]
+    if res["selection_agrees"]:
+        res["judged_on"] = "selected_series"
+        return
+    ref = rank_series(scan_dicom_dir(dicom_dir), seq_map)["t2w"][hits[0]]
+    ref_raw = replace(raw, t2w=read_volume(ref.files, "t2w"))
+    res["selected_series"] = {
+        "raw_t2w": res["raw"]["t2w"],
+        "preprocessed": res["preprocessed"],
+        "ok": res["ok"],
+    }
+    res["raw"] = {
+        seq: compare_images(ref_raw.images()[seq], mha.images()[seq]) for seq in SEQUENCES
+    }
+    res["preprocessed"] = compare_preprocessed(ref_raw, mha, gland, cfg or PreprocessConfig())
+    raw_ok = all(r["ok"] for r in res["raw"].values())
+    agrees = res.get("id_map_agrees", True) is not False
+    res["ok"] = bool(raw_ok and res["preprocessed"]["ok"] and agrees)
+    res["explained"] = bool(
+        not res["ok"] and raw_ok and agrees and res["preprocessed"].get("explained", False)
+    )
+    res["judged_on"] = "picai_series"
+
+
 def _scrub(text: str) -> str:
     """Remove file paths and DICOM UIDs from an error message (they name patient and study)."""
     text = re.sub(r"\S*[/\\]\S*", "<path>", text)
@@ -754,7 +830,9 @@ def summarize(
     The run passes only if every one of these holds (all fixed before the first real run):
     no study raised; at most ``MAX_UNREADABLE_SHARE`` of the studies tried had no readable T2W
     or an ambiguous match; at most ``MAX_UNMATCHED_SHARE`` of the readable ones found no
-    development-fold match; no compared study failed; at least ``MIN_COMPARED`` studies had
+    development-fold match; no compared study failed (for repeated T2W series, judged on
+    PI-CAI's series, ADR-0012; studies named in ``KNOWN_INPUT_DEFECTS`` that fail exactly as
+    recorded are reported apart); at least ``MIN_COMPARED`` studies had
     their preprocessed tensors compared; and, when gland masks were supplied
     (``expect_gland``), every compared study used the gland-centred crop (a missing mask folder
     would otherwise fall back to the centre crop without exercising the centroid logic).
@@ -810,6 +888,20 @@ def summarize(
         "n_explained_crop_shift": len(explained),
         "n_both_rejected_by_qc": len(rejected),
         "n_failed": len(failed),
+        "n_input_defect": status.get("input_defect", 0),
+        "input_defects": sorted(
+            {r["input_defect"] for r in results if r["status"] == "input_defect"}
+        ),
+        # ADR-0012: scan choice among repeated T2W series, reported apart (never a pass check)
+        "selection": {
+            "n_with_identified_picai_series": sum(1 for r in compared if "judged_on" in r),
+            "n_reader_selected_picai_series": sum(
+                1 for r in compared if r.get("selection_agrees") is True
+            ),
+            "n_judged_on_picai_series": sum(
+                1 for r in compared if r.get("judged_on") == "picai_series"
+            ),
+        },
         "n_with_io_issues": sum(1 for r in results if r.get("io_issues")),
         "n_with_repeated_series": sum(1 for r in results if _has_repeats(r)),
         "n_failed_with_repeated_series": sum(1 for r in failed if _has_repeats(r)),

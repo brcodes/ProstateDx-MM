@@ -77,8 +77,10 @@ def test_repeated_t2w_reads_the_last_acquisition(
     tmp_path: Path, earlier_number: int, conforms: bool
 ) -> None:
     """A second T2W series on the same grid with other voxel values (a repeat). The reader
-    takes the one acquired last; when that is not the one the MHA was made from, the study
-    fails on voxel values (grid identical) and the summary says repeats were involved."""
+    takes the one acquired last. When that is not the one the MHA was made from, the reader's
+    own comparison fails on voxel values (kept under ``selected_series``), and the study is
+    judged on PI-CAI's series instead (ADR-0012), which conforms; selection is reported apart.
+    """
     key = "999992_1999992"
     spec = PhantomSpec(
         key=key, seed=2, t2w_spacing_xyz=(0.5, 0.5, 3.0), gland_center_mm=(3.3, -2.1, 1.0)
@@ -99,9 +101,20 @@ def test_repeated_t2w_reads_the_last_acquisition(
     (r,) = rep["studies"]
     s = rep["summary"]
     assert r["series_candidates"]["t2w"] == 2 and s["n_with_repeated_series"] == 1
-    assert r["ok"] is conforms and r["raw"]["t2w"]["same_grid"]
-    assert s["n_failed_with_repeated_series"] == (0 if conforms else 1)
+    assert r["ok"] and r["raw"]["t2w"]["same_grid"] and s["checks"]["no_failed_study"]
+    assert s["n_failed_with_repeated_series"] == 0
     assert r["raw"]["adc"]["ok"] and r["raw"]["hbv"]["ok"]
+    assert r["selection_agrees"] is conforms
+    assert r["judged_on"] == ("selected_series" if conforms else "picai_series")
+    if not conforms:
+        sel = r["selected_series"]
+        assert not sel["ok"] and sel["raw_t2w"]["why"] == "voxel values differ"
+        assert not sel["preprocessed"]["ok"]
+    assert s["selection"] == {
+        "n_with_identified_picai_series": 1,
+        "n_reader_selected_picai_series": 1 if conforms else 0,
+        "n_judged_on_picai_series": 0 if conforms else 1,
+    }
     # the diagnostic shows which repeat the MHA was made from, whatever the reader selected
     first, second = r["t2w_repeats"]
     assert first["selected"] and not second["selected"]
@@ -113,9 +126,7 @@ def test_repeated_t2w_reads_the_last_acquisition(
     assert rs["n_reader_selected_the_mha_series"] == (1 if conforms else 0)
     # the MHA's series is number 1; the other one is number 0 (earlier) or 9 (later)
     assert rs["mha_series_position"] == ({"last": 1} if conforms else {"first": 1})
-    assert s["worst_tensor_abs_diff_failed"]["t2w"] == (
-        None if conforms else pytest.approx(r["preprocessed"]["max_abs_diff"]["t2w"])
-    )
+    assert s["worst_tensor_abs_diff_failed"]["t2w"] is None
     assert "dcm" not in str(r["t2w_repeats"])  # no paths or identifiers
 
 
@@ -363,6 +374,53 @@ def test_id_map_key_ignores_unmapped_series(world: dict[str, Path], tmp_path: Pa
     ds.save_as(extra / "x.dcm")
     assert conf.id_map_key(d) is None
     assert conf.id_map_key(d, SEQ_MAP) == "SYNTHETIC_01-01-2000"
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_named_input_defect_is_reported_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    """A DICOM ADC series missing one slice is rejected by the reader (NON_UNIFORM_SLICES).
+    Named in KNOWN_INPUT_DEFECTS with that exact signature, the study is reported as an input
+    defect outside the pass count; unnamed, the same study is an ordinary failure."""
+    key = "999994_1999994"
+    spec = PhantomSpec(
+        key=key, seed=4, t2w_spacing_xyz=(0.5, 0.5, 3.0), gland_center_mm=(3.3, -2.1, 1.0)
+    )
+    ph = make_phantom(spec)
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    study = write_dicom_study(ph, tmp_path / "dcm" / "P4" / "s")
+    adc = sorted((study / "s2").iterdir())
+    adc[len(adc) // 2].unlink()  # a gap in the middle of the ADC stack
+    if named:
+        monkeypatch.setitem(conf.KNOWN_INPUT_DEFECTS, key, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    s = rep["summary"]
+    assert "NON_UNIFORM_SLICES" in r["io_issues"]
+    if named:
+        assert r["status"] == "input_defect" and s["n_input_defect"] == 1
+        assert s["input_defects"] == ["gap"] and s["n_failed"] == 0
+    else:
+        assert r["status"] == "compared" and s["n_failed"] == 1 and not s["passed"]
+
+
+def test_named_input_defect_with_another_failure_still_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    res = {
+        "io_issues": ["NON_UNIFORM_SLICES"],
+        "raw": {
+            "t2w": {"ok": False, "why": "voxel values differ"},
+            "adc": {"ok": False, "why": "missing in dicom"},
+            "hbv": {"ok": True},
+        },
+    }
+    assert not conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    res["raw"]["t2w"] = {"ok": True}
+    assert conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    res["io_issues"] = ["DUPLICATE_SLICES"]
+    assert not conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
 
 
 def test_dicom_time_differences() -> None:
