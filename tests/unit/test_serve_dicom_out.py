@@ -16,6 +16,7 @@ from prostatedx.io.sequence_map import load_sequence_map
 from prostatedx.serve.bundle import ModelBundle
 from prostatedx.serve.dicom_out import (
     CODE_DISCLAIMER,
+    CODE_QC_WARNING,
     CODE_UNCAL,
     OutputInfo,
     build_seg,
@@ -137,6 +138,20 @@ def test_sr_tid1500_carries_case_gland_and_lesion_measurements(
     assert back.PatientID == case["sources"][0].PatientID
     for leaked in ("Alias", "Mother", "Example Street", "Ref^Doctor", "555-0100"):
         assert leaked not in str(back), leaked
+
+
+def test_sr_carries_qc_warning_codes(case: dict[str, Any]) -> None:
+    """QC warnings reach the PACS reader as text items, codes only."""
+    res = dataclasses.replace(case["res"], qc_warnings=["REPEATED_T2W", "SEQUENCE_MAP_UNVERIFIED"])
+    seg = build_seg(res, case["t2w"], case["sources"], INFO)
+    items = _walk(build_sr(res, seg, case["sources"], INFO).ContentSequence)
+    warn = [
+        i.TextValue
+        for i in items
+        if getattr(i, "ValueType", "") == "TEXT"
+        and i.ConceptNameCodeSequence[0].CodeValue == CODE_QC_WARNING.value
+    ]
+    assert warn == ["REPEATED_T2W", "SEQUENCE_MAP_UNVERIFIED"]
 
 
 def test_sr_without_calibration_reports_an_uncalibrated_score(case: dict[str, Any]) -> None:
