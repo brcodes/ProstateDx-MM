@@ -12,7 +12,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
-| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-3po477` (v1.2.0 QC run recorded; GATE 2 proposed) | 2026-12-20 |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-jl3s3z` (`make qc-spotcheck` visual review tool) | 2026-12-20 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
@@ -62,8 +62,10 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   DICOM↔MHA conformance test is built (`prostatedx.io.conformance`, `make test-conformance`;
   dev-fold matching only, tolerances fixed before the first real run) and tested on synthetic
   pairs. First real run (20 Dec): failed, 14 of 17 compared studies conform exactly, 3 differ
-  on T2W values where the study holds a repeated T2W series; the reader now takes the series
-  acquired last (gate log). Open: rerun on the Mac (all studies); QC montages; gland-mask QC.
+  on T2W values; likely the repeated T2W series some studies hold, so the reader now takes the
+  series acquired last (gate log). Visual spot-check tool built (`make qc-spotcheck`, 20 Dec;
+  synthetic-tested): dev-fold figures, HTML report and `review.csv`. Open: rerun the
+  conformance test on the Mac (all studies); B's review of the spot-check sample; gland-mask QC.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
 - **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI

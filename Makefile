@@ -29,7 +29,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-spotcheck train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -108,6 +108,10 @@ preprocess-verify:  ## check preprocessed outputs against their sidecars (sizes 
 preprocess:  ## preprocess PI-CAI MHA -> $$DATA/preprocessed/v<ver> + qc_table.csv (ARGS="--limit 3", then 30, then all)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.preprocess $(ARGS)
+
+qc-spotcheck:  ## figures + HTML report + review.csv for a seeded sample of preprocessed dev-fold studies -> $$DATA/qc_review (ARGS="--keys <key>...", "--check-review <review.csv>")
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.preprocess.spotcheck $(ARGS)
 
 train-targets:  ## lesion targets on the crop grid, dev folds 0-3 only -> $$DATA/targets/v<ver> (after preprocess)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

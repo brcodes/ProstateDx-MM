@@ -73,7 +73,7 @@ def _center_start(image: sitk.Image, crop_zyx: tuple[int, int, int]) -> tuple[in
     return (out[0], out[1], out[2])
 
 
-def _outside_fov(dwi: sitk.Image, t2w: sitk.Image, grid: sitk.Image) -> sitk.Image:
+def outside_dwi_fov(dwi: sitk.Image, t2w: sitk.Image, grid: sitk.Image) -> sitk.Image:
     """uint8 mask on ``grid`` (resampled T2W): 1 inside T2W's field of view where ``dwi`` values
     are not fully real.
 
@@ -263,7 +263,9 @@ def preprocess_study(
     }
     grid = vols["t2w"]
     # voxels inside the T2W field of view but outside ADC/HBV's: filled neutrally (ADR-0011)
-    outside_dwi = {seq: _outside_fov(src, t2w, grid) for seq, src in (("adc", adc), ("hbv", hbv))}
+    outside_dwi = {
+        seq: outside_dwi_fov(src, t2w, grid) for seq, src in (("adc", adc), ("hbv", hbv))
+    }
 
     def crop_all(start: tuple[int, int, int]) -> tuple[np.ndarray, list[NormStats]]:
         chans, stats = [], []
