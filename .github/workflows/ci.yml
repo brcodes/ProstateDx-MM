@@ -47,7 +47,7 @@ jobs:
           # lockfile, README.md (the Dockerfile COPYs it and pyproject reads it), a new
           # top-level file, runs the full build. Anything missed is still caught on master.
           safe='^(docs/|notebooks/|CLAUDE\.md$|LICENSE$|\.gitignore$|\.pre-commit-config\.yaml$|\.env\.example$)'
-          changed=$(git diff --name-only "$BASE...$HEAD")
+          changed=$(git diff --name-only --no-renames "$BASE...$HEAD")  # both paths of a move
           echo "changed files:"; echo "$changed"
           # here-strings, not pipes: under pipefail an early-exiting grep could SIGPIPE echo
           unsafe=$(grep -Ev "$safe" <<<"$changed" || true)
