@@ -22,13 +22,48 @@ jobs:
       - run: uv run mypy
       - run: uv run pytest -q
   docker-dev:
+    # Builds the ~6 GB dev image (torch + CUDA wheels) and re-runs the unit tests inside it.
+    # On PRs that touch nothing the image build depends on, the steps are skipped but the job
+    # itself still runs and passes, so the required "docker-dev" check reports. Pushes to
+    # master always run in full. Skipping is step-level on purpose: a workflow-level paths
+    # filter would leave the required check pending forever.
     runs-on: ubuntu-latest
     steps:
-      - name: free runner disk (the dev image carries torch + CUDA wheels, ~6 GB)
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: does this change affect the dev image?
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "image=true" >> "$GITHUB_OUTPUT"; echo "not a PR: full run"; exit 0
+          fi
+          # Allowlist of what may skip: only files the image never builds or runs (docs/ is
+          # excluded by .dockerignore). Any other changed file, code, tests, manifests, the
+          # lockfile, README.md (the Dockerfile COPYs it and pyproject reads it), a new
+          # top-level file, runs the full build. Anything missed is still caught on master.
+          safe='^(docs/|notebooks/|CLAUDE\.md$|LICENSE$|\.gitignore$|\.pre-commit-config\.yaml$|\.env\.example$)'
+          changed=$(git diff --name-only --no-renames "$BASE...$HEAD")  # both paths of a move
+          echo "changed files:"; echo "$changed"
+          # here-strings, not pipes: under pipefail an early-exiting grep could SIGPIPE echo
+          unsafe=$(grep -Ev "$safe" <<<"$changed" || true)
+          if [ -n "$unsafe" ]; then
+            echo "image=true" >> "$GITHUB_OUTPUT"; echo "image inputs changed: full run"
+          else
+            echo "image=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=docker-dev skipped::only docs-type files changed in this PR; the full build runs on master"
+          fi
+      - name: free runner disk (the dev image carries torch + CUDA wheels, ~6 GB)
+        if: steps.changes.outputs.image == 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - uses: docker/setup-buildx-action@v3
+        if: steps.changes.outputs.image == 'true'
       - name: build dev image
+        if: steps.changes.outputs.image == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -41,6 +76,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: unit tests inside the image
+        if: steps.changes.outputs.image == 'true'
         run: docker run --rm -e IN_CONTAINER=1 prostatedx-dev:ci uv run --frozen pytest -q
   docker-serve:
     # The slim serve image: build, run it read-only as non-root with a tiny untrained bundle,

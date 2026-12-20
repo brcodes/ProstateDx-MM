@@ -139,6 +139,12 @@ could fill with an identifier), status and duration. A unit test checks that pat
   SBOM (syft) and a trivy report. Trivy is report-only for now (`exit-code: 0`) because base-image
   CVEs without fixes would block unrelated PRs; make it blocking for HIGH/CRITICAL before any
   image is pushed to GHCR.
+- CI (`docker-dev` job): builds the dev/training image and re-runs the unit tests inside it.
+  On a PR whose every changed file is on a short allowlist of things the image never builds or
+  runs (`docs/`, `notebooks/`, `CLAUDE.md`, `LICENSE`, `.gitignore`,
+  `.pre-commit-config.yaml`, `.env.example`), its steps are skipped and the job passes, so the
+  required check still reports. Any other change (code, tests, manifests, lockfile,
+  `README.md`, Docker, CI, a new file) runs it in full, and so does every push to master.
 
 ## Running it (Mac)
 
