@@ -5,7 +5,7 @@ Steps (one code path, CLAUDE.md hard rule 8):
 1. :func:`scan_dicom_dir` reads headers only and groups files by SeriesInstanceUID. Matching
    metadata uses picai_prep's naming (SimpleITK/GDCM header read, as in
    ``DICOMImageReader._collect_metadata_sitk``).
-2. :func:`prostatedx.io.sequence_map.select_series` picks T2W, ADC, HBV and raw DWI series.
+2. :func:`prostatedx.io.sequence_map.rank_series` picks T2W, ADC, HBV and raw DWI series.
 3. Each selected series (or each b-value group of a multi-b DWI series) is read with
    picai_prep's ``DICOMImageReader``, which sorts slices by position (so mis-ordered files are
    fine). The result is stripped of all DICOM metadata (PHI-safe).
@@ -31,7 +31,7 @@ from picai_prep.dcm2mha import DICOMImageReader
 from picai_prep.utilities import dicom_tags
 
 from prostatedx.io.hbv import HBVError, compute_hbv
-from prostatedx.io.sequence_map import SequenceMap, select_series
+from prostatedx.io.sequence_map import SequenceMap, rank_series
 from prostatedx.io.study import RawStudy
 from prostatedx.utils.logging import get_logger, log_fields, safe_id
 
@@ -92,6 +92,10 @@ def _header_metadata(path: Path) -> dict[str, str]:
     return md
 
 
+_SERIES_NUMBER = "0020|0011"
+_SERIES_TIME = "0008|0031"
+
+
 @dataclass(frozen=True)
 class DicomSeries:
     """One DICOM series found on disk (headers only)."""
@@ -105,6 +109,15 @@ class DicomSeries:
     @property
     def n_files(self) -> int:
         return len(self.files)
+
+    @property
+    def acquisition_order(self) -> tuple[int, str]:
+        """(SeriesNumber, SeriesTime): larger means acquired later; (-1, "") when absent."""
+        try:
+            number = int(self.metadata.get(_SERIES_NUMBER, "").strip())
+        except ValueError:
+            number = -1
+        return number, self.metadata.get(_SERIES_TIME, "").strip()
 
     @property
     def sort_key(self) -> str:
@@ -219,7 +232,8 @@ def read_dicom_study(
     instances; everything else uses :func:`load_dicom_study`.
     """
     series = scan_dicom_dir(root)
-    chosen = select_series(series, seq_map)
+    ranked = rank_series(series, seq_map)
+    chosen = {name: hits[0] for name, hits in ranked.items()}
     issues: list[str] = []
     # every selected series must come from one study of one patient (an upload or a PACS pull
     # could mix them); compared in memory only, never logged
@@ -232,6 +246,8 @@ def read_dicom_study(
         "sequence_map_verified": seq_map.verified,
         "series_tokens": {k: v.uid_token for k, v in chosen.items()},
         "n_series_found": len(series),
+        # > 1: several series fit the mapping and the tie-breakers chose (sequence_map.rank_series)
+        "series_candidates": {k: len(v) for k, v in ranked.items()},
     }
     first = next(iter(chosen.values()), None)
     if first is not None:

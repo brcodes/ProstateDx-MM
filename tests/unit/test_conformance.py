@@ -9,8 +9,15 @@ import pytest
 import SimpleITK as sitk
 
 import prostatedx.io.conformance as conf
+from prostatedx.io.dicom import scan_dicom_dir
 from prostatedx.io.sequence_map import load_sequence_map
-from prostatedx.io.synthetic import PhantomSpec, make_phantom, write_dicom_study, write_picai_layout
+from prostatedx.io.synthetic import (
+    PhantomSpec,
+    make_phantom,
+    write_dicom_series,
+    write_dicom_study,
+    write_picai_layout,
+)
 from prostatedx.utils.test_lock import TestSetLockedError, locked_study_keys
 
 REPO = Path(__file__).resolve().parents[2]
@@ -56,11 +63,45 @@ def test_matched_studies_conform_and_the_unmatched_one_is_left_alone(
         "io_issues",
         "hbv_source",
         "hbv_b_value",
+        "series_candidates",
         "status",
     }
+    assert s["n_with_repeated_series"] == 0
     assert by[KEYS[0]]["preprocessed"]["same_crop"]
     # the summary and the per-study rows carry tokens, not DICOM folder names
     assert "P0" not in str(rep["studies"]) and "P0" not in str(s)
+
+
+@pytest.mark.parametrize(("earlier_number", "conforms"), [(0, True), (9, False)])
+def test_repeated_t2w_reads_the_last_acquisition(
+    tmp_path: Path, earlier_number: int, conforms: bool
+) -> None:
+    """A second T2W series on the same grid with other voxel values (a repeat). The reader
+    takes the one acquired last; when that is not the one the MHA was made from, the study
+    fails on voxel values (grid identical) and the summary says repeats were involved."""
+    key = "999992_1999992"
+    spec = PhantomSpec(
+        key=key, seed=2, t2w_spacing_xyz=(0.5, 0.5, 3.0), gland_center_mm=(3.3, -2.1, 1.0)
+    )
+    ph = make_phantom(spec)
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    study = write_dicom_study(ph, tmp_path / "dcm" / "P2" / "s")  # T2W = series 1
+    other = sitk.Cast(sitk.Cast(ph.t2w, sitk.sitkFloat32) * 0.6 + 40.0, ph.t2w.GetPixelID())
+    other.CopyInformation(ph.t2w)
+    write_dicom_series(
+        [(None, other)],
+        study / "other",
+        series_description="t2_tse_tra",
+        study_uid=scan_dicom_dir(study)[0].metadata["studyinstanceuid"],
+        series_number=earlier_number,
+    )
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    s = rep["summary"]
+    assert r["series_candidates"]["t2w"] == 2 and s["n_with_repeated_series"] == 1
+    assert r["ok"] is conforms and r["raw"]["t2w"]["same_grid"]
+    assert s["n_failed_with_repeated_series"] == (0 if conforms else 1)
+    assert r["raw"]["adc"]["ok"] and r["raw"]["hbv"]["ok"]
 
 
 def test_one_voxel_crop_shift_from_grid_rounding_is_reported_as_explained(tmp_path: Path) -> None:

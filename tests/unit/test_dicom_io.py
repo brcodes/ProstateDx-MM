@@ -14,6 +14,7 @@ from prostatedx.io.sequence_map import (
     SequenceMapError,
     load_sequence_map,
     metadata_matches,
+    rank_series,
     select_series,
     sequence_map_from_dict,
     values_matcher,
@@ -117,6 +118,32 @@ def test_tiebreak_prefers_more_slices_then_finer_pixels(phantom, tmp_path: Path)
     write_dicom_series([(None, phantom.t2w)], tmp_path / "b", series_number=2, **common)  # type: ignore[arg-type]
     chosen = select_series(scan_dicom_dir(tmp_path), PROSTATEX)
     assert chosen["t2w"].n_files == 24
+
+
+@pytest.mark.parametrize("repeat_dir", ["a", "z"])  # the folder name must not decide
+def test_tiebreak_prefers_the_repeat_acquired_last(
+    phantom, tmp_path: Path, repeat_dir: str
+) -> None:  # type: ignore[no-untyped-def]
+    """Two T2W series on one grid (a repeated acquisition): the later SeriesNumber is read."""
+    write_dicom_study(phantom, tmp_path)  # its T2W is series 1 in s1/
+    repeat = sitk.Cast(phantom.t2w, sitk.sitkFloat32) * 0.5
+    write_dicom_series(
+        [(None, repeat)],
+        tmp_path / repeat_dir,
+        study_uid=scan_dicom_dir(tmp_path)[0].metadata["studyinstanceuid"],
+        series_description="t2_tse_tra",
+        series_number=9,
+    )
+    ranked = [
+        s.acquisition_order[0] for s in rank_series(scan_dicom_dir(tmp_path), PROSTATEX)["t2w"]
+    ]
+    assert ranked == [9, 1]
+    raw = load_dicom_study(tmp_path, PROSTATEX)
+    assert raw.meta["series_candidates"]["t2w"] == 2
+    assert raw.meta["series_candidates"]["adc"] == 1
+    got = sitk.GetArrayFromImage(raw.t2w).astype(float)
+    want = np.round(sitk.GetArrayFromImage(repeat).astype(float))
+    assert np.abs(got - want).max() <= 1.0
 
 
 @pytest.mark.parametrize(
