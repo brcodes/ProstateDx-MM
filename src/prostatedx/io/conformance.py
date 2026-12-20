@@ -694,6 +694,27 @@ def _is_known_defect(res: Mapping[str, Any], defect: tuple[str, str, str]) -> bo
     )
 
 
+def _with_reference_t2w(raw: RawStudy, dicom_dir: Path, seq_map: SequenceMap, i: int) -> RawStudy:
+    """The DICOM study with the reader's T2W replaced by the i-th ranked T2W repeat (PI-CAI's
+    series, ADR-0012). The reader's other checks are redone for that series: ``meta`` is a
+    copy whose T2W series token names the reference, and MIXED_STUDIES is added if the
+    reference comes from another study or patient than the other selected series (compared in
+    memory only, never logged), so the QC gate rejects it as the reader would have."""
+    ranked = rank_series(scan_dicom_dir(dicom_dir), seq_map)
+    ref = ranked["t2w"][i]
+    chosen = {**{k: v[0] for k, v in ranked.items() if v}, "t2w": ref}
+    meta = dict(raw.meta)
+    meta["series_tokens"] = {**raw.meta.get("series_tokens", {}), "t2w": ref.uid_token}
+    issues = list(raw.meta.get("io_issues", []))
+    if "MIXED_STUDIES" not in issues and any(
+        len({c.metadata.get(tag, "") for c in chosen.values()}) > 1
+        for tag in ("studyinstanceuid", "patientid")
+    ):
+        issues.append("MIXED_STUDIES")
+    meta["io_issues"] = issues
+    return replace(raw, t2w=read_volume(ref.files, "t2w"), meta=meta)
+
+
 def _other_grid_takeover(
     res: dict[str, Any], dicom_dir: Path, seq_map: SequenceMap, raw: RawStudy
 ) -> tuple[RawStudy, list[str]] | None:
@@ -706,9 +727,9 @@ def _other_grid_takeover(
     key = res.get("other_grid_key")
     if len(hits) != 1 or rows[hits[0]]["selected"] or key is None:
         return None
-    ref = rank_series(scan_dicom_dir(dicom_dir), seq_map)["t2w"][hits[0]]
-    ref_raw = replace(raw, t2w=read_volume(ref.files, "t2w"))
+    ref_raw = _with_reference_t2w(raw, dicom_dir, seq_map, hits[0])
     res.update(
+        io_issues=list(ref_raw.meta["io_issues"]),
         selection_agrees=False,
         judged_on="picai_series",
         selected_series={"ok": False, "why": "the reader's series is on another grid than the MHA"},
@@ -744,8 +765,7 @@ def _judge_on_reference_series(
         res.update(selection_agrees=True, judged_on="selected_series")
         return
     # everything is computed first and applied in one update, so a fault leaves res untouched
-    ref = rank_series(scan_dicom_dir(dicom_dir), seq_map)["t2w"][hits[0]]
-    ref_raw = replace(raw, t2w=read_volume(ref.files, "t2w"))
+    ref_raw = _with_reference_t2w(raw, dicom_dir, seq_map, hits[0])
     new_raw = {seq: compare_images(ref_raw.images()[seq], mha.images()[seq]) for seq in SEQUENCES}
     new_pre = compare_preprocessed(ref_raw, mha, gland, cfg or PreprocessConfig())
     raw_ok = all(r["ok"] for r in new_raw.values())
@@ -757,6 +777,7 @@ def _judge_on_reference_series(
             "preprocessed": res["preprocessed"],
             "ok": res["ok"],
         },
+        io_issues=list(ref_raw.meta["io_issues"]),
         raw=new_raw,
         preprocessed=new_pre,
         ok=ok,
@@ -985,8 +1006,11 @@ def summarize(
         "n_refused_fold4_by_id_map": sum(1 for r in results if r.get("refused_fold4")),
         "n_refused_id_map_unresolved": sum(1 for r in results if r.get("id_map_unresolved")),
         "n_id_map_disagrees": sum(1 for r in results if r.get("id_map_agrees") is False),
+        # studies still unmatched; those the ADR-0012 takeover compared are in "selection"
         "n_unmatched_with_another_repeat_matching": sum(
-            1 for r in results if r.get("other_t2w_repeats_matching_a_dev_study", 0) > 0
+            1
+            for r in results
+            if r["status"] == "unmatched" and r.get("other_t2w_repeats_matching_a_dev_study", 0) > 0
         ),
         "n_diagnostic_errors": sum(1 for r in results if any(k.endswith("_error") for k in r)),
         "worst_tensor_abs_diff_on_mha_grid_explained": {

@@ -260,6 +260,8 @@ def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path
     (r0,) = conf.run(*args, limit=0)["studies"]
     assert r0["status"] == "unmatched" and "t2w_repeats" not in r0
     assert r0["other_t2w_repeats_matching_a_dev_study"] == 1
+    rep0 = conf.run(*args, limit=0)
+    assert rep0["summary"]["n_unmatched_with_another_repeat_matching"] == 1
     rep = conf.run(*args, limit=0, id_map={conf.id_map_key(study): key})
     (r,) = rep["studies"]
     s = rep["summary"]
@@ -268,6 +270,7 @@ def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path
     assert r["picai_key"] == key and r["id_map_agrees"] is True
     assert s["selection"]["n_judged_on_picai_series"] == 1
     assert s["selection"]["n_reader_selected_picai_series"] == 0
+    assert s["n_unmatched_with_another_repeat_matching"] == 0  # it was compared
     # the repeats were compared with that study's MHA, and the pick rules score the study
     sel, other = r["t2w_repeats"]
     assert sel["selected"] and not sel["matches_mha"] and other["matches_mha"]
@@ -275,6 +278,30 @@ def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path
     assert rules["n_decidable"] == 1
     assert rules["rules"]["first_acquired"] == {"agree": 1, "n": 1}
     assert rules["rules"]["picai_tiebreaks_then_last"] == {"agree": 0, "n": 1}
+
+
+def test_reference_series_redoes_the_reader_checks(tmp_path: Path) -> None:
+    """Swapping in PI-CAI's repeat copies the reader's meta (never shares it), names the
+    reference's series token, and flags MIXED_STUDIES when the reference comes from another
+    study than the other selected series."""
+    ph = make_phantom(PhantomSpec(key="x", seed=6, t2w_spacing_xyz=(0.5, 0.5, 3.0)))
+    study = write_dicom_study(ph, tmp_path / "dcm" / "P6" / "s")
+    write_dicom_series(
+        [(None, ph.t2w)],
+        study / "other",
+        series_description="t2_tse_tra",
+        study_uid="1.2.826.0.1.3680043.8.498.99",  # another study
+        series_number=0,  # acquired first, so ranked second
+    )
+    raw = conf.load_dicom_study(study, SEQ_MAP)
+    before = {**raw.meta, "series_tokens": dict(raw.meta["series_tokens"])}
+    ref = conf._with_reference_t2w(raw, study, SEQ_MAP, 1)
+    assert "MIXED_STUDIES" not in raw.meta["io_issues"] and raw.meta == before
+    assert "MIXED_STUDIES" in ref.meta["io_issues"]
+    assert ref.meta["series_tokens"]["t2w"] != raw.meta["series_tokens"]["t2w"]
+    assert ref.meta["series_tokens"]["adc"] == raw.meta["series_tokens"]["adc"]
+    same = conf._with_reference_t2w(raw, study, SEQ_MAP, 0)
+    assert same.meta["io_issues"] == raw.meta["io_issues"]
 
 
 def test_reference_rejudging_fault_keeps_the_reader_verdict(
