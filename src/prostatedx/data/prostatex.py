@@ -22,8 +22,8 @@ Reproducibility and integrity:
 
 Fold-4 caveat: by picai_labels' ``additional_resources/ProstateX-mapping.json`` (328 studies),
 61 fetched studies are PI-CAI fold-4 studies in DICOM form. Conformance matching may only look at
-development-fold MHA studies; unmatched ProstateX cases are excluded from every quantitative
-use (docs/SEQUENCE_MAPPING.md).
+development-fold MHA studies; the conformance check refuses mapped fold-4 studies from their
+headers, and unmatched ProstateX cases get no pass-check use (docs/SEQUENCE_MAPPING.md).
 
 Usage: ``python -m prostatedx.data.prostatex [--limit N | --patients ID ...] [--dry-run]``.
 """

@@ -87,9 +87,14 @@ version) with a digest of its files; per-file md5s stay in
 `$PROSTATEDX_DATA/prostatex/files_md5.json`. A later fetch that differs from a pin stops.
 `--dry-run` prints the size without downloading (20 patients ≈ 190 MB; all ≈ 3.5 GB in IDC v26).
 
-**Fold-4 caveat.** No public map links ProstateX to PI-CAI IDs, and some ProstateX cases are
-probably fold-4 studies. The conformance test may only match ProstateX DICOM against
-development-fold (0–3) MHA studies; unmatched cases get no quantitative use.
+**Fold-4 caveat.** picai_labels publishes a ProstateX → PI-CAI map
+(`additional_resources/ProstateX-mapping.json` at the pinned commit; 328 studies, 267
+development and 61 fold 4; an earlier version of this page said no such map existed). The
+conformance test refuses every study the map names as fold 4 from its DICOM headers, before
+any voxel is read, and reports it as unmatched (`refused_fold4`). It still matches by T2W grid,
+only against development-fold (0–3) MHA studies, and records whether the map agrees
+(`id_map_agrees`). Unmatched studies get no pass-check use; the one diagnostic exception is
+the pick-rule scoring above, and only when the map confirms the development study.
 
 **Conformance test** (`make test-conformance`, `prostatedx.io.conformance`). For each
 ProstateX study: read the DICOM through this map; match it by T2W grid (size, spacing, origin
