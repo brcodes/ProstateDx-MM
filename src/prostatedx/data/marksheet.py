@@ -12,10 +12,15 @@ lesion_PIRADS, lesion_GS, lesion_ISUP, case_ISUP, case_csPCa, center``.
 
 from __future__ import annotations
 
+import csv
+import math
+from collections.abc import Iterable
 from enum import StrEnum
 from pathlib import Path
 
 import pandas as pd
+
+from prostatedx.utils.test_lock import TestSetLockedError, locked_study_keys
 
 EXPECTED_COLUMNS: tuple[str, ...] = (
     "patient_id",
@@ -133,3 +138,31 @@ def assert_no_leakage(
 def labels(marksheet: pd.DataFrame) -> pd.Series:
     """Binary case label (1 = csPCa, ISUP >= 2) indexed by study key."""
     return (marksheet[LABEL_COLUMN] == "YES").astype("int8").rename("y")
+
+
+def report_volumes(path: Path, keys: Iterable[str]) -> dict[str, float]:
+    """Report prostate volume (mL) for ``keys``, read for QC only (ADR-0013).
+
+    Uses exactly three columns (the two IDs and ``prostate_volume``) of the wanted rows; no
+    label or other leakage column is kept, and fold-4 keys are refused even after the unlock.
+    The value is a QC cross-check of the whole-gland mask's volume; it must never become a
+    model input outside the report ablation (hard rule 4). Studies with no reported volume
+    are left out.
+    """
+    wanted = set(keys)
+    n_locked = len(wanted & locked_study_keys())
+    if n_locked:  # unconditional: QC never reads locked studies, even after the unlock
+        raise TestSetLockedError(f"{n_locked} requested studies are in the locked fold 4")
+    out: dict[str, float] = {}
+    with Path(path).open(newline="", encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            key = study_key(row["patient_id"].strip(), row["study_id"].strip())
+            if key not in wanted:
+                continue  # other rows (fold 4 among them) are dropped as they are read
+            try:
+                vol = float(row.get("prostate_volume") or "nan")
+            except ValueError:
+                continue
+            if math.isfinite(vol) and vol > 0:
+                out[key] = vol
+    return out

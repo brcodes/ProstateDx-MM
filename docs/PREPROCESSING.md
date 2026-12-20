@@ -103,6 +103,57 @@ This is the label-blind generic QC run (hard rule 2 exception): every study, fol
 goes through the same pipeline; no csPCa labels or lesion annotations are read. Training code
 must still drop fold 4 (`utils.test_lock.drop_locked`).
 
+## Automated QC flags (`make qc-auto`, tier 1 of ADR-0013)
+QC review has three tiers (ADR-0013): automated flags, a visual review a non-radiologist can
+do, and an expert review. This is the first. `prostatedx.preprocess.autoqc` measures every
+QC-passed **development-fold** study and raises *flags*: reasons for a person to look. It
+excludes nothing and changes no output; exclusions stay with ADR-0011.
+
+| Group | Flags | What is measured |
+|---|---|---|
+| Mask form | `MASK_EMPTY`, `MASK_FRAGMENTS`, `MASK_HOLES`, `MASK_SLICE_GAP`, `MASK_TOUCHES_VOLUME_EDGE` | pieces, enclosed holes, missing slices, contact with the scan volume's faces |
+| Mask size | `VOLUME_IMPLAUSIBLE`, `VOLUME_VS_REPORT` | volume against 10–250 mL and against the radiology report's volume (ratio 0.5–2.0) |
+| Slice profile | `SLICE_AREA_JUMP`, `SLICE_PROFILE_MULTIPEAK`, `SLICE_CENTROID_STEP` | area per slice, its peaks, the in-plane move of the outline's centre |
+| Fluid | `FLUID_IN_MASK`, `FLUID_IN_SLICE`, `GLAND_ADC_IMPLAUSIBLE` | share of outlined voxels with ADC ≥ 2500 × 10⁻⁶ mm²/s (free fluid), overall and per slice; the gland's median ADC |
+| Alignment | `DWI_SHIFT`, `ALIGNMENT_NOT_ESTIMATED` | the in-plane shift that best matches the stored ADC to the stored T2W around the gland (mutual information, translation only), flagged above 3 mm |
+| Fill | `FILL_IN_GLAND` | share of the outline outside the ADC or HBV field of view (neutral-filled, ADR-0011) |
+| Cohort | `OUTLIER:<metric>` | modified z-score > 3.5 against the other studies, for nine of the numbers |
+| Run | `NOT_MEASURED` | the study could not be measured; the run exits with code 1 |
+
+Every threshold, with its source or the note that it is an engineering choice, is in ADR-0013
+and in `autoqc.Thresholds`. They were fixed before the first real run and are not tuned on the
+data. The mask and the ADC are re-derived on the full resampled T2W grid with the pipeline's own
+functions, so a gland cut by the crop is measured whole; alignment uses the stored crop.
+
+```bash
+# inside `make shell`: 3 studies, then 30, then all (about 1,200; resumable)
+make qc-auto ARGS="--limit 3"
+make qc-auto ARGS="--limit 30"
+make qc-auto ARGS="--workers 4"
+```
+
+Outputs under `$DATA/qc_auto/v<version>/` (per-study content, never committed, except the
+summary): `index.html` (flag counts, histograms with the thresholds drawn, the flagged
+studies), `qc_auto.csv` (one row per study: every number and its flags), `summary.json`
+(aggregate counts, thresholds and code version, no study key: the file meant for git) and
+`studies/<key>.json` (resume cache, reused only for the same tool version, preprocessing
+version, thresholds and sidecar; the report volume is joined on every run, not cached).
+If a study raises, it becomes a `NOT_MEASURED` row and the run goes on; it is tried again on
+the next run. `summary.json` lists the cohort metrics the outlier rule skipped. `ARGS="--keys <key>..."` measures named studies;
+`--no-report-volume` skips the report comparison. Cohort outliers are relative to the studies
+of that run, so they only mean something on the full run.
+
+**What it cannot show.** No automated check establishes that the outline is on the prostate, or
+that it is right at the apex and base. A flag is not an error either: cysts, a catheter or a
+very large gland can raise one on a correct mask. The expert review (tier 3) has not been
+performed; see ADR-0013.
+
+**Guards.** Development folds only (fold-4 keys refused outright, Prostate158 never read).
+Label-blind: images, the whole-gland mask, the sidecar and, for `VOLUME_VS_REPORT` only, the
+marksheet's `prostate_volume` through `data.marksheet.report_volumes` (three columns, QC use
+approved in ADR-0013; it reaches no model input). The output folder may not be inside the
+repository.
+
 ## Visual spot-check (`make qc-spotcheck`)
 The QC table says which studies were flagged; this tool shows what they look like, so a person
 can confirm the pipeline did what the numbers claim. `prostatedx.preprocess.spotcheck` draws a
@@ -172,7 +223,7 @@ mask and the sidecar only; no marksheet, label or lesion annotation (a unit test
 module's imports). The figures contain no burned-in identifiers beyond the PI-CAI study key.
 
 ## Tests
-`tests/unit/test_{geometry,hbv,intensity,dicom_io,preprocess_pipeline,mha_and_cli,golden_hash,spotcheck}.py`:
+`tests/unit/test_{geometry,hbv,intensity,dicom_io,preprocess_pipeline,mha_and_cli,golden_hash,spotcheck,autoqc}.py`:
 hypothesis geometry properties (crop placement, picai_prep crop parity, centroid, resampling
 extent, crop centring), synthetic fixtures for multi-b DWI, missing HBV, vendor ADC units,
 mis-ordered slices, mismatched FOV, oblique slices and off-centre glands, a DICOM↔MHA parity
@@ -186,8 +237,11 @@ when outputs change on purpose).
   oblique-axial; fixed in v1.2.0), 1 `FOV_MISMATCH`.
   Done: 3 and 30 studies with v1.0.0 (18 Dec 2026; 28/30 passed, both failures motivated
   ADR-0011).
-- Review the `make qc-spotcheck` sample and record it (`review.csv`); gland-mask QC (AI vs human
-  Dice, volume vs reported volume).
+- Gland-mask QC in three tiers (ADR-0013). Tier 1 `make qc-auto` is built (synthetic data
+  only); open: the first real run (acceptance case `11050_1001070` should be flagged) and its
+  `summary.json` in git. Tier 2 (non-expert review, `make qc-spotcheck-nonexpert`) is the next
+  PR. Tier 3 (expert review of the `make qc-spotcheck` sample) is not performed: B is not a
+  radiologist.
 - Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
   SEQUENCE_MAPPING.md); run it on the Mac, then verify `prostatex.yaml`.
 
