@@ -59,11 +59,17 @@
      series in place of the reader's, under the unchanged tolerances. The study's verdict is
      that comparison (`judged_on: "picai_series"`). The reader's own comparison is kept in the
      report under `selected_series`.
+   - If the reader's repeat sits on another grid than PI-CAI's, the study used to be left
+     unmatched. It is now compared on PI-CAI's repeat, but only when the published ID map
+     confirms the development study.
    - If no single repeat matches the MHA, nothing changes and the study is judged on the
      reader's selection, as before.
 3. **Scan choice is reported apart and is never a pass condition** (`summary.selection`).
    Agreement of the reader's pick with PI-CAI's curated pick (32 of 53 in run 3) is a known
-   limitation. DEPLOYMENT.md and the model card will cite it from the clean official run. The service flags repeated T2W so a
+   limitation. DEPLOYMENT.md and the model card will cite it from the clean official run.
+   That run's denominator also includes studies whose reader-selected repeat sits on another
+   grid than PI-CAI's (compared on PI-CAI's repeat when the ID map confirms the study; one
+   such study in run 2), so its figure can differ slightly from run 3's 32 of 53. The service flags repeated T2W so a
    person confirms the scan (separate PR).
 4. **Named input defects.** `KNOWN_INPUT_DEFECTS` lists, one by one, studies whose public
    DICOM copy is itself defective. Its only entry is `10655_1000671` (ADC: 18 of 19 slices in

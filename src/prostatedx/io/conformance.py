@@ -420,7 +420,14 @@ def check_study(
                         res["t2w_repeats"], res["other_grid_key"] = other["rows"], other["key"]
                     elif "other_grid_error" in res:
                         res["t2w_repeats_error"] = res.pop("other_grid_error")
-            takeover = _other_grid_takeover(res, dicom_dir, seq_map, raw) if not matches else None
+            takeover = None
+            if not matches:
+                try:
+                    takeover = _other_grid_takeover(res, dicom_dir, seq_map, raw)
+                except TestSetLockedError:
+                    raise
+                except Exception as e:  # the study stays unmatched; the fault is recorded
+                    res["t2w_reference_error"] = _scrub(f"{type(e).__name__}: {e}")
             if takeover is None:
                 return {**res, "status": "unmatched" if not matches else "ambiguous"}
             raw, matches = takeover
@@ -695,12 +702,13 @@ def _other_grid_takeover(
     if len(hits) != 1 or rows[hits[0]]["selected"] or key is None:
         return None
     ref = rank_series(scan_dicom_dir(dicom_dir), seq_map)["t2w"][hits[0]]
+    ref_raw = replace(raw, t2w=read_volume(ref.files, "t2w"))
     res.update(
         selection_agrees=False,
         judged_on="picai_series",
         selected_series={"ok": False, "why": "the reader's series is on another grid than the MHA"},
     )
-    return replace(raw, t2w=read_volume(ref.files, "t2w")), [key]
+    return ref_raw, [key]
 
 
 def _judge_on_reference_series(
@@ -727,28 +735,30 @@ def _judge_on_reference_series(
     hits = [i for i, c in enumerate(rows) if c["matches_mha"]]
     if len(hits) != 1:
         return
-    res["selection_agrees"] = rows[hits[0]]["selected"]
-    if res["selection_agrees"]:
-        res["judged_on"] = "selected_series"
+    if rows[hits[0]]["selected"]:
+        res.update(selection_agrees=True, judged_on="selected_series")
         return
+    # everything is computed first and applied in one update, so a fault leaves res untouched
     ref = rank_series(scan_dicom_dir(dicom_dir), seq_map)["t2w"][hits[0]]
     ref_raw = replace(raw, t2w=read_volume(ref.files, "t2w"))
-    res["selected_series"] = {
-        "raw_t2w": res["raw"]["t2w"],
-        "preprocessed": res["preprocessed"],
-        "ok": res["ok"],
-    }
-    res["raw"] = {
-        seq: compare_images(ref_raw.images()[seq], mha.images()[seq]) for seq in SEQUENCES
-    }
-    res["preprocessed"] = compare_preprocessed(ref_raw, mha, gland, cfg or PreprocessConfig())
-    raw_ok = all(r["ok"] for r in res["raw"].values())
+    new_raw = {seq: compare_images(ref_raw.images()[seq], mha.images()[seq]) for seq in SEQUENCES}
+    new_pre = compare_preprocessed(ref_raw, mha, gland, cfg or PreprocessConfig())
+    raw_ok = all(r["ok"] for r in new_raw.values())
     agrees = res.get("id_map_agrees", True) is not False
-    res["ok"] = bool(raw_ok and res["preprocessed"]["ok"] and agrees)
-    res["explained"] = bool(
-        not res["ok"] and raw_ok and agrees and res["preprocessed"].get("explained", False)
+    ok = bool(raw_ok and new_pre["ok"] and agrees)
+    res.update(
+        selected_series={
+            "raw_t2w": res["raw"]["t2w"],
+            "preprocessed": res["preprocessed"],
+            "ok": res["ok"],
+        },
+        raw=new_raw,
+        preprocessed=new_pre,
+        ok=ok,
+        explained=bool(not ok and raw_ok and agrees and new_pre.get("explained", False)),
+        selection_agrees=False,
+        judged_on="picai_series",
     )
-    res["judged_on"] = "picai_series"
 
 
 def _scrub(text: str) -> str:
@@ -827,9 +837,9 @@ def _repeat_summary(
     series that matches the MHA sits in acquisition order: ``first``, ``last``, ``middle``,
     ``unknown_order``, or ``none`` (no series matches) / ``several`` (more than one does).
     ``n_without_diagnostic`` counts studies (compared or unmatched) whose repeat diagnostic
-    itself failed. Positions
-    cover compared studies only; ``pick_rules`` also scores unmatched studies whose other T2W
-    series matches a development-fold study.
+    itself failed. Positions cover compared studies, which since ADR-0012 include studies
+    compared on PI-CAI's repeat on another grid; ``pick_rules`` also scores any remaining
+    unmatched study with confirmed repeats.
     """
     pos: Counter[str] = Counter()
     selected = 0
@@ -850,8 +860,9 @@ def _repeat_summary(
         else:
             pos["middle"] += 1
     return {
-        # same-grid repeats only; a repeat on another grid leaves the study unmatched, see
-        # n_unmatched_with_another_repeat_matching in the summary
+        # compared studies, including (ADR-0012) those compared on PI-CAI's repeat because the
+        # reader's repeat sits on another grid; a study whose other-grid repeat the ID map
+        # can't confirm stays unmatched (n_unmatched_with_another_repeat_matching)
         "n_compared_with_t2w_repeats": len(rows) + lost,
         "n_without_diagnostic": lost,
         "n_reader_selected_the_mha_series": selected,
