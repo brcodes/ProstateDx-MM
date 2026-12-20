@@ -36,8 +36,8 @@ QC review has three tiers. Each tier is a separate command and a separate record
 | Tier | Command | Who | What it can establish |
 |---|---|---|---|
 | 1 | `make qc-auto` | code | The mask is one plausible-sized, smooth solid; ADC inside it is not fluid; ADC and T2W line up; nothing in the gland was filled |
-| 2 | `make qc-spotcheck-nonexpert` (next PR) | a careful non-radiologist | The images are complete and readable, the sequences visibly overlay each other, the drawn overlays match the numbers |
-| 3 | `make qc-spotcheck-expert` (today's `qc-spotcheck`; renamed in the next PR) | a radiologist | The outline is on the prostate, and the whole gland is in the crop |
+| 2 | `make qc-spotcheck-nonexpert` | a careful non-radiologist | The images are complete and readable, the sequences visibly overlay each other, the drawn overlays match the numbers |
+| 3 | `make qc-spotcheck-expert` (formerly `qc-spotcheck`, kept as an alias for one release) | a radiologist | The outline is on the prostate, and the whole gland is in the crop |
 
 **The split rule.** A question goes to tier 2 only if a correct answer needs no knowledge of
 where an organ ends. Everything that needs that knowledge is tier 3. Tier 2 answers are
@@ -106,6 +106,48 @@ stored T2W crop (Mattes mutual information, 32 bins, a region 10 mm around the o
 y only, fixed sampling seed). It is an estimate and can itself be wrong; it only raises a flag.
 A through-plane shift is not estimated, because slices are 3 mm thick.
 
+## Tier 2 questions
+
+Each is answered yes / no / unsure from the figure alone; yes is the good answer. A unit test
+checks that no question, hint or special-case note names an organ. The checkerboard (tiles of
+two co-registered images side by side) is the usual visual check of registration; the rest
+are judgments of drawn shapes, colours and overlaps.
+
+| Column | Question | Why a non-expert can answer it |
+|---|---|---|
+| `images_complete` | Do T2W, ADC and HBV each show a picture on every row? | blank, striped or scrambled panels are visible as such |
+| `outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? | shape, not location |
+| `outline_in_box` | Top row: are the yellow lines inside the cyan crop box in all three views? | overlap of two drawn overlays. It shows the *outline* is in the crop, not that the *gland* is (that needs the outline to be right: tier 3) |
+| `outline_changes_gradually` | Does the outline change gradually from row to row, and do the area bars rise and fall once? | shape over slices, not location |
+| `sequences_overlay` | In the T2W/ADC checkerboard, do edges run on across the tile borders? | continuity of edges, not what the edges are |
+| `outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? | brightness, not anatomy (free fluid is bright on ADC); the tier 1 fluid share per slice is drawn beside it |
+| `fill_outside_outline` | Does the magenta area (no diffusion data) stay outside the outline? | overlap of two drawn overlays |
+
+These are the six questions of the approved design plus the fluid question, which reads a
+number tier 1 already measures. **Sample:** the expert tool's seeded sample (same rule and
+seed, so both tiers look at the same studies), then the QC-passed studies tier 1 flagged, most
+flags first (ties by key), up to 60 in total; the counts of flagged studies drawn and left out
+by the cap are in the manifest, the report and the review summary. **Figure:** the full T2W in
+three planes with the crop box; detail rows that always include the first and the last
+outlined slice (where outline errors are most likely); the area per slice and the tier 1
+fluid share per slice; the study's tier 1 flags in plain words; a fixed line that organ
+identity is not judged. The report gives a drawn (not patient) yes/no example for every
+question and the situations a reviewer will meet on real data (a crop that cuts the outline,
+zero padding, filled tiles, per-study brightness scaling).
+
+**Outcome.** A `no` needs a note and is sorted into one of three lists. `confirms_warning`: the
+study's own warning predicts it (`outline_in_box` with `CROP_TRUNCATES_GLAND`;
+`fill_outside_outline` with `PARTIAL_DWI_COVERAGE` or tier 1 `FILL_IN_GLAND`), so the default
+sample, which deliberately holds such studies, can be reviewed honestly without failing.
+`needs_expert`: a `no` on a question about what the outline looks like (one shape, gradual
+change, fluid), because tier 2 cannot turn that into a verdict on the mask (a widening at the
+base can be correct); every `unsure` goes here too. `pipeline_findings`: any other `no`
+(missing or scrambled images, broken registration, an unpredicted overlay), which exits 1
+("findings recorded") with failed automated grid checks and studies that could not be drawn. A
+study counts as all yes only when every answer is `yes`. The summary always records "expert review: not
+performed". Tier 3 (`make qc-spotcheck-expert`) stays built; its report and its review summary
+say it is for a radiologist and has not been performed by one.
+
 ## What tier 1 cannot show
 
 - That the outline is on the prostate. A smooth, single, plausible-sized blob over the wrong
@@ -141,11 +183,13 @@ tier 1 and not fixed by tuning a threshold on that case.
 - `data.marksheet.report_volumes` is a second, narrow reader of the marksheet. A unit test
   checks that `autoqc` imports nothing else from `data.marksheet` and nothing from the label,
   external-data or training modules.
-- Next PR: tier 2 report, the rename to `qc-spotcheck-expert` (with `qc-spotcheck` kept as an
-  alias for one release), and a review check that accepts the non-expert file.
-- After B's tier 1 run and tier 2 review: the limitation "gland masks AI-derived, not
-  radiologist-verified" goes into the model card and the hazard table, and the GATE 2 entry
-  cites the tier 1 and tier 2 evidence. The gate criteria themselves do not change.
+- Tier 2 is `prostatedx.preprocess.spotcheck_nonexpert` (second PR), with the rename to
+  `qc-spotcheck-expert` (`qc-spotcheck` kept as an alias for one release). Either command's
+  `--check-review` accepts either review file and tells them apart by the manifest.
+- The limitation "gland masks AI-derived, not radiologist-verified" is in the model card
+  (§9) and the hazard table (H3), added with tier 2 because tier 3 is not performed whatever
+  tiers 1 and 2 find. After B's tier 1 run and tier 2 review, the GATE 2 entry cites their
+  evidence. The gate criteria themselves do not change.
 
 ## Sources
 

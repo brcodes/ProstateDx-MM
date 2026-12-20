@@ -12,7 +12,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
-| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-jl3s3z` (`make qc-auto`, ADR-0013 three-tier QC) | 2026-12-20 |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-vm2i5c` (`make qc-spotcheck-nonexpert`, ADR-0013 tier 2) | 2026-12-20 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
@@ -67,8 +67,11 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   series acquired last (gate log). Visual spot-check tool built (`make qc-spotcheck`, 20 Dec;
   synthetic-tested): dev-fold figures, HTML report and `review.csv`. Three-tier QC review (ADR-0013, 20 Dec): tier 1 `make qc-auto` built
   (automated flags, dev folds, synthetic-tested, thresholds fixed before any real run); tier 2
-  (non-expert review) next; tier 3 (expert review) not performed, B is not a radiologist. Open:
-  rerun the conformance test on the Mac (all studies); first real `make qc-auto` run; tier 2.
+  `make qc-spotcheck-nonexpert` built (synthetic-tested; `qc-spotcheck` renamed
+  `qc-spotcheck-expert`; seven yes/no/unsure questions, crop-box overview, checkerboard, area
+  and fluid share per slice); tier 3 (expert review) not performed, B is not a radiologist,
+  recorded in the model card and hazard table H3. Open:
+  rerun the conformance test on the Mac (all studies); first real `make qc-auto` run; B's tier 2 review.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
 - **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI
