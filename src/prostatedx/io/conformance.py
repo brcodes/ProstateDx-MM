@@ -343,7 +343,10 @@ def check_study(
     study is refused from its headers alone, before any voxel is read: it is reported as
     ``unmatched`` with ``refused_fold4`` (so the pass checks keep their meaning), and nothing
     is computed on it. A study whose map key can't be read from its headers is refused the
-    same way (``id_map_unresolved``): it might be a fold-4 study. For a compared study,
+    same way (``id_map_unresolved``): it might be a fold-4 study. Both stay ``unmatched``
+    on purpose: without the map these studies matched no development-fold grid either, so
+    the pre-specified ``unmatched_share_ok`` check counts exactly what it counted before.
+    For a compared study,
     ``id_map_agrees`` cross-checks the grid match.
 
     ``status``: ``no_t2w`` (the map found no readable T2W), ``unmatched`` (no development-fold
@@ -356,7 +359,7 @@ def check_study(
     try:
         mapped = None
         if id_map is not None:
-            map_key = id_map_key(dicom_dir)
+            map_key = id_map_key(dicom_dir, seq_map)
             mapped = id_map.get(map_key or "")
             # fail closed: a study whose map key can't be read could be a fold-4 study
             if map_key is None or (mapped is not None and mapped in locked_study_keys()):
@@ -492,14 +495,21 @@ def load_id_map(path: Path, sha256: str | None = ID_MAP_SHA256) -> dict[str, str
     return dict(doc)
 
 
-def id_map_key(dicom_dir: Path) -> str | None:
+def id_map_key(dicom_dir: Path, seq_map: SequenceMap | None = None) -> str | None:
     """The study's key in the ProstateX -> PI-CAI map, from DICOM headers only (in memory;
-    never logged): ``<PatientID>_<MM-DD-YYYY of StudyDate>``. None if the headers lack them
-    or disagree between series."""
+    never logged): ``<PatientID>_<MM-DD-YYYY of StudyDate>``.
+
+    Taken from the series the reader would use (every series fitting ``seq_map``; all
+    series if None), so an unrelated extra series without these tags doesn't matter. None if
+    those series lack the tags or disagree.
+    """
+    series = scan_dicom_dir(dicom_dir)
+    if seq_map is not None:
+        series = [s for hits in rank_series(series, seq_map).values() for s in hits]
     keys = set()
-    for series in scan_dicom_dir(dicom_dir):
-        pid = series.metadata.get("patientid", "").strip()
-        date = series.metadata.get("studydate", "").strip()
+    for s in series:
+        pid = s.metadata.get("patientid", "").strip()
+        date = s.metadata.get("studydate", "").strip()
         if not pid or len(date) != 8 or not date.isdigit():
             return None
         keys.add(f"{pid}_{date[4:6]}-{date[6:8]}-{date[:4]}")

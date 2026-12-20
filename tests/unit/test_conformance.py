@@ -271,7 +271,7 @@ def test_id_map_refuses_fold4_before_reading_voxels_and_confirms_matches(
     fold4 = sorted(locked_study_keys())[0]
     # the phantoms share one PatientID and StudyDate, so key the map by folder here
     # (id_map_key itself is tested below)
-    monkeypatch.setattr(conf, "id_map_key", lambda d: d.parent.name)
+    monkeypatch.setattr(conf, "id_map_key", lambda d, *_: d.parent.name)
     id_map = {"P0": KEYS[0], "P1": fold4, "P2": KEYS[5]}
     real = conf.load_dicom_study
 
@@ -300,7 +300,7 @@ def test_id_map_refuses_fold4_before_reading_voxels_and_confirms_matches(
 def test_unresolved_map_key_fails_closed(
     world: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(conf, "id_map_key", lambda _d: None)
+    monkeypatch.setattr(conf, "id_map_key", lambda *_: None)
 
     def never(*_a: object, **_k: object) -> None:
         raise AssertionError("voxels read for a study whose map key is unknown")
@@ -324,6 +324,28 @@ def test_id_map_file_is_pinned(tmp_path: Path) -> None:
 def test_id_map_key_from_headers(world: dict[str, Path]) -> None:
     d = conf.study_dirs(world["dicom"])[0]
     assert conf.id_map_key(d) == "SYNTHETIC_01-01-2000"  # PatientID_MM-DD-YYYY of StudyDate
+    assert conf.id_map_key(d, SEQ_MAP) == "SYNTHETIC_01-01-2000"
+
+
+def test_id_map_key_ignores_unmapped_series(world: dict[str, Path], tmp_path: Path) -> None:
+    """An extra series that the sequence map doesn't use, with no StudyDate, is ignored."""
+    import shutil
+
+    import pydicom
+
+    src = conf.study_dirs(world["dicom"])[0]
+    d = tmp_path / "P" / "s"
+    shutil.copytree(src, d)
+    extra = d / "localizer"
+    extra.mkdir()
+    one = next((d / "s1").iterdir())
+    ds = pydicom.dcmread(one)
+    ds.SeriesInstanceUID = ds.SeriesInstanceUID + ".9"
+    ds.SeriesDescription = "localizer"
+    ds.StudyDate = ""
+    ds.save_as(extra / "x.dcm")
+    assert conf.id_map_key(d) is None
+    assert conf.id_map_key(d, SEQ_MAP) == "SYNTHETIC_01-01-2000"
 
 
 def test_dicom_time_differences() -> None:
