@@ -65,7 +65,9 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   on T2W values; likely the repeated T2W series some studies hold, so the reader now takes the
   series acquired last (gate log). Visual spot-check tool built (`make qc-spotcheck`, 20 Dec;
   synthetic-tested): dev-fold figures, HTML report and `review.csv`. Three-tier QC review (ADR-0013, 20 Dec): tier 1 `make qc-auto` built
-  (automated flags, dev folds, synthetic-tested, thresholds fixed before any real run); tier 2
+  (automated flags, dev folds, thresholds fixed before any real run). First real run on 30
+  studies (v1.0.0) flagged 19; amendment 1 trims tier 1 to the integrity and size checks
+  pipelines generally use (v2.0.0), the rest is measured and described, not flagged; tier 2
   (non-expert review) next; tier 3 (expert review) not performed, B is not a radiologist. Open:
   rerun the conformance test on the Mac (all studies); first real `make qc-auto` run; tier 2.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC

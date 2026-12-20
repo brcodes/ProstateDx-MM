@@ -3,17 +3,21 @@ prostatedx.preprocess.autoqc`` (``make qc-auto``).
 
 Measures every QC-passed **development-fold** study and raises *flags*: reasons for a person
 to look at a study. It excludes nothing and changes no output; exclusion rules stay in
-ADR-0011. The checks cover what can be measured without knowing anatomy:
+ADR-0011. Version 2 (ADR-0013 amendment 1) flags only what prostate MRI pipelines generally
+check, basic integrity and size of the whole-gland mask and of the ADC inside it:
 
-* **mask form** - one piece, no holes, no missing slice, not cut by the scan volume;
-* **mask size** - volume and extent, against a fixed plausible range and (QC only) the volume
-  in the radiology report;
-* **slice profile** - outlined area per slice changes smoothly and has one peak;
-* **fluid inside the outline** - share of outlined voxels with a free-fluid ADC (a mask that
-  leaks into the bladder shows up here; so do cysts and seminal vesicles);
-* **ADC to T2W alignment** - the in-plane shift that best matches ADC to T2W around the gland;
-* **fill** - how much of the outline is outside the DWI field of view;
-* **cohort outliers** - each number against the other studies (modified z-score).
+* **mask form** - not empty, one piece, no holes, no missing slice, not cut by the scan volume;
+* **mask size** - volume against a fixed plausible range and (QC only) the volume in the
+  radiology report;
+* **ADC units** - the gland's median ADC is in the physiological range;
+* **fill** - how much of the outline is outside the ADC or HBV field of view (ADR-0011).
+
+It also *measures*, without flagging, three things that describe the dataset: the in-plane
+shift that best matches ADC to T2W around the gland, the share of outlined voxels with a
+free-fluid ADC, and how the outlined area changes from slice to slice. These are in
+``qc_auto.csv``, and their distributions are in ``summary.json`` and the overview. They were
+flags in version 1 and were withdrawn: they are not routine checks elsewhere and are not
+validated.
 
 No check can show that the outline is on the prostate. Thresholds are fixed in
 :class:`Thresholds` before the first real run and are not tuned on the data (ADR-0013).
@@ -69,7 +73,7 @@ from prostatedx.utils.test_lock import REPO_ROOT, TestSetLockedError
 
 log = get_logger(__name__)
 
-AUTOQC_VERSION = "1.0.0"
+AUTOQC_VERSION = "2.0.0"
 _SAMPLING_SEED = 20261220  # fixed: the regular sampler perturbs its points from a seed
 MARKSHEET = Path("clinical_information/marksheet.csv")
 
@@ -89,33 +93,23 @@ class Thresholds:
     volume_ml: tuple[float, float] = (10.0, 250.0)
     #: mask volume / report volume (the report uses an ellipsoid estimate)
     report_ratio: tuple[float, float] = (0.5, 2.0)
-    #: largest area change between neighbouring slices, as a share of the largest slice
-    max_area_jump: float = 0.5
-    #: a second peak in the area profile counts if its prominence is this share of the largest
+    #: a second peak in the area profile is counted if its prominence is this share of the
+    #: largest slice (measurement only, no flag)
     peak_prominence: float = 0.15
-    #: largest in-plane step of the outline's centre between neighbouring slices
-    max_centroid_step_mm: float = 10.0
-    #: ADC at or above this reads as free fluid (urine is reported near 3500)
+    #: ADC at or above this is counted as free fluid (urine is reported near 3500);
+    #: measurement only, no flag
     fluid_adc: float = 2500.0
-    #: share of the whole outline that may read as fluid
-    max_fluid_share: float = 0.05
-    #: share of one slice's outline that may read as fluid (slices of >= ``min_slice_voxels``)
-    max_slice_fluid_share: float = 0.25
+    #: fewest valid outlined voxels for a slice's fluid share to be reported
     min_slice_voxels: int = 100
     #: plausible median ADC of the gland (catches unit and scaling errors)
     gland_adc: tuple[float, float] = (500.0, 2500.0)
-    #: in-plane ADC-to-T2W shift above which alignment is flagged
-    max_shift_mm: float = 3.0
     #: share of the outline that may lie outside the DWI field of view
     max_gland_fill_share: float = 0.01
-    #: modified z-score (median / MAD) above which a number is a cohort outlier
-    outlier_z: float = 3.5
-    #: fewest studies for the outlier rule to be applied
-    outlier_min_n: int = 30
 
 
-#: Numbers compared across the cohort for the outlier rule.
-OUTLIER_METRICS: tuple[str, ...] = (
+#: Numbers whose distribution is reported in the summary and the overview (no flag attached
+#: to the last five: they describe the dataset).
+DESCRIBED_METRICS: tuple[str, ...] = (
     "volume_ml",
     "extent_lr_mm",
     "extent_ap_mm",
@@ -134,14 +128,7 @@ FLAG_HELP: dict[str, str] = {
     "MASK_TOUCHES_VOLUME_EDGE": "the outline reaches the edge of the scanned volume",
     "VOLUME_IMPLAUSIBLE": "the outlined volume is outside the plausible range",
     "VOLUME_VS_REPORT": "the outlined volume disagrees with the radiology report's volume",
-    "SLICE_AREA_JUMP": "the outlined area jumps between neighbouring slices",
-    "SLICE_PROFILE_MULTIPEAK": "the outlined area has more than one peak along the gland",
-    "SLICE_CENTROID_STEP": "the outline's centre steps sideways between neighbouring slices",
-    "FLUID_IN_MASK": "a notable share of the outline reads as free fluid on ADC",
-    "FLUID_IN_SLICE": "one slice's outline is largely free fluid on ADC",
     "GLAND_ADC_IMPLAUSIBLE": "the gland's median ADC is outside the physiological range",
-    "DWI_SHIFT": "ADC best matches T2W after an in-plane shift above the limit",
-    "ALIGNMENT_NOT_ESTIMATED": "the alignment estimate did not run",
     "FILL_IN_GLAND": "part of the outline lies outside the ADC or HBV field of view",
     "NOT_MEASURED": "the study could not be measured (see the error)",
 }
@@ -323,7 +310,7 @@ def estimate_inplane_shift(
 
 
 def flags_for(m: Mapping[str, Any], thr: Thresholds) -> list[str]:
-    """Flags raised by one study's measurements (cohort outliers are added separately)."""
+    """Flags raised by one study's measurements (integrity and size only; see the module text)."""
     if m.get("error"):
         return ["NOT_MEASURED"]
     if not m.get("n_voxels"):
@@ -344,59 +331,35 @@ def flags_for(m: Mapping[str, Any], thr: Thresholds) -> list[str]:
         "VOLUME_VS_REPORT",
         ratio is not None and not thr.report_ratio[0] <= ratio <= thr.report_ratio[1],
     )
-    flag("SLICE_AREA_JUMP", m["max_area_jump"] > thr.max_area_jump)
-    flag("SLICE_PROFILE_MULTIPEAK", m["n_peaks"] > 1)
-    flag("SLICE_CENTROID_STEP", m["max_centroid_step_mm"] > thr.max_centroid_step_mm)
-    if m.get("fluid_share") is not None:
-        flag("FLUID_IN_MASK", m["fluid_share"] > thr.max_fluid_share)
-        worst = m.get("max_slice_fluid_share")
-        flag("FLUID_IN_SLICE", worst is not None and worst > thr.max_slice_fluid_share)
-        adc = m["gland_adc_median"]
-        flag("GLAND_ADC_IMPLAUSIBLE", not thr.gland_adc[0] <= adc <= thr.gland_adc[1])
-    shift = m.get("shift_inplane_mm")
-    flag("ALIGNMENT_NOT_ESTIMATED", shift is None)
-    flag("DWI_SHIFT", shift is not None and shift > thr.max_shift_mm)
+    adc = m.get("gland_adc_median")
+    flag(
+        "GLAND_ADC_IMPLAUSIBLE",
+        adc is not None and not thr.gland_adc[0] <= adc <= thr.gland_adc[1],
+    )
     fill = m.get("gland_fill_share")
     flag("FILL_IN_GLAND", fill is not None and fill > thr.max_gland_fill_share)
     return out
 
 
-def _finite_values(rows: Sequence[Mapping[str, Any]], metric: str) -> list[tuple[str, float]]:
-    vals = [(r["study_key"], r.get(metric)) for r in rows]
-    return [(k, float(v)) for k, v in vals if v is not None and np.isfinite(float(v))]
+def describe(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, float]]:
+    """Distribution of each of :data:`DESCRIBED_METRICS` over the measured studies.
 
-
-def outlier_metrics_skipped(rows: Sequence[Mapping[str, Any]], thr: Thresholds) -> dict[str, str]:
-    """``{metric: reason}`` for the cohort metrics the outlier rule could not be applied to."""
-    out: dict[str, str] = {}
-    for metric in OUTLIER_METRICS:
-        x = np.asarray([v for _, v in _finite_values(rows, metric)])
-        if x.size < thr.outlier_min_n:
-            out[metric] = f"fewer than {thr.outlier_min_n} values"
-        elif float(np.median(np.abs(x - np.median(x)))) == 0:
-            out[metric] = "MAD is zero (more than half of the studies share one value)"
-    return out
-
-
-def cohort_outliers(rows: Sequence[Mapping[str, Any]], thr: Thresholds) -> dict[str, list[str]]:
-    """``{study_key: ["OUTLIER:<metric>", ...]}`` by the modified z-score (median and MAD).
-
-    ``0.6745 * |x - median| / MAD > outlier_z`` (Iglewicz and Hoaglin). Skipped for a metric
-    with fewer than ``outlier_min_n`` finite values or a MAD of zero
-    (:func:`outlier_metrics_skipped` says which). The rule is two-sided.
+    ``{metric: {n, p05, median, p95, max}}`` over finite values; a metric with no value is left
+    out. Aggregates only (no study key), so the result may go into ``summary.json``.
     """
-    out: dict[str, list[str]] = {}
-    skipped = outlier_metrics_skipped(rows, thr)
-    for metric in OUTLIER_METRICS:
-        if metric in skipped:
-            continue
-        vals = _finite_values(rows, metric)
-        x = np.asarray([v for _, v in vals])
-        med = float(np.median(x))
-        mad = float(np.median(np.abs(x - med)))
-        for (key, _), z in zip(vals, 0.6745 * np.abs(x - med) / mad, strict=True):
-            if z > thr.outlier_z:
-                out.setdefault(key, []).append(f"OUTLIER:{metric}")
+    out: dict[str, dict[str, float]] = {}
+    for metric in DESCRIBED_METRICS:
+        vals = [r.get(metric) for r in rows]
+        x = np.asarray([float(v) for v in vals if v is not None and np.isfinite(float(v))])
+        if x.size:
+            p05, med, p95 = (float(v) for v in np.percentile(x, [5, 50, 95]))
+            out[metric] = {
+                "n": int(x.size),
+                "p05": round(p05, 3),
+                "median": round(med, 3),
+                "p95": round(p95, 3),
+                "max": round(float(x.max()), 3),
+            }
     return out
 
 
@@ -554,11 +517,7 @@ def write_overview(
     thr = summary["thresholds"]
     limits: dict[str, Sequence[float]] = {
         "volume_ml": thr["volume_ml"],
-        "max_area_jump": [thr["max_area_jump"]],
-        "max_centroid_step_mm": [thr["max_centroid_step_mm"]],
-        "fluid_share": [thr["max_fluid_share"]],
         "gland_adc_median": thr["gland_adc"],
-        "shift_inplane_mm": [thr["max_shift_mm"]],
     }
     by_flag: dict[str, list[str]] = {}
     for r in rows:
@@ -585,10 +544,14 @@ def write_overview(
         "<h2>Flags</h2><table><tr><th>Flag</th><th>Studies</th><th>Meaning</th></tr>",
     ]
     for f, n in sorted(summary["flag_counts"].items(), key=lambda kv: (-kv[1], kv[0])):
-        meaning = FLAG_HELP.get(f, "cohort outlier for this number (modified z-score)")
+        meaning = FLAG_HELP.get(f, "")
         parts.append(f"<tr><td><code>{e(f)}</code></td><td>{n}</td><td>{e(meaning)}</td></tr>")
-    parts.append("</table><h2>Distributions</h2><p class='small'>Dashed lines: thresholds.</p>")
-    for metric in OUTLIER_METRICS:
+    parts.append(
+        "</table><h2>Distributions</h2><p class='small'>Dashed lines: thresholds, where a flag "
+        "uses the number. Shift, fluid share and the slice numbers carry no flag: they describe "
+        "the dataset.</p>"
+    )
+    for metric in DESCRIBED_METRICS:
         vals = [float(r[metric]) for r in rows if r.get(metric) not in (None, "")]
         if len(vals) >= 2:
             png = _hist_png(vals, metric, limits.get(metric, ()))
@@ -664,10 +627,9 @@ def run_autoqc(
             results.append(_work(job))
             if n % 25 == 0 or n == len(jobs):
                 log.info("qc-auto progress", extra=log_fields(done=n, n=len(jobs)))
-    outliers = cohort_outliers(results, thr)
     rows: list[dict[str, Any]] = []
     for m in results:
-        flags = flags_for(m, thr) + outliers.get(m["study_key"], [])
+        flags = flags_for(m, thr)
         row = {k: v for k, v in m.items() if k not in CSV_SKIP}
         row["flags"] = ";".join(flags)
         row["n_flags"] = len(flags)
@@ -693,7 +655,7 @@ def run_autoqc(
         "n_not_measured": counts.get("NOT_MEASURED", 0),
         "n_with_report_volume": sum(1 for r in rows if r.get("report_volume_ml")),
         "flag_counts": dict(sorted(counts.items())),
-        "outlier_metrics_skipped": outlier_metrics_skipped(results, thr),
+        "described": describe(results),
     }
     write_json_atomic(out_dir / "summary.json", summary)
     write_overview(out_dir / "index.html", summary, rows)

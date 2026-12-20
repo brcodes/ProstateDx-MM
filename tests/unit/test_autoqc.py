@@ -63,9 +63,6 @@ def test_clean_blob_raises_no_flag_and_reports_its_size() -> None:
         ("gap", "MASK_SLICE_GAP"),
         ("edge", "MASK_TOUCHES_VOLUME_EDGE"),
         ("tiny", "VOLUME_IMPLAUSIBLE"),
-        ("jump", "SLICE_AREA_JUMP"),
-        ("two_peaks", "SLICE_PROFILE_MULTIPEAK"),
-        ("step", "SLICE_CENTROID_STEP"),
         ("empty", "MASK_EMPTY"),
     ],
 )
@@ -81,27 +78,44 @@ def test_each_mask_fault_raises_its_flag(fault: str, flag: str) -> None:
         mask = ellipsoid(center=(3.0, 47.5, 47.5))
     elif fault == "tiny":
         mask = ellipsoid(radii=(2.0, 10.0, 10.0))
-    elif fault == "jump":
-        # from one slice to the next the outline shrinks to a fraction of its size
-        mask[11:] &= ellipsoid(radii=(7.0, 8.0, 8.0))[9]
-    elif fault == "two_peaks":
-        mask[10, :, :] &= ellipsoid(radii=(7.0, 12.0, 12.0))[10]  # a waist
-    elif fault == "step":
-        wide = (20, 96, 160)  # the top slides 13 mm sideways, with room to do so
-        mask = ellipsoid(wide, center=(9.5, 47.5, 60.0))
-        mask[12:] = ellipsoid(wide, center=(9.5, 47.5, 86.0))[12:]
     elif fault == "empty":
         mask[:] = False
     assert flag in aq.flags_for(measured(mask), THR)
 
 
-def test_a_sideways_step_across_a_slice_gap_still_counts() -> None:
+def test_slice_profile_fluid_and_shift_are_measured_but_raise_no_flag() -> None:
+    """Version 2 (ADR-0013 amendment 1): these numbers describe the dataset; they do not flag."""
     wide = (20, 96, 160)
-    mask = ellipsoid(wide, center=(9.5, 47.5, 60.0))
-    mask[12:] = ellipsoid(wide, center=(9.5, 47.5, 86.0))[12:]
-    mask[11] = False
-    flags = aq.flags_for(measured(mask), THR)
-    assert {"MASK_SLICE_GAP", "SLICE_CENTROID_STEP"} <= set(flags)
+    stepped = ellipsoid(wide, center=(9.5, 47.5, 60.0))
+    stepped[12:] = ellipsoid(wide, center=(9.5, 47.5, 86.0))[12:]  # the top slides 13 mm
+    assert measured(stepped)["max_centroid_step_mm"] == pytest.approx(13.0, abs=0.5)
+    gapped = stepped.copy()
+    gapped[11] = False  # a step across a slice gap is still measured
+    assert measured(gapped)["max_centroid_step_mm"] > 10
+    shrunk = ellipsoid()
+    shrunk[11:] &= ellipsoid(radii=(7.0, 8.0, 8.0))[9]
+    waist = ellipsoid()
+    waist[10, :, :] &= ellipsoid(radii=(7.0, 12.0, 12.0))[10]
+    assert measured(shrunk)["max_area_jump"] > 0.5 and measured(waist)["n_peaks"] == 2
+    extra = {
+        "shift_inplane_mm": 9.0,
+        "fluid_share": 0.4,
+        "max_slice_fluid_share": 1.0,
+        "gland_adc_median": 1300.0,
+    }
+    for mask in (stepped, shrunk, waist):
+        assert aq.flags_for(measured(mask, **extra), THR) == []
+    assert aq.flags_for(measured(shrunk, shift_inplane_mm=None), THR) == []
+    withdrawn = {
+        "SLICE_AREA_JUMP",
+        "SLICE_PROFILE_MULTIPEAK",
+        "SLICE_CENTROID_STEP",
+        "FLUID_IN_MASK",
+        "FLUID_IN_SLICE",
+        "DWI_SHIFT",
+        "ALIGNMENT_NOT_ESTIMATED",
+    }
+    assert not withdrawn & set(aq.FLAG_HELP)
 
 
 def test_fluid_share_finds_a_leak_into_fluid_and_ignores_voxels_outside_the_dwi_fov() -> None:
@@ -109,15 +123,16 @@ def test_fluid_share_finds_a_leak_into_fluid_and_ignores_voxels_outside_the_dwi_
     adc = np.full(mask.shape, 1300.0, dtype=np.float32)
     valid = np.ones(mask.shape, dtype=bool)
     clean = aq.fluid_shares(adc, mask, valid, THR.fluid_adc, THR.min_slice_voxels)
+    limit = 0.05
     assert clean["fluid_share"] == 0 and clean["max_slice_fluid_index"] is None
     assert clean["gland_adc_median"] == 1300
     assert aq.flags_for(measured(mask, **clean), THR) == []
     adc[13:] = 3400.0  # the top slices of the outline sit in urine
     leak = aq.fluid_shares(adc, mask, valid, THR.fluid_adc, THR.min_slice_voxels)
-    assert leak["fluid_share"] > THR.max_fluid_share and leak["max_slice_fluid_share"] == 1.0
+    assert leak["fluid_share"] > limit and leak["max_slice_fluid_share"] == 1.0
     assert leak["max_slice_fluid_index"] >= 13
     assert leak["fluid_share_by_slice"][10] == 0 and leak["fluid_share_by_slice"][0] is None
-    assert {"FLUID_IN_MASK", "FLUID_IN_SLICE"} <= set(aq.flags_for(measured(mask, **leak), THR))
+    assert aq.flags_for(measured(mask, **leak), THR) == []  # measured, not flagged
     valid[13:] = False  # same voxels, but outside the DWI field of view: not measured
     assert aq.fluid_shares(adc, mask, valid, THR.fluid_adc, 100)["fluid_share"] == 0
     wrong_units = aq.fluid_shares(adc * 0 + 90.0, mask, valid | True, THR.fluid_adc, 100)
@@ -129,26 +144,18 @@ def test_flags_for_report_volume_fill_shift_and_errors() -> None:
     assert "VOLUME_VS_REPORT" in aq.flags_for({**base, "volume_vs_report": 2.4}, THR)
     assert "VOLUME_VS_REPORT" not in aq.flags_for({**base, "volume_vs_report": 1.2}, THR)
     assert "FILL_IN_GLAND" in aq.flags_for({**base, "gland_fill_share": 0.03}, THR)
-    assert "DWI_SHIFT" in aq.flags_for({**base, "shift_inplane_mm": 3.5}, THR)
-    assert "ALIGNMENT_NOT_ESTIMATED" in aq.flags_for({**base, "shift_inplane_mm": None}, THR)
     assert aq.flags_for({"study_key": DEV[0], "error": "boom"}, THR) == ["NOT_MEASURED"]
     assert set(aq.flags_for(base, THR)) <= set(aq.FLAG_HELP)
 
 
-def test_cohort_outliers_use_median_and_mad() -> None:
-    rng = np.random.default_rng(0)
-    rows = [{"study_key": DEV[i], "volume_ml": 40 + float(rng.normal(0, 5))} for i in range(60)]
-    rows.append({"study_key": DEV[60], "volume_ml": 140.0})
-    rows.append({"study_key": DEV[61], "volume_ml": None})
-    out = aq.cohort_outliers(rows, THR)
-    assert out[DEV[60]] == ["OUTLIER:volume_ml"] and DEV[61] not in out and len(out) <= 2
-    assert aq.cohort_outliers(rows[:10], THR) == {}  # too few studies
-    same = [{"study_key": DEV[i], "volume_ml": 40.0} for i in range(40)]
-    assert aq.cohort_outliers(same, THR) == {}  # MAD of zero
-    assert "MAD is zero" in aq.outlier_metrics_skipped(same, THR)["volume_ml"]
-    rows.append({"study_key": DEV[62], "volume_ml": float("nan")})  # ignored, not poisoning
-    assert aq.cohort_outliers(rows, THR)[DEV[60]] == ["OUTLIER:volume_ml"]
-    assert "volume_ml" not in aq.outlier_metrics_skipped(rows, THR)
+def test_describe_gives_aggregates_only() -> None:
+    rows = [
+        {"study_key": DEV[i], "volume_ml": 30.0 + i, "shift_inplane_mm": None} for i in range(9)
+    ]
+    rows.append({"study_key": DEV[9], "volume_ml": float("nan")})
+    d = aq.describe(rows)
+    assert d == {"volume_ml": {"n": 9, "p05": 30.4, "median": 34.0, "p95": 37.6, "max": 38.0}}
+    assert DEV[0] not in json.dumps(d)
 
 
 @pytest.fixture(scope="module")
@@ -186,7 +193,7 @@ def test_alignment_estimate_recovers_a_known_shift(archive: dict[str, Path]) -> 
     )  # 8 voxels in x = 4 mm, -6 in y = -3 mm
     assert moved["shift_x_mm"] == pytest.approx(4.0, abs=0.5)
     assert moved["shift_y_mm"] == pytest.approx(-3.0, abs=0.5)
-    assert moved["shift_inplane_mm"] > THR.max_shift_mm
+    assert moved["shift_inplane_mm"] == pytest.approx(5.0, abs=0.5)
     again = aq.estimate_inplane_shift(
         t2w, np.roll(adc, (-6, 8), axis=(1, 2)), v.gland, v.spacing_zyx
     )
@@ -221,7 +228,8 @@ def test_run_measures_dev_studies_only_and_resumes(
     assert summary["n_studies"] == 3
     assert summary["flag_counts"] == {"FILL_IN_GLAND": 1, "VOLUME_VS_REPORT": 1}
     assert summary["n_with_report_volume"] == 3 and summary["label_blind"] is True
-    assert set(summary["outlier_metrics_skipped"]) == set(aq.OUTLIER_METRICS)  # 3 studies
+    assert set(summary["described"]) == set(aq.DESCRIBED_METRICS)
+    assert summary["described"]["volume_ml"]["n"] == 3 and summary["autoqc_version"] == "2.0.0"
     # the summary is the aggregate meant for git: no study key in it
     assert DEV[0] not in json.dumps(summary) and LOCKED_KEY not in (out / "index.html").read_text()
     assert not (out / "studies" / f"{LOCKED_KEY}.json").exists()

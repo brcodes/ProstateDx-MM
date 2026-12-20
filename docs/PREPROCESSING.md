@@ -113,17 +113,25 @@ excludes nothing and changes no output; exclusions stay with ADR-0011.
 |---|---|---|
 | Mask form | `MASK_EMPTY`, `MASK_FRAGMENTS`, `MASK_HOLES`, `MASK_SLICE_GAP`, `MASK_TOUCHES_VOLUME_EDGE` | pieces, enclosed holes, missing slices, contact with the scan volume's faces |
 | Mask size | `VOLUME_IMPLAUSIBLE`, `VOLUME_VS_REPORT` | volume against 10–250 mL and against the radiology report's volume (ratio 0.5–2.0) |
-| Slice profile | `SLICE_AREA_JUMP`, `SLICE_PROFILE_MULTIPEAK`, `SLICE_CENTROID_STEP` | area per slice, its peaks, the in-plane move of the outline's centre |
-| Fluid | `FLUID_IN_MASK`, `FLUID_IN_SLICE`, `GLAND_ADC_IMPLAUSIBLE` | share of outlined voxels with ADC ≥ 2500 × 10⁻⁶ mm²/s (free fluid), overall and per slice; the gland's median ADC |
-| Alignment | `DWI_SHIFT`, `ALIGNMENT_NOT_ESTIMATED` | the in-plane shift that best matches the stored ADC to the stored T2W around the gland (mutual information, translation only), flagged above 3 mm |
+| ADC units | `GLAND_ADC_IMPLAUSIBLE` | the gland's median ADC against 500–2500 × 10⁻⁶ mm²/s |
 | Fill | `FILL_IN_GLAND` | share of the outline outside the ADC or HBV field of view (neutral-filled, ADR-0011) |
-| Cohort | `OUTLIER:<metric>` | modified z-score > 3.5 against the other studies, for nine of the numbers |
 | Run | `NOT_MEASURED` | the study could not be measured; the run exits with code 1 |
 
-Every threshold, with its source or the note that it is an engineering choice, is in ADR-0013
-and in `autoqc.Thresholds`. They were fixed before the first real run and are not tuned on the
-data. The mask and the ADC are re-derived on the full resampled T2W grid with the pipeline's own
-functions, so a gland cut by the crop is measured whole; alignment uses the stored crop.
+These are the basic integrity and size checks that segmentation pipelines generally apply
+(ADR-0013, amendment 1). Thresholds are in ADR-0013 and `autoqc.Thresholds`; they were fixed
+before the first real run and are not tuned on the data.
+
+**Measured, not flagged.** The tool also measures the in-plane shift that best matches the
+stored ADC to the stored T2W around the gland (mutual information, translation only), the
+share of outlined voxels with a free-fluid ADC (≥ 2500), and the slice-to-slice change of the
+outline (area jump, number of peaks, sideways step). These were flags in version 1 and were
+withdrawn: they are this project's own, unvalidated ideas. They stay in `qc_auto.csv`, and
+`summary.json` (`described`) holds each number's 5th percentile, median, 95th percentile and
+maximum. Misalignment between T2W and diffusion images is a known property of PI-CAI; the
+shift distribution describes it and excludes nothing.
+
+The mask and the ADC are re-derived on the full resampled T2W grid with the pipeline's own
+functions, so a gland cut by the crop is measured whole; the shift uses the stored crop.
 
 ```bash
 # inside `make shell`: 3 studies, then 30, then all (about 1,200; resumable)
@@ -133,15 +141,14 @@ make qc-auto ARGS="--workers 4"
 ```
 
 Outputs under `$DATA/qc_auto/v<version>/` (per-study content, never committed, except the
-summary): `index.html` (flag counts, histograms with the thresholds drawn, the flagged
+summary): `index.html` (flag counts, histograms, the flagged
 studies), `qc_auto.csv` (one row per study: every number and its flags), `summary.json`
 (aggregate counts, thresholds and code version, no study key: the file meant for git) and
 `studies/<key>.json` (resume cache, reused only for the same tool version, preprocessing
 version, thresholds and sidecar; the report volume is joined on every run, not cached).
 If a study raises, it becomes a `NOT_MEASURED` row and the run goes on; it is tried again on
-the next run. `summary.json` lists the cohort metrics the outlier rule skipped. `ARGS="--keys <key>..."` measures named studies;
-`--no-report-volume` skips the report comparison. Cohort outliers are relative to the studies
-of that run, so they only mean something on the full run.
+the next run. `ARGS="--keys <key>..."` measures named studies;
+`--no-report-volume` skips the report comparison.
 
 **What it cannot show.** No automated check establishes that the outline is on the prostate, or
 that it is right at the apex and base. A flag is not an error either: cysts, a catheter or a
