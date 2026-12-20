@@ -35,7 +35,7 @@ QC review has three tiers. Each tier is a separate command and a separate record
 
 | Tier | Command | Who | What it can establish |
 |---|---|---|---|
-| 1 | `make qc-auto` | code | The mask is one plausible-sized, smooth solid; ADC inside it is not fluid; ADC and T2W line up; nothing in the gland was filled |
+| 1 | `make qc-auto` | code | Version 2 (amendment 1): the mask is one plausible-sized solid; the gland's ADC is in a physiological range; nothing in the gland was filled. (Version 1 also flagged shape, fluid and ADC-to-T2W shift.) |
 | 2 | `make qc-spotcheck-nonexpert` (next PR) | a careful non-radiologist | The images are complete and readable, the sequences visibly overlay each other, the drawn overlays match the numbers |
 | 3 | `make qc-spotcheck-expert` (today's `qc-spotcheck`; renamed in the next PR) | a radiologist | The outline is on the prostate, and the whole gland is in the crop |
 
@@ -112,6 +112,9 @@ A through-plane shift is not estimated, because slices are 3 mm thick.
 
 ## What tier 1 cannot show
 
+(Written for version 1. Under amendment 1 fluid share is measured but no longer flags, so
+tier 1 shows less than this section assumes.)
+
 - That the outline is on the prostate. A smooth, single, plausible-sized blob over the wrong
   organ passes every form check. Fluid share and median ADC make the bladder unlikely, not
   impossible, and say nothing about rectum or muscle.
@@ -151,7 +154,7 @@ tier 1 and not fixed by tuning a threshold on that case.
   radiologist-verified" goes into the model card and the hazard table, and the GATE 2 entry
   cites the tier 1 and tier 2 evidence. The gate criteria themselves do not change.
 
-## Amendment 1 (20 Dec 2026): tier 1 flags only what pipelines generally check
+## Amendment 1 (20 Dec 2026): tier 1 flags only simple integrity and size checks
 
 - Status: accepted (B chose "Trim to mainstream checks" on the decision card, 20 Dec 2026)
 - Asked for by: B, after the first real run: "Do research to figure out what the automated
@@ -160,31 +163,32 @@ tier 1 and not fixed by tuning a threshold on that case.
   be anything other people are not doing, in general."
 
 **This is a change made after seeing a real run**, so the run is recorded first. Tool version
-1.0.0, B's Mac, 20 Dec 2026 19:14 UTC, the first 30 QC-passed development studies in key order
+1.0.0 (the code at the PR #29 merge; the version is not in the printed output), B's Mac, 20 Dec 2026 19:14 UTC, the first 30 QC-passed development studies in key order
 (`make qc-auto ARGS="--limit 30"`, stdout): 30 measured, 19 flagged, 0 not measured.
 `DWI_SHIFT` 9, `OUTLIER:fluid_share` 12, `SLICE_AREA_JUMP` 3, `OUTLIER:extent_cc_mm` 3,
 `OUTLIER:gland_adc_median` 3, `OUTLIER:volume_ml` 3, `FLUID_IN_MASK` 2, `FLUID_IN_SLICE` 2,
 `MASK_TOUCHES_VOLUME_EDGE` 2, `FILL_IN_GLAND` 1, `OUTLIER:shift_inplane_mm` 1.
 
-**What others do** (read 20 Dec 2026):
+**What others do** (what I found on 20 Dec 2026; a short search, not a systematic review):
 
 - Dataset integrity: files present, image and mask on one grid, finite values, sequences
   resampled to one spacing (nnU-Net's dataset checks; `picai_prep`, which documents resampling
   and an optional centre crop and no registration). Ours is the preprocessing QC of ADR-0011.
 - The PI-CAI organizers suggest using the provided AI gland masks as they are ("Crop to the
-  prostate, using the provided automatic prostate segmentations"). No per-case QC of them is
-  published.
-- Simple mask sanity is common in segmentation work: not empty, one main piece (nnU-Net
-  evaluates keeping the largest connected component), plausible size.
-- Misalignment between T2W and diffusion images is a known property of this dataset, handled
-  in training and not flagged per case. The organizers write that "a significant part of the
+  prostate, using the provided automatic prostate segmentations"). I found no published
+  per-case QC of them.
+- Simple mask sanity is common in segmentation work: not empty, one main piece, plausible
+  size. (nnU-Net evaluates keeping the largest connected component, as post-processing of
+  predictions; that is a related habit, not a QC of input masks.)
+- Misalignment between T2W and diffusion images is a known property of this dataset. In the
+  two sources I read it is handled in training, not flagged per case. The organizers write that "a significant part of the
   PI-CAI Training and Development dataset contains cases with severe misalignment" and that
   they registered only the validation and test cases by hand. Kovacs et al. 2023 use
   misalignment augmentation or registration.
 - Learned segmentation QC exists (Sunoqrot et al. 2020) but needs manual reference masks and
   is a research method, not routine practice.
 
-Not found in routine use: rules on the area-per-slice profile, a fluid share inside the mask,
+Not found: rules on the area-per-slice profile, a fluid share inside the mask,
 a per-case registration-based shift flag, cohort outlier rules on such numbers. Those were
 this project's own additions, with thresholds marked "(choice)" above and no validation.
 
@@ -194,12 +198,16 @@ this project's own additions, with thresholds marked "(choice)" above and no val
 |---|---|
 | Kept, thresholds unchanged | `MASK_EMPTY`, `MASK_FRAGMENTS`, `MASK_HOLES`, `MASK_SLICE_GAP`, `MASK_TOUCHES_VOLUME_EDGE`, `VOLUME_IMPLAUSIBLE`, `VOLUME_VS_REPORT`, `GLAND_ADC_IMPLAUSIBLE`, `FILL_IN_GLAND`, `NOT_MEASURED` |
 | Withdrawn as flags, still measured and reported as distributions | `SLICE_AREA_JUMP`, `SLICE_PROFILE_MULTIPEAK`, `SLICE_CENTROID_STEP`, `FLUID_IN_MASK`, `FLUID_IN_SLICE`, `DWI_SHIFT`, `ALIGNMENT_NOT_ESTIMATED` |
-| Removed | `OUTLIER:<metric>` (the modified z-score misbehaves on numbers that are mostly zero) |
+| Removed | `OUTLIER:<metric>` (12 of 30 studies were outliers on fluid share; the likely cause is that the modified z-score misbehaves on a number that is mostly zero, not checked on per-study values) |
 
 The reason is scope, not the counts: a check this project invented and cannot validate should
-not be presented as a quality control. No threshold of a kept flag was changed, and none was
+not be presented as a quality control. The kept flags are not validated either, and several
+(holes, slice gap, contact with the scan edge, the comparison with the report, the ADC range,
+fill) are this project's own rules with thresholds marked "(choice)". They are kept because
+they are plain integrity and size checks of the kind others apply, not because each one is
+documented elsewhere. No threshold of a kept flag was changed, and none was
 tuned on the run. The withdrawn numbers stay in `qc_auto.csv`; `summary.json` reports each
-number's 5th percentile, median, 95th percentile and maximum, so the amount of ADC-to-T2W
+number's 5th percentile, median and 95th percentile (for runs of at least 20 studies), so the amount of ADC-to-T2W
 shift in the development folds is described, as a property of the data and with the caveat
 that the estimate is not validated.
 

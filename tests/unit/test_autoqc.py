@@ -148,14 +148,36 @@ def test_flags_for_report_volume_fill_shift_and_errors() -> None:
     assert set(aq.flags_for(base, THR)) <= set(aq.FLAG_HELP)
 
 
-def test_describe_gives_aggregates_only() -> None:
-    rows = [
-        {"study_key": DEV[i], "volume_ml": 30.0 + i, "shift_inplane_mm": None} for i in range(9)
+def test_describe_gives_aggregates_only_and_nothing_for_small_runs() -> None:
+    rows: list[dict[str, object]] = [
+        {"study_key": DEV[i], "volume_ml": 30.0 + i, "shift_inplane_mm": None} for i in range(21)
     ]
-    rows.append({"study_key": DEV[9], "volume_ml": float("nan")})
+    rows.append({"study_key": DEV[30], "volume_ml": float("nan")})
+    rows.append({"study_key": DEV[31], "error": "boom"})
     d = aq.describe(rows)
-    assert d == {"volume_ml": {"n": 9, "p05": 30.4, "median": 34.0, "p95": 37.6, "max": 38.0}}
+    assert d == {"volume_ml": {"n": 21, "p05": 31.0, "median": 40.0, "p95": 49.0}}
     assert DEV[0] not in json.dumps(d)
+    assert aq.describe(rows[:19]) == {} and aq.describe([]) == {}  # too few: nothing reported
+
+
+def test_gland_adc_flag_does_not_depend_on_fluid_share() -> None:
+    base = measured(ellipsoid())
+    assert "GLAND_ADC_IMPLAUSIBLE" in aq.flags_for({**base, "gland_adc_median": 90.0}, THR)
+    assert "GLAND_ADC_IMPLAUSIBLE" in aq.flags_for({**base, "gland_adc_median": float("nan")}, THR)
+    assert aq.flags_for({**base, "gland_adc_median": None}, THR) == []
+
+
+def test_docs_list_exactly_the_flags_the_code_raises() -> None:
+    text = (aq.REPO_ROOT / "docs" / "PREPROCESSING.md").read_text()
+    section = text[
+        text.index("## Automated QC flags") : text.index("## Non-expert")
+        if "## Non-expert" in text
+        else text.index("## Visual spot-check")
+    ]
+    for flag in aq.FLAG_HELP:
+        assert f"`{flag}`" in section, flag
+    for gone in ("DWI_SHIFT", "FLUID_IN_MASK", "SLICE_AREA_JUMP", "OUTLIER"):
+        assert gone not in section, gone
 
 
 @pytest.fixture(scope="module")
@@ -228,8 +250,20 @@ def test_run_measures_dev_studies_only_and_resumes(
     assert summary["n_studies"] == 3
     assert summary["flag_counts"] == {"FILL_IN_GLAND": 1, "VOLUME_VS_REPORT": 1}
     assert summary["n_with_report_volume"] == 3 and summary["label_blind"] is True
-    assert set(summary["described"]) == set(aq.DESCRIBED_METRICS)
-    assert summary["described"]["volume_ml"]["n"] == 3 and summary["autoqc_version"] == "2.0.0"
+    assert summary["described"] == {} and summary["n_shift_not_estimated"] == 0  # 3 studies
+    assert summary["autoqc_version"] == "2.0.0" and summary["schema"] == 2
+    page = (out / "index.html").read_text()
+    assert "carry no flag" in page and "outlier" not in page.lower()
+    # a cache entry from another tool version is not used
+    stale = out / "studies" / f"{DEV[1]}.json"
+    doc = json.loads(stale.read_text())
+    doc["tag"]["autoqc_version"] = "1.0.0"
+    doc["metrics"]["volume_ml"] = 999.0
+    stale.write_text(json.dumps(doc))
+    fresh = aq.measure_cached(
+        DEV[1], archive["pre"], archive["img"], archive["gland"], out, THR, None
+    )
+    assert fresh["volume_ml"] == pytest.approx(25, abs=1)
     # the summary is the aggregate meant for git: no study key in it
     assert DEV[0] not in json.dumps(summary) and LOCKED_KEY not in (out / "index.html").read_text()
     assert not (out / "studies" / f"{LOCKED_KEY}.json").exists()

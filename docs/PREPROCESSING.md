@@ -117,8 +117,8 @@ excludes nothing and changes no output; exclusions stay with ADR-0011.
 | Fill | `FILL_IN_GLAND` | share of the outline outside the ADC or HBV field of view (neutral-filled, ADR-0011) |
 | Run | `NOT_MEASURED` | the study could not be measured; the run exits with code 1 |
 
-These are the basic integrity and size checks that segmentation pipelines generally apply
-(ADR-0013, amendment 1). Thresholds are in ADR-0013 and `autoqc.Thresholds`; they were fixed
+These are simple integrity and size sanity checks of the kind segmentation pipelines apply
+(ADR-0013, amendment 1); the exact rules are this project's choices and are not validated. Thresholds are in ADR-0013 and `autoqc.Thresholds`; they were fixed
 before the first real run and are not tuned on the data.
 
 **Measured, not flagged.** The tool also measures the in-plane shift that best matches the
@@ -126,8 +126,8 @@ stored ADC to the stored T2W around the gland (mutual information, translation o
 share of outlined voxels with a free-fluid ADC (≥ 2500), and the slice-to-slice change of the
 outline (area jump, number of peaks, sideways step). These were flags in version 1 and were
 withdrawn: they are this project's own, unvalidated ideas. They stay in `qc_auto.csv`, and
-`summary.json` (`described`) holds each number's 5th percentile, median, 95th percentile and
-maximum. Misalignment between T2W and diffusion images is a known property of PI-CAI; the
+`summary.json` (`described`) holds each number's 5th percentile, median and 95th percentile
+when at least 20 studies were measured. Misalignment between T2W and diffusion images is a known property of PI-CAI; the
 shift distribution describes it and excludes nothing.
 
 The mask and the ADC are re-derived on the full resampled T2W grid with the pipeline's own

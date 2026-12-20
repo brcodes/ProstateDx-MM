@@ -4,7 +4,8 @@ prostatedx.preprocess.autoqc`` (``make qc-auto``).
 Measures every QC-passed **development-fold** study and raises *flags*: reasons for a person
 to look at a study. It excludes nothing and changes no output; exclusion rules stay in
 ADR-0011. Version 2 (ADR-0013 amendment 1) flags only what prostate MRI pipelines generally
-check, basic integrity and size of the whole-gland mask and of the ADC inside it:
+check in spirit: simple integrity and size sanity checks of the whole-gland mask and of the
+ADC inside it (the exact rules and thresholds are still this project's choices):
 
 * **mask form** - not empty, one piece, no holes, no missing slice, not cut by the scan volume;
 * **mask size** - volume against a fixed plausible range and (QC only) the volume in the
@@ -107,16 +108,19 @@ class Thresholds:
     max_gland_fill_share: float = 0.01
 
 
-#: Numbers whose distribution is reported in the summary and the overview (no flag attached
-#: to the last five: they describe the dataset).
+#: Numbers whose distribution is reported in the summary and the overview. Only ``volume_ml``
+#: and ``gland_adc_median`` carry a flag; the others describe the dataset.
+DESCRIBE_MIN_N = 20
 DESCRIBED_METRICS: tuple[str, ...] = (
     "volume_ml",
     "extent_lr_mm",
     "extent_ap_mm",
     "extent_cc_mm",
     "max_area_jump",
+    "n_peaks",
     "max_centroid_step_mm",
     "fluid_share",
+    "max_slice_fluid_share",
     "gland_adc_median",
     "shift_inplane_mm",
 )
@@ -344,21 +348,22 @@ def flags_for(m: Mapping[str, Any], thr: Thresholds) -> list[str]:
 def describe(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, float]]:
     """Distribution of each of :data:`DESCRIBED_METRICS` over the measured studies.
 
-    ``{metric: {n, p05, median, p95, max}}`` over finite values; a metric with no value is left
-    out. Aggregates only (no study key), so the result may go into ``summary.json``.
+    ``{metric: {n, p05, median, p95}}`` over finite values. A metric with fewer than
+    :data:`DESCRIBE_MIN_N` values is left out, so that a small run (``--limit 3``, ``--keys``)
+    cannot put single studies' measurements into ``summary.json``; no study key and no
+    extreme value is reported. Takes the measured rows, not rows read back from the CSV.
     """
     out: dict[str, dict[str, float]] = {}
     for metric in DESCRIBED_METRICS:
         vals = [r.get(metric) for r in rows]
         x = np.asarray([float(v) for v in vals if v is not None and np.isfinite(float(v))])
-        if x.size:
+        if x.size >= DESCRIBE_MIN_N:
             p05, med, p95 = (float(v) for v in np.percentile(x, [5, 50, 95]))
             out[metric] = {
                 "n": int(x.size),
                 "p05": round(p05, 3),
                 "median": round(med, 3),
                 "p95": round(p95, 3),
-                "max": round(float(x.max()), 3),
             }
     return out
 
@@ -641,7 +646,7 @@ def run_autoqc(
         w.writerows(rows)
     counts = Counter(f for r in rows for f in r["flags"].split(";") if f)
     summary: dict[str, Any] = {
-        "schema": 1,
+        "schema": 2,
         "autoqc_version": AUTOQC_VERSION,
         "preprocess_version": PreprocessConfig().version,
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -656,6 +661,9 @@ def run_autoqc(
         "n_with_report_volume": sum(1 for r in rows if r.get("report_volume_ml")),
         "flag_counts": dict(sorted(counts.items())),
         "described": describe(results),
+        "n_shift_not_estimated": sum(
+            1 for r in rows if not r.get("error") and r.get("shift_inplane_mm") is None
+        ),
     }
     write_json_atomic(out_dir / "summary.json", summary)
     write_overview(out_dir / "index.html", summary, rows)
