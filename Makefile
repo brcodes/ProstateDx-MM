@@ -15,6 +15,7 @@ DOCKER_RUN := docker run --rm -it --platform $(PLATFORM) \
               $(if $(wildcard .env),--env-file .env,) \
               -v $(MODAL_TOML):/root/.modal.toml \
               $(if $(DATA),-v $(DATA):/data -e PROSTATEDX_DATA=/data,) \
+              $(if $(PROSTATEDX_CONFORMANCE_LIMIT),-e PROSTATEDX_CONFORMANCE_LIMIT=$(PROSTATEDX_CONFORMANCE_LIMIT),) \
               -e IN_CONTAINER=1 $(IMAGE)
 
 # ~/.modal.toml is always mounted (created empty if missing, so Docker never makes it a dir).
@@ -60,7 +61,7 @@ test-integration:  ## small real-data subset from development folds (needs $$PRO
 	$(RUN) pytest -q -m integration
 
 test-conformance:  ## DICOM vs MHA path (WS2)
-	$(RUN) pytest -q -m conformance
+	$(RUN) pytest -q -s -rs -m conformance
 
 data-fetch:  ## download + md5-verify PI-CAI and Prostate158; pin picai_labels (~35 GB, resumable)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

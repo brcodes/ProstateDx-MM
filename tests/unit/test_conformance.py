@@ -1,0 +1,229 @@
+"""The ProstateX conformance checker itself, on synthetic DICOM/MHA pairs (the real run is
+``tests/conformance``, ``make test-conformance``)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import SimpleITK as sitk
+
+import prostatedx.io.conformance as conf
+from prostatedx.io.sequence_map import load_sequence_map
+from prostatedx.io.synthetic import PhantomSpec, make_phantom, write_dicom_study, write_picai_layout
+from prostatedx.utils.test_lock import TestSetLockedError, locked_study_keys
+
+REPO = Path(__file__).resolve().parents[2]
+SEQ_MAP = load_sequence_map(REPO / "configs/sequence_maps/prostatex.yaml")
+KEYS = [f"99999{i}_199999{i}" for i in range(6)]
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Six studies as PI-CAI MHA; the same six as DICOM, plus one DICOM-only study."""
+    root = tmp_path_factory.mktemp("conf")
+    img, gl, dcm = root / "img", root / "gland", root / "dicom"
+    for i, key in enumerate(KEYS):
+        # distinct grids, as real studies have (here: a different in-plane rotation each)
+        # (on the 0.5 mm target spacing with an off-centre gland, so neither the mask
+        # resampling nor the crop rounding sits on an exact tie, as the default phantom does)
+        spec = PhantomSpec(
+            key=key,
+            seed=i,
+            t2w_rotation_z_deg=3.0 * i,
+            t2w_spacing_xyz=(0.5, 0.5, 3.0),
+            gland_center_mm=(3.3 + i, -2.1, 1.0),
+        )
+        ph = make_phantom(spec)
+        write_picai_layout(ph, img, gl)
+        write_dicom_study(ph, dcm / f"P{i}" / "study", shuffle=bool(i % 2))
+    extra = make_phantom(PhantomSpec(key="999996_1999996", seed=9, t2w_size_xyz=(200, 200, 20)))
+    write_dicom_study(extra, dcm / "P9" / "study")
+    return {"img": img, "gland": gl, "dicom": dcm}
+
+
+def test_matched_studies_conform_and_the_unmatched_one_is_left_alone(
+    world: dict[str, Path],
+) -> None:
+    rep = conf.run(world["dicom"], world["img"], world["gland"], SEQ_MAP, KEYS, limit=0)
+    s = rep["summary"]
+    assert s["status_counts"] == {"compared": 6, "unmatched": 1}
+    assert s["passed"] and s["n_conform"] == 6, s
+    by = {r.get("picai_key"): r for r in rep["studies"]}
+    assert set(by) == {*KEYS, None}
+    assert set(by[None]) == {  # nothing computed on the unmatched study
+        "dicom_token",
+        "io_issues",
+        "hbv_source",
+        "hbv_b_value",
+        "status",
+    }
+    assert by[KEYS[0]]["preprocessed"]["same_crop"]
+    # the summary and the per-study rows carry tokens, not DICOM folder names
+    assert "P0" not in str(rep["studies"]) and "P0" not in str(s)
+
+
+def test_one_voxel_crop_shift_from_grid_rounding_is_reported_as_explained(tmp_path: Path) -> None:
+    """0.6 -> 0.5 mm resampling has exact nearest-neighbour ties for the mask; the ~1e-7 mm
+    difference between DICOM and MHA geometry then moves the crop by one voxel. That is
+    reported as explained (never as conforming), and only because the tensors agree on the
+    MHA grid."""
+    key = "999991_1999991"
+    ph = make_phantom(PhantomSpec(key=key, seed=1, t2w_rotation_z_deg=3.0))
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    write_dicom_study(ph, tmp_path / "dcm" / "P1" / "s", shuffle=True)
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    row = rep["studies"][0]
+    assert all(c["ok"] for c in row["raw"].values())  # the readers agree
+    pre = row["preprocessed"]
+    assert not row["ok"] and row["explained"], pre
+    assert max(abs(v) for v in pre["crop_shift_voxels_xyz"]) == 1
+    assert max(pre["max_abs_diff_on_mha_grid"].values()) <= conf.TENSOR_ATOL
+    s = rep["summary"]
+    assert (s["n_conform"], s["n_explained_crop_shift"], s["n_failed"]) == (0, 1, 0)
+
+
+def test_fold4_keys_are_refused_even_when_unlocked(
+    world: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    locked = sorted(locked_study_keys())[0]
+    monkeypatch.setattr("prostatedx.utils.test_lock.is_unlocked", lambda: True)
+    with pytest.raises(TestSetLockedError, match="development folds"):
+        conf.geometry_index(world["img"], [*KEYS, locked])
+    with pytest.raises(TestSetLockedError):
+        conf.run(world["dicom"], world["img"], None, SEQ_MAP, [locked])
+
+
+def test_the_cli_candidates_are_the_development_folds_only() -> None:
+    from prostatedx.data.splits import dev_study_keys
+
+    assert not set(dev_study_keys()) & locked_study_keys()
+    assert conf.refuse_locked(dev_study_keys())
+
+
+def test_a_voxel_difference_fails_the_study(world: dict[str, Path], tmp_path: Path) -> None:
+    key = KEYS[1]
+    src = world["img"] / key.split("_")[0]
+    dst = tmp_path / "img" / key.split("_")[0]
+    dst.mkdir(parents=True)
+    for p in src.iterdir():
+        img = sitk.ReadImage(str(p))
+        if p.name.endswith("_adc.mha"):
+            img = sitk.Cast(img, sitk.sitkFloat32) * 1.05  # e.g. a different ADC rescale
+        sitk.WriteImage(img, str(dst / p.name))
+    rep = conf.run(world["dicom"], tmp_path / "img", world["gland"], SEQ_MAP, [key], limit=0)
+    row = next(r for r in rep["studies"] if r["status"] == "compared")
+    assert row["raw"]["t2w"]["ok"] and not row["raw"]["adc"]["ok"]
+    assert row["raw"]["adc"]["dicom_over_mha_slope"] == pytest.approx(1 / 1.05, abs=1e-3)
+    assert not row["ok"]
+    s = rep["summary"]
+    assert not s["passed"] and s["failure_reasons"]["raw adc: voxel values differ"] == 1
+
+
+def test_too_few_compared_studies_is_not_a_pass(world: dict[str, Path]) -> None:
+    rep = conf.run(world["dicom"], world["img"], world["gland"], SEQ_MAP, KEYS[:2], limit=0)
+    s = rep["summary"]
+    assert s["n_compared"] == 2 and s["n_conform"] == 2 and not s["passed"]
+    # 5 of 7 readable studies found no match: far above the expected fold-4 share, which is
+    # also what a reader with wrong geometry would look like
+    assert s["checks"] == {
+        "no_errors": True,
+        "unreadable_share_ok": True,
+        "unmatched_share_ok": False,
+        "no_failed_study": True,
+        "enough_compared": False,
+        "gland_crop_used": True,
+    }
+
+
+def test_a_shifted_grid_is_not_a_match(world: dict[str, Path]) -> None:
+    index = conf.geometry_index(world["img"], KEYS)
+    t2w = sitk.ReadImage(str(conf.study_paths(world["img"], KEYS[0])["t2w"]))
+    assert conf.find_matches(t2w, index) == [KEYS[0]]
+    t2w.SetOrigin([v + 0.2 for v in t2w.GetOrigin()])
+    assert conf.find_matches(t2w, index) == []
+
+
+def test_an_unreadable_study_is_recorded_not_raised(world: dict[str, Path], tmp_path: Path) -> None:
+    empty = tmp_path / "dicom" / "P0" / "study"
+    empty.mkdir(parents=True)
+    (empty / "junk.dcm").write_bytes(b"not dicom")
+    rep = conf.run(tmp_path / "dicom", world["img"], None, SEQ_MAP, KEYS, limit=0)
+    s = rep["summary"]
+    assert s["status_counts"] == {"no_t2w": 1} and not s["passed"]
+    assert not s["checks"]["unreadable_share_ok"]
+
+
+def test_rejected_on_both_paths_is_agreement_but_not_evidence(tmp_path: Path) -> None:
+    key = "999992_1999992"
+    spec = PhantomSpec(key=key, seed=2, dwi_fov_scale=0.4, dwi_center_offset_mm=(40.0, 0.0, 0.0))
+    ph = make_phantom(spec)
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    write_dicom_study(ph, tmp_path / "dcm" / "P2" / "s")
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    row, s = rep["studies"][0], rep["summary"]
+    assert row["ok"] and row["preprocessed"]["both_rejected"]
+    assert row["preprocessed"]["dicom_qc_errors"] == row["preprocessed"]["mha_qc_errors"] != []
+    assert (s["n_conform"], s["n_both_rejected_by_qc"]) == (0, 1)
+    assert not s["checks"]["enough_compared"] and s["worst_tensor_abs_diff"]["t2w"] is None
+
+
+def test_summary_bounds_come_from_same_crop_studies_and_record_the_limit() -> None:
+    def row(ok: bool, explained: bool, diff: float, grid_diff: float | None = None) -> dict:
+        pre = {"ok": ok, "max_abs_diff": dict.fromkeys(("t2w", "adc", "hbv"), diff)}
+        if grid_diff is not None:
+            pre["max_abs_diff_on_mha_grid"] = dict.fromkeys(("t2w", "adc", "hbv"), grid_diff)
+        raw = {q: {"ok": True, "rel_diff": 0.0} for q in ("t2w", "adc", "hbv")}
+        return {
+            "status": "compared",
+            "ok": ok,
+            "explained": explained,
+            "raw": raw,
+            "preprocessed": pre,
+        }
+
+    rows = [row(True, False, 1e-5) for _ in range(5)] + [row(False, True, 2.5, 3e-5)]
+    s = conf.summarize(rows, limit=40)
+    assert s["passed"] and s["limit"] == 40
+    assert s["worst_tensor_abs_diff"]["adc"] == 1e-5  # not the 2.5 across two crop positions
+    assert s["worst_tensor_abs_diff_on_mha_grid_explained"]["adc"] == 3e-5
+    assert (s["n_conform"], s["n_explained_crop_shift"]) == (5, 1)
+    assert not conf.summarize([*rows, {"status": "error"}])["passed"]
+
+
+def test_a_small_origin_error_matches_but_does_not_conform(
+    world: dict[str, Path], tmp_path: Path
+) -> None:
+    """0.03 mm off: close enough to be matched, so it is compared and fails (not 'no match'),
+    and it cannot be 'explained' either."""
+    key = KEYS[2]
+    dst = tmp_path / "img" / key.split("_")[0]
+    dst.mkdir(parents=True)
+    for p in (world["img"] / key.split("_")[0]).iterdir():
+        img = sitk.ReadImage(str(p))
+        img.SetOrigin([v + 0.03 for v in img.GetOrigin()])
+        sitk.WriteImage(img, str(dst / p.name))
+    rep = conf.run(world["dicom"], tmp_path / "img", world["gland"], SEQ_MAP, [key], limit=0)
+    row = next(r for r in rep["studies"] if r["status"] == "compared")
+    assert not row["ok"] and not row["explained"]
+    assert row["raw"]["t2w"]["grid_delta"]["origin_mm"] == pytest.approx(0.03, abs=1e-4)
+    assert rep["summary"]["worst_grid_delta"]["origin_mm"] == pytest.approx(0.03, abs=1e-4)
+    assert (
+        "raw t2w: grid differs beyond the conformance tolerance"
+        in (rep["summary"]["failure_reasons"])
+    )
+
+
+def test_missing_gland_masks_fail_the_run(world: dict[str, Path], tmp_path: Path) -> None:
+    rep = conf.run(world["dicom"], world["img"], tmp_path / "nowhere", SEQ_MAP, KEYS, limit=0)
+    s = rep["summary"]
+    assert s["crop_counts"] == {"center": 6} and not s["checks"]["gland_crop_used"]
+    assert not s["passed"]
+
+
+def test_error_messages_carry_no_paths_or_uids() -> None:
+    msg = conf._scrub(
+        "RuntimeError: Unable to read /data/prostatex/dicom/ProstateX-0012/"
+        "1.3.6.1.4.1.14519.5.2.1.7311/x.dcm (series 1.3.6.1.4.1.14519.5.2.1.99)"
+    )
+    assert "ProstateX" not in msg and "14519" not in msg and "<path>" in msg and "<uid>" in msg

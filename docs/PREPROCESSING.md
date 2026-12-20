@@ -118,7 +118,7 @@ when outputs change on purpose).
   Done: 3 and 30 studies with v1.0.0 (18 Dec 2026; 28/30 passed, both failures motivated
   ADR-0011).
 - QC montages per study; gland-mask QC (AI vs human Dice, volume vs reported volume).
-- ProstateX DICOM download, verify `prostatex.yaml`, real DICOM↔MHA conformance
-  (`make test-conformance`).
+- Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
+  SEQUENCE_MAPPING.md); run it on the Mac, then verify `prostatex.yaml`.
 
 Sidecars record the git SHA from `git rev-parse`; images built without `.git` (the serve image) take it from `PROSTATEDX_GIT_SHA`, set at build time.
