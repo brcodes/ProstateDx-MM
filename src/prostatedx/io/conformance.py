@@ -53,9 +53,9 @@ from typing import Any
 import numpy as np
 import SimpleITK as sitk
 
-from prostatedx.io.dicom import load_dicom_study
+from prostatedx.io.dicom import DicomReadError, load_dicom_study, read_volume, scan_dicom_dir
 from prostatedx.io.mha import read_gland_mask, read_picai_study, study_paths
-from prostatedx.io.sequence_map import SequenceMap, load_sequence_map
+from prostatedx.io.sequence_map import SequenceMap, load_sequence_map, rank_series
 from prostatedx.io.study import SEQUENCES, RawStudy
 from prostatedx.preprocess.config import PreprocessConfig
 from prostatedx.preprocess.pipeline import preprocess_study
@@ -362,6 +362,8 @@ def check_study(
             not res["ok"] and raw_ok and res["preprocessed"].get("explained", False)
         )
         res["status"] = "compared"
+        if res["series_candidates"].get("t2w", 0) > 1:
+            res["t2w_repeats"] = compare_t2w_repeats(dicom_dir, seq_map, mha.t2w)
     except TestSetLockedError:
         raise  # never swallow a lock violation
     except Exception as e:  # one unreadable study must not hide the others
@@ -371,6 +373,55 @@ def check_study(
         extra=log_fields(study=token, status=res["status"], ok=res.get("ok")),
     )
     return res
+
+
+def _seconds(dicom_time: str) -> float | None:
+    """A DICOM TM value (``HHMMSS.ffffff``) as seconds since midnight; None if unparsable."""
+    m = re.fullmatch(r"(\d{2})(\d{2})?(\d{2})?(\.\d+)?", dicom_time.strip())
+    if m is None:
+        return None
+    h, mi, sec, frac = m.groups()
+    return int(h) * 3600 + int(mi or 0) * 60 + int(sec or 0) + float(frac or 0.0)
+
+
+def compare_t2w_repeats(
+    dicom_dir: Path, seq_map: SequenceMap, mha_t2w: sitk.Image | None
+) -> list[dict[str, Any]]:
+    """Every T2W series that fits the sequence map, each compared with the MHA T2W.
+
+    Diagnostic only (it decides nothing): when a study holds repeated T2W series, this shows
+    which of them the PI-CAI MHA was made from. In the reader's rank order (the first entry is
+    the series the reader selects). Per series: ``order`` by acquisition (0 = first acquired),
+    ``seconds_after_first`` (a difference of series times, never a time of day),
+    ``image_type`` (e.g. whether a scanner filter such as NORM was applied), the slice count,
+    and ``matches_mha`` with the voxel statistics of :func:`compare_images`. No identifiers.
+    """
+    ranked = rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])
+    by_time = sorted(ranked, key=lambda c: c.acquisition_order)
+    times = [_seconds(c.acquisition_order[1]) for c in by_time]
+    t0 = next((t for t in times if t is not None), None)
+    out: list[dict[str, Any]] = []
+    for i, cand in enumerate(ranked):
+        order = by_time.index(cand)
+        t = times[order]
+        row: dict[str, Any] = {
+            "selected": i == 0,
+            "order": order,
+            "seconds_after_first": None if t is None or t0 is None else round(t - t0, 1),
+            "n_files": cand.n_files,
+            "image_type": cand.metadata.get("0008|0008", "").strip(),
+        }
+        try:
+            cmp = compare_images(read_volume(cand.files, "t2w"), mha_t2w)
+        except DicomReadError as e:
+            row.update(matches_mha=False, why=e.code)
+        else:
+            row["matches_mha"] = bool(cmp["ok"])
+            for k in ("same_grid", "rel_diff", "correlation", "dicom_over_mha_slope", "why"):
+                if k in cmp:
+                    row[k] = cmp[k]
+        out.append(row)
+    return out
 
 
 def _scrub(text: str) -> str:
@@ -388,6 +439,34 @@ def study_dirs(dicom_root: Path) -> list[Path]:
 def _has_repeats(result: Mapping[str, Any]) -> bool:
     """More than one series fitted a mapping, so the tie-breakers chose (rank_series)."""
     return any(n > 1 for n in result.get("series_candidates", {}).values())
+
+
+def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Which repeated T2W series the MHA files were made from (diagnostic, not a pass check).
+
+    ``mha_series_position`` counts, over compared studies with repeated T2W series, where the
+    series that matches the MHA sits in acquisition order: ``first``, ``last``, ``middle``, or
+    ``none`` (no series matches) / ``several`` (more than one does).
+    """
+    pos: Counter[str] = Counter()
+    selected = 0
+    rows = [r["t2w_repeats"] for r in compared if r.get("t2w_repeats")]
+    for cands in rows:
+        hits = [c for c in cands if c["matches_mha"]]
+        selected += any(c["selected"] for c in hits)
+        if len(hits) != 1:
+            pos["none" if not hits else "several"] += 1
+        elif hits[0]["order"] == 0:
+            pos["first"] += 1
+        elif hits[0]["order"] == len(cands) - 1:
+            pos["last"] += 1
+        else:
+            pos["middle"] += 1
+    return {
+        "n_compared_with_t2w_repeats": len(rows),
+        "n_reader_selected_the_mha_series": selected,
+        "mha_series_position": dict(pos),
+    }
 
 
 def summarize(
@@ -463,9 +542,15 @@ def summarize(
         "failure_reasons": dict(why),
         "worst_raw_rel_diff": {s: worst(compared, "raw", s, "rel_diff") for s in SEQUENCES},
         # same-crop studies only: a tensor difference across two crop positions is not a bound
+        # over conforming studies only (how far inside the tolerance they are) ...
         "worst_tensor_abs_diff": {
             s: worst(conform, "preprocessed", "max_abs_diff", s) for s in SEQUENCES
         },
+        # ... and over failed studies (how wrong a failure is)
+        "worst_tensor_abs_diff_failed": {
+            s: worst(failed, "preprocessed", "max_abs_diff", s) for s in SEQUENCES
+        },
+        "t2w_repeats": _repeat_summary(compared),
         "worst_tensor_abs_diff_on_mha_grid_explained": {
             s: worst(explained, "preprocessed", "max_abs_diff_on_mha_grid", s) for s in SEQUENCES
         },

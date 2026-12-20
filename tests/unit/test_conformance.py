@@ -102,6 +102,26 @@ def test_repeated_t2w_reads_the_last_acquisition(
     assert r["ok"] is conforms and r["raw"]["t2w"]["same_grid"]
     assert s["n_failed_with_repeated_series"] == (0 if conforms else 1)
     assert r["raw"]["adc"]["ok"] and r["raw"]["hbv"]["ok"]
+    # the diagnostic shows which repeat the MHA was made from, whatever the reader selected
+    first, second = r["t2w_repeats"]
+    assert first["selected"] and not second["selected"]
+    assert first["matches_mha"] is conforms and second["matches_mha"] is not conforms
+    assert {first["order"], second["order"]} == {0, 1}
+    assert "ORIGINAL" in first["image_type"] and first["n_files"] == second["n_files"]
+    rs = s["t2w_repeats"]
+    assert rs["n_compared_with_t2w_repeats"] == 1
+    assert rs["n_reader_selected_the_mha_series"] == (1 if conforms else 0)
+    # the MHA's series is number 1; the other one is number 0 (earlier) or 9 (later)
+    assert rs["mha_series_position"] == ({"last": 1} if conforms else {"first": 1})
+    assert s["worst_tensor_abs_diff_failed"]["t2w"] == (
+        None if conforms else pytest.approx(r["preprocessed"]["max_abs_diff"]["t2w"])
+    )
+    assert "dcm" not in str(r["t2w_repeats"])  # no paths or identifiers
+
+
+def test_dicom_time_differences() -> None:
+    assert conf._seconds("101502.5") == pytest.approx(36902.5)
+    assert conf._seconds("1015") == 36900 and conf._seconds("") is None
 
 
 def test_one_voxel_crop_shift_from_grid_rounding_is_reported_as_explained(tmp_path: Path) -> None:
