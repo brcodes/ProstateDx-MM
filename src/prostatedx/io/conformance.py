@@ -415,7 +415,7 @@ def count_other_repeats_matching(
     for cand in rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])[1:]:
         try:
             n += bool(find_matches(read_volume(cand.files, "t2w"), index))
-        except DicomReadError:
+        except Exception:  # noqa: S112 - an unreadable repeat matches nothing
             continue
     return n
 
@@ -427,22 +427,26 @@ def compare_t2w_repeats(
 
     Diagnostic only (it decides nothing): when a study holds repeated T2W series, this shows
     which of them the PI-CAI MHA was made from. In the reader's rank order (the first entry is
-    the series the reader selects). Per series: ``order`` by acquisition (0 = first acquired),
+    the series the reader selects). Per series: ``order`` by acquisition (0 = first acquired;
+    None when a SeriesNumber is absent or two series tie, so the order is unknown),
     ``seconds_after_first`` (a difference of series times, never a time of day),
     ``image_type`` (e.g. whether a scanner filter such as NORM was applied), the slice count,
     and ``matches_mha`` with the voxel statistics of :func:`compare_images`. No identifiers.
     """
     ranked = rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])
     by_time = sorted(ranked, key=lambda c: c.acquisition_order)
+    keys = [c.acquisition_order for c in by_time]
+    # the order is known only when every series has a SeriesNumber and no two tie
+    known = len(set(keys)) == len(keys) and all(k[0] >= 0 for k in keys)
     times = [_seconds(c.acquisition_order[1]) for c in by_time]
     t0 = next((t for t in times if t is not None), None)
     out: list[dict[str, Any]] = []
     for i, cand in enumerate(ranked):
-        order = by_time.index(cand)
-        t = times[order]
+        at = by_time.index(cand)
+        t = times[at]
         row: dict[str, Any] = {
             "selected": i == 0,
-            "order": order,
+            "order": at if known else None,
             "seconds_after_first": None if t is None or t0 is None else round(t - t0, 1),
             "n_files": cand.n_files,
             "image_type": cand.metadata.get("0008|0008", "").strip(),
@@ -451,6 +455,8 @@ def compare_t2w_repeats(
             cmp = compare_images(read_volume(cand.files, "t2w"), mha_t2w)
         except DicomReadError as e:
             row.update(matches_mha=False, why=e.code)
+        except Exception as e:  # one unreadable repeat must not hide the others
+            row.update(matches_mha=False, why=_scrub(f"unreadable: {type(e).__name__}: {e}"))
         else:
             row["matches_mha"] = bool(cmp["ok"])
             for k in ("same_grid", "rel_diff", "correlation", "dicom_over_mha_slope", "why"):
@@ -481,17 +487,21 @@ def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Which repeated T2W series the MHA files were made from (diagnostic, not a pass check).
 
     ``mha_series_position`` counts, over compared studies with repeated T2W series, where the
-    series that matches the MHA sits in acquisition order: ``first``, ``last``, ``middle``, or
-    ``none`` (no series matches) / ``several`` (more than one does).
+    series that matches the MHA sits in acquisition order: ``first``, ``last``, ``middle``,
+    ``unknown_order``, or ``none`` (no series matches) / ``several`` (more than one does).
+    ``n_without_diagnostic`` counts such studies whose diagnostic itself failed.
     """
     pos: Counter[str] = Counter()
     selected = 0
     rows = [r["t2w_repeats"] for r in compared if r.get("t2w_repeats")]
+    lost = sum(1 for r in compared if "t2w_repeats_error" in r)
     for cands in rows:
         hits = [c for c in cands if c["matches_mha"]]
         selected += any(c["selected"] for c in hits)
         if len(hits) != 1:
             pos["none" if not hits else "several"] += 1
+        elif hits[0]["order"] is None:
+            pos["unknown_order"] += 1
         elif hits[0]["order"] == 0:
             pos["first"] += 1
         elif hits[0]["order"] == len(cands) - 1:
@@ -501,7 +511,8 @@ def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {
         # same-grid repeats only; a repeat on another grid leaves the study unmatched, see
         # n_unmatched_with_another_repeat_matching in the summary
-        "n_compared_with_t2w_repeats": len(rows),
+        "n_compared_with_t2w_repeats": len(rows) + lost,
+        "n_without_diagnostic": lost,
         "n_reader_selected_the_mha_series": selected,
         "mha_series_position": dict(pos),
     }

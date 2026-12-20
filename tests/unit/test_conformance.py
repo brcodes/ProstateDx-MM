@@ -9,7 +9,7 @@ import pytest
 import SimpleITK as sitk
 
 import prostatedx.io.conformance as conf
-from prostatedx.io.dicom import scan_dicom_dir
+from prostatedx.io.dicom import DicomSeries, scan_dicom_dir
 from prostatedx.io.sequence_map import load_sequence_map
 from prostatedx.io.synthetic import (
     PhantomSpec,
@@ -152,6 +152,52 @@ def test_a_fault_in_the_repeat_diagnostic_does_not_change_the_verdict(
     assert r["status"] == "compared" and r["ok"] and "t2w_repeats" not in r
     assert "secret" not in r["t2w_repeats_error"] and "RuntimeError" in r["t2w_repeats_error"]
     assert rep["summary"]["n_diagnostic_errors"] == 1 and rep["summary"]["checks"]["no_errors"]
+    assert rep["summary"]["t2w_repeats"] == {
+        "n_compared_with_t2w_repeats": 1,
+        "n_without_diagnostic": 1,
+        "n_reader_selected_the_mha_series": 0,
+        "mha_series_position": {},
+    }
+
+
+def test_an_unreadable_repeat_keeps_the_other_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, _ = _study_with_repeat(tmp_path, sitk.Image(1, 1, 1, sitk.sitkInt16), number=0)
+    real = conf.read_volume
+    calls = {"n": 0}
+
+    def flaky(files: tuple[Path, ...], what: str = "series") -> sitk.Image:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise AttributeError("no ImageOrientationPatient in /a/b.dcm")
+        return real(files, what)
+
+    monkeypatch.setattr(conf, "read_volume", flaky)
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    first, second = r["t2w_repeats"]
+    assert first["matches_mha"] and first["order"] == 1 and second["order"] == 0
+    assert not second["matches_mha"] and second["why"].startswith("unreadable: AttributeError")
+    assert "/a/b" not in second["why"]
+    assert rep["summary"]["t2w_repeats"]["mha_series_position"] == {"last": 1}
+
+
+def test_repeats_without_a_series_number_have_no_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, _ = _study_with_repeat(tmp_path, sitk.Image(1, 1, 1, sitk.sitkInt16), number=0)
+    monkeypatch.setattr(DicomSeries, "acquisition_order", property(lambda _self: (-1, "")))
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    assert [c["order"] for c in r["t2w_repeats"]] == [None, None]
+    assert sum(c["matches_mha"] for c in r["t2w_repeats"]) == 2  # same pixels in both here
+    assert rep["summary"]["t2w_repeats"]["mha_series_position"] == {"several": 1}
+    one_hit = [
+        {**r, "t2w_repeats": [r["t2w_repeats"][0], {**r["t2w_repeats"][1], "matches_mha": False}]}
+    ]
+    pos = conf.summarize(one_hit, limit=0, expect_gland=True)["t2w_repeats"]
+    assert pos["mha_series_position"] == {"unknown_order": 1}
 
 
 def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path) -> None:
