@@ -148,7 +148,8 @@ def test_predict_zip_end_to_end(
     assert body["model"]["trained"] is False and UNTRAINED_WARNING in body["warnings"]
     assert body["inputs_used"]["psa_ng_ml"] == pytest.approx(7.2)
     assert body["inputs_used"]["sequence_map"] == "prostatex"
-    assert {"PSA_UNIT_CONVERTED", "SEQUENCE_MAP_UNVERIFIED"} <= set(body["qc"]["warnings"])
+    assert "PSA_UNIT_CONVERTED" in body["qc"]["warnings"]
+    assert "SEQUENCE_MAP_UNVERIFIED" not in body["qc"]["warnings"]  # the ProstateX map is verified
     assert body["psad_ng_ml2"] == pytest.approx(7.2 / max(body["gland_volume_ml"], 1.0), rel=1e-3)
     assert 0 <= body["case"]["probability"] <= 1
     assert [c["name"] for c in body["case"]["risk_categories"]] == ["rule-out"]

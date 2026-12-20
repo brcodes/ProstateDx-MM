@@ -132,12 +132,23 @@ convention and b-value) and are not csPCa validation.
 - Retrospective, Dutch, two-vendor training data; one external site, one vendor.
 - **Partial verification:** MRI-only negatives (PI-RADS ≤ 2, no biopsy) have no follow-up; some
   csPCa may be labelled negative.
-- Gland head supervised by AI-derived masks; PSAD inherits their errors.
+- Gland head supervised by AI-derived masks (Bosma22b) that were **not verified by a
+  radiologist**. The same masks set the crop centre and, through the gland head's volume, PSA
+  density, so PSAD inherits their errors. What stands in for expert review: automated
+  plausibility flags on every QC-passed development study (`make qc-auto`) and a review of a
+  sample by a non-radiologist limited to questions that need no anatomy
+  (`make qc-spotcheck-nonexpert`); both are built, their first real run and review are pending
+  (`STATUS.md`), and neither can show that an outline is on the prostate (ADR-0013). The expert review
+  (`make qc-spotcheck-expert`) is not performed.
 - Prostate158 has no PSA, so the multimodal path is not externally tested.
 - No reader study; human–AI team performance unknown.
 - No PI-CAI leaderboard (hidden cohort) evaluation (ADR-0006); published hidden-cohort numbers
   of other systems are not comparable to ours.
 - Non-commercial licence on weights.
+- **Repeated T2W series:** when a study holds more than one T2W series, which one to read is a
+  clinical choice with no header rule. On ProstateX our reader picked the same repeat as PI-CAI's
+  curated data in 32 of 54 such studies (conformance run, code `a90a9bc`; ADR-0012). The service
+  flags these studies (`REPEATED_T2W`) so a person confirms the series.
 
 ## 10. How to reproduce
 

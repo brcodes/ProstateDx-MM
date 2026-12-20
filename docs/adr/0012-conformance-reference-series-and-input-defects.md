@@ -69,7 +69,7 @@
      reader's selection, as before.
 3. **Scan choice is reported apart and is never a pass condition** (`summary.selection`).
    Agreement of the reader's pick with PI-CAI's curated pick (32 of 53 in run 3) is a known
-   limitation. DEPLOYMENT.md and the model card will cite it from the clean official run.
+   limitation. DEPLOYMENT.md and the model card cite it from the clean official run (32 of 54; see Result).
    That run's denominator also includes studies whose reader-selected repeat sits on another
    grid than PI-CAI's (compared on PI-CAI's repeat when the ID map confirms the study; one
    such study in run 2), so its figure can differ slightly from run 3's 32 of 53. The service flags repeated T2W so a
@@ -91,6 +91,28 @@
   that is tuning on the test, and no rule scored near 53 of 53 anyway.
 - **Exclude studies with repeats entirely.** Rejected: it would throw away 21 studies that
   conform exactly once the same scan is compared, and hide the selection finding.
+
+## Result (clean official run)
+Run 4 (20 Dec 2026, Mac, all of ProstateX; code `a90a9bc` = PR #28 merge, `git_dirty: false`;
+`$DATA/conformance/prostatex/report.json`, sha256
+`fe672c2b949398d0192694f7c0b6c6ac097bff48f30496f9863f3c4ee4b7fddb`) **passed** every
+pre-specified check with tolerances unchanged:
+- 347 study folders: 246 compared with a development-fold study, 98 unmatched, 2 without
+  `t2_tse_tra`, 1 named input defect (`10655_1000671`, failing exactly as recorded). 61 studies
+  that the ID map places in fold 4 were refused from headers before any voxel read.
+- Of the 246: 245 conform exactly (largest difference 0 on raw T2W, ADC, HBV and on the
+  preprocessed tensors; grid deltas 0), 1 is rejected identically by QC on both paths
+  (`10715_1000731`, `FOV_MISMATCH`), 0 fail, 0 needed the one-voxel "explained" class.
+- Scan choice, reported apart: 54 compared studies have repeated T2W series with one exact
+  match; the reader selected PI-CAI's series in **32 of 54**, and 22 were judged on PI-CAI's
+  series. PI-CAI's pick was the first acquired in 26, the last in 27, in between in 1. The
+  denominator is 54, not run 3's 53, because the study whose reader-selected repeat sits on
+  another grid is now compared (decision 2). Rule scores out of 54, from the report's
+  `summary.t2w_repeats.pick_rules` (the in-code variants, all applying picai_prep's
+  tie-breakers before the order rule except the first two): first acquired 26, last acquired
+  27, tie-breakers then SeriesNumber as text 30, tie-breakers then first acquired 32, our reader
+  (tie-breakers then last acquired) 32. Run 3's table above was scored offline on plain
+  variants (no tie-breakers), so its SeriesNumber-as-text 23 is not the same rule.
 
 ## Consequences
 - The test now answers the question GATE 2 asks. Scan choice is a separately reported number,
