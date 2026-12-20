@@ -12,12 +12,19 @@ What is compared, per ProstateX study (``python -m prostatedx.io.conformance``, 
    as the service does.
 2. **Match** it to a PI-CAI study by T2W geometry (size, spacing, origin within 0.05 mm,
    direction; deliberately looser than the conformance tolerance in step 3, so a reader that
-   is slightly off is compared and fails, not silently dropped as "no match"). There is
-   no public ProstateX -> PI-CAI ID map. The candidates are **development-fold (0-3) studies
+   is slightly off is compared and fails, not silently dropped as "no match").
+   picai_labels does publish a ProstateX -> PI-CAI map
+   (``additional_resources/ProstateX-mapping.json``, 328 studies: 267 development, 61 fold 4;
+   found 20 Dec 2026), but matching does not use it yet. The candidates are
+   **development-fold (0-3) studies
    only**: fold-4 keys are refused outright, whatever the unlock state, and only their T2W
    file *headers* of development studies are read to build the index. A ProstateX study with
    no development-fold match (it may be a fold-4 study, or not in PI-CAI) is counted as
-   ``unmatched`` and nothing else is computed on it. A reader that got the geometry wrong
+   ``unmatched`` and nothing else is computed on it, with one diagnostic exception: when
+   another of its T2W repeats matches a development-fold grid **and** the published ID map
+   names that same development study, its repeats are compared with that study's MHA to
+   score candidate pick rules (never a pass check). Studies the ID map names as fold 4 are
+   refused from their headers, before any voxel is read. A reader that got the geometry wrong
    would also show up as "no match", so the share of unmatched studies is capped
    (``MAX_UNMATCHED_SHARE``), as is the share with no readable T2W.
 3. **Compare raw images**: geometry and voxel values of T2W, ADC and HBV.
@@ -41,6 +48,7 @@ stays under ``$PROSTATEDX_DATA``; logs and the summary carry no patient identifi
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -327,8 +335,20 @@ def check_study(
     images_dir: Path,
     gland_dir: Path | None,
     cfg: PreprocessConfig | None = None,
+    id_map: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Conformance of one ProstateX DICOM study folder; never raises for a study-level fault.
+
+    With ``id_map`` (picai_labels' ProstateX -> PI-CAI map), a study the map names as a fold-4
+    study is refused from its headers alone, before any voxel is read: it is reported as
+    ``unmatched`` with ``refused_fold4`` (so the pass checks keep their meaning), and nothing
+    is computed on it. A study whose map key can't be read from its headers is refused the
+    same way (``id_map_unresolved``): it might be a fold-4 study. Both are reported as
+    ``unmatched``: refused fold-4 studies matched no development-fold grid before the map was
+    used either, so for them the pre-specified ``unmatched_share_ok`` check is unchanged; an
+    unresolved study (none in ProstateX: every header-derived key resolves, checked against
+    IDC v26) would be a new refusal and is counted in ``n_refused_id_map_unresolved``.
+    For a compared study, ``id_map_agrees`` cross-checks the grid match.
 
     ``status``: ``no_t2w`` (the map found no readable T2W), ``unmatched`` (no development-fold
     study has this T2W grid; nothing more is computed), ``ambiguous`` (more than one does),
@@ -338,6 +358,25 @@ def check_study(
     token = safe_id(dicom_dir.name)
     res: dict[str, Any] = {"dicom_token": token}
     try:
+        mapped = None
+        if id_map is not None:
+            if "t2w" not in rank_series(scan_dicom_dir(dicom_dir), seq_map):
+                # no T2W series at all (headers only): the same bucket as without the map
+                res["status"] = "no_t2w"
+                log.info("conformance study", extra=log_fields(study=token, status="no_t2w"))
+                return res
+            map_key = id_map_key(dicom_dir, seq_map)
+            res["in_id_map"] = mapped_in = map_key is not None and map_key in id_map
+            mapped = id_map[map_key] if mapped_in and map_key is not None else None
+            # fail closed: a study whose map key can't be read could be a fold-4 study
+            if map_key is None or (mapped is not None and mapped in locked_study_keys()):
+                if map_key is None:
+                    res["id_map_unresolved"] = True
+                else:
+                    res["refused_fold4"] = True
+                res["status"] = "unmatched"
+                log.info("conformance study", extra=log_fields(study=token, status="unmatched"))
+                return res
         raw = load_dicom_study(dicom_dir, seq_map)
         res["io_issues"] = list(raw.meta.get("io_issues", []))
         res["hbv_source"] = raw.meta.get("hbv_source", "")
@@ -353,19 +392,37 @@ def check_study(
                     "other_t2w_repeats_matching_a_dev_study",
                     lambda: count_other_repeats_matching(dicom_dir, seq_map, index),
                 )
+                if res.get("other_t2w_repeats_matching_a_dev_study", 0) > 0:
+                    # score the pick rules on this study too, or they would only ever see
+                    # studies where the reader's pick shares PI-CAI's grid (diagnostic only)
+                    _diagnose(
+                        res,
+                        "t2w_repeats",
+                        lambda: _repeats_vs_other_grid(
+                            dicom_dir, seq_map, index, images_dir, mapped
+                        ),
+                    )
             return {**res, "status": "unmatched" if not matches else "ambiguous"}
         key = refuse_locked(matches)[0]
         mha = read_picai_study(images_dir, key)  # the reader's own fold-4 guard applies too
         gland = read_gland_mask(gland_dir, key) if gland_dir is not None else None
         res["picai_key"] = key
+        if id_map is not None:
+            res["id_map_agrees"] = None if mapped is None else mapped == key
         res["raw"] = {
             seq: compare_images(raw.images()[seq], mha.images()[seq]) for seq in SEQUENCES
         }
         res["preprocessed"] = compare_preprocessed(raw, mha, gland, cfg or PreprocessConfig())
         raw_ok = all(r["ok"] for r in res["raw"].values())
-        res["ok"] = bool(raw_ok and res["preprocessed"]["ok"])
+        # the published map naming another study than the grid match is a failure in itself
+        res["ok"] = bool(
+            raw_ok and res["preprocessed"]["ok"] and res.get("id_map_agrees", True) is not False
+        )
         res["explained"] = bool(
-            not res["ok"] and raw_ok and res["preprocessed"].get("explained", False)
+            not res["ok"]
+            and raw_ok
+            and res.get("id_map_agrees", True) is not False
+            and res["preprocessed"].get("explained", False)
         )
         res["status"] = "compared"
         if res["series_candidates"].get("t2w", 0) > 1:
@@ -395,7 +452,9 @@ def _diagnose(res: dict[str, Any], name: str, fn: Callable[[], Any]) -> None:
     """Store a diagnostic under ``name``; a fault in it is recorded as ``<name>_error`` and
     never changes the study's status or verdict (diagnostics decide nothing)."""
     try:
-        res[name] = fn()
+        value = fn()
+        if value is not None:  # None = nothing to report
+            res[name] = value
     except TestSetLockedError:
         raise
     except Exception as e:
@@ -409,7 +468,8 @@ def count_other_repeats_matching(
     T2W series do match one (geometry only; ``index`` holds development folds only).
 
     Above zero means the study is unmatched only because the reader selected a repeat on a
-    different grid from the one the MHA was made from; nothing else is computed on it.
+    different grid from the one the MHA was made from (then, if the ID map confirms the study,
+    :func:`_repeats_vs_other_grid` scores the pick rules on it; nothing else is computed).
     """
     n = 0
     for cand in rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])[1:]:
@@ -418,6 +478,112 @@ def count_other_repeats_matching(
         except Exception:  # noqa: S112 - an unreadable repeat matches nothing
             continue
     return n
+
+
+ID_MAP_RELPATH = Path("additional_resources") / "ProstateX-mapping.json"
+
+
+# sha256 of additional_resources/ProstateX-mapping.json at the pinned picai_labels commit
+# (ce4a4723, checked 20 Dec 2026); a different file stops the run
+ID_MAP_SHA256 = "91bfc8b020f3c75999eca63a0ac92e79f15330f1bb13c94e493f0b5cebf3f4a5"
+
+
+def load_id_map(path: Path, sha256: str | None = ID_MAP_SHA256) -> dict[str, str]:
+    """picai_labels' ProstateX -> PI-CAI map: ``ProstateX-NNNN_MM-DD-YYYY`` -> study key.
+
+    Raises if the file is missing (an incomplete picai_labels checkout) or differs from the
+    pinned version (``sha256``; None skips the check, for synthetic tests).
+    """
+    if not path.is_file():
+        raise FileNotFoundError(
+            "ProstateX-mapping.json not found in the picai_labels checkout; "
+            're-run `make data-fetch ARGS="--only picai_labels"`'
+        )
+    data = path.read_bytes()
+    if sha256 is not None and hashlib.sha256(data).hexdigest() != sha256:
+        raise ValueError("ProstateX-mapping.json differs from the pinned picai_labels version")
+    doc = json.loads(data)
+    if not isinstance(doc, dict) or not all(isinstance(v, str) for v in doc.values()):
+        raise ValueError("unexpected ProstateX-mapping.json format")
+    return dict(doc)
+
+
+def id_map_key(dicom_dir: Path, seq_map: SequenceMap | None = None) -> str | None:
+    """The study's key in the ProstateX -> PI-CAI map, from DICOM headers only (in memory;
+    never logged): ``<PatientID>_<MM-DD-YYYY of StudyDate>``.
+
+    Taken from the series the reader selects (one per mapping of ``seq_map``; all series if
+    None), so an extra or repeated series without these tags doesn't matter. None if
+    those series lack the tags or disagree.
+    """
+    series = scan_dicom_dir(dicom_dir)
+    if seq_map is not None:
+        series = [hits[0] for hits in rank_series(series, seq_map).values()]
+    keys = set()
+    for s in series:
+        pid = s.metadata.get("patientid", "").strip()
+        date = s.metadata.get("studydate", "").strip()
+        if not pid or len(date) != 8 or not date.isdigit():
+            return None
+        keys.add(f"{pid}_{date[4:6]}-{date[6:8]}-{date[:4]}")
+    return keys.pop() if len(keys) == 1 else None
+
+
+MIN_ID_MAP_COVERAGE = 0.5  # ProstateX: 328 of 349 studies are in the map
+
+
+def check_id_map_coverage(
+    dirs: Sequence[Path],
+    seq_map: SequenceMap,
+    id_map: Mapping[str, str],
+    known_keys: Iterable[str] | None = None,
+) -> None:
+    """Stop before any voxel is read if the header-derived keys mostly miss the map.
+
+    The fold-4 refusal depends on the keys matching; if their format or the dates disagreed
+    with the map, every fold-4 study would slip through unnoticed. Headers only. Every map
+    value must also be a known PI-CAI key (``known_keys``: the development candidates plus
+    fold 4), or a fold-4 entry could never be recognized.
+    """
+    if known_keys is not None:
+        known = set(known_keys) | set(locked_study_keys())
+        if any(v not in known for v in id_map.values()):
+            raise RuntimeError("the ID map holds study keys that are not PI-CAI keys")
+    hits = 0
+    for d in dirs:
+        try:
+            k = id_map_key(d, seq_map)
+        except Exception:  # noqa: S112 - an unreadable study counts as a miss; check_study records it
+            continue
+        hits += k is not None and k in id_map
+    if dirs and hits < MIN_ID_MAP_COVERAGE * len(dirs):
+        raise RuntimeError(
+            f"only {hits} of {len(dirs)} ProstateX studies are in the ID map; "
+            "refusing to run (fold-4 studies could not be recognized)"
+        )
+
+
+def _repeats_vs_other_grid(
+    dicom_dir: Path,
+    seq_map: SequenceMap,
+    index: dict[str, Geometry],
+    images_dir: Path,
+    mapped: str | None,
+) -> list[dict[str, Any]] | None:
+    """:func:`compare_t2w_repeats` for an unmatched study, against the one development-fold
+    study that one of its other T2W series matches. Only if the published ID map names that
+    same study (``mapped``), so a study's voxels are never compared on a grid match alone;
+    None otherwise."""
+    keys: set[str] = set()
+    for cand in rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])[1:]:
+        try:
+            keys.update(find_matches(read_volume(cand.files, "t2w"), index))
+        except Exception:  # noqa: S112 - an unreadable repeat matches nothing
+            continue
+    if len(keys) != 1 or mapped not in keys:
+        return None
+    mha = read_picai_study(images_dir, refuse_locked(sorted(keys))[0])
+    return compare_t2w_repeats(dicom_dir, seq_map, mha.t2w)
 
 
 def compare_t2w_repeats(
@@ -449,6 +615,8 @@ def compare_t2w_repeats(
             "order": at if known else None,
             "seconds_after_first": None if t is None or t0 is None else round(t - t0, 1),
             "n_files": cand.n_files,
+            "pixel_area_mm2": cand.pixel_area_mm2,  # unrounded: the rule keys compare it
+            "series_number": cand.acquisition_order[0] if cand.acquisition_order[0] >= 0 else None,
             "image_type": cand.metadata.get("0008|0008", "").strip(),
         }
         try:
@@ -483,18 +651,74 @@ def _has_repeats(result: Mapping[str, Any]) -> bool:
     return any(n > 1 for n in result.get("series_candidates", {}).values())
 
 
-def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+# Candidate rules for PI-CAI's choice among repeated T2W series, fixed on 20 Dec 2026 BEFORE the
+# diagnostic run that shows which series PI-CAI used (docs/SEQUENCE_MAPPING.md). Each maps the
+# per-series rows of one study to a sort key; the rule picks the smallest. A rule counts as
+# PI-CAI's only if it picks the MHA's series in every study with an unambiguous answer.
+def _picai_ties(c: Mapping[str, Any]) -> tuple[int, float]:
+    return (-int(c["n_files"]), float(c["pixel_area_mm2"]))
+
+
+PICK_RULES: dict[str, Callable[[Mapping[str, Any]], tuple[Any, ...]]] = {
+    "first_acquired": lambda c: (c["order"],),
+    "last_acquired": lambda c: (-c["order"],),
+    "picai_tiebreaks_then_first": lambda c: (*_picai_ties(c), c["order"]),
+    "picai_tiebreaks_then_last": lambda c: (*_picai_ties(c), -c["order"]),  # = our reader
+    # picai_prep's last tie-breaker is the series folder path as a string; if the folders
+    # started with the SeriesNumber, that is a lexicographic sort of the number (an assumption
+    # about how the files were laid out, not a known fact)
+    "picai_tiebreaks_then_series_number_as_text": lambda c: (
+        *_picai_ties(c),
+        str(c["series_number"]),
+    ),
+}
+
+
+def _rule_agreement(rows: Sequence[Sequence[Mapping[str, Any]]]) -> dict[str, Any]:
+    """For each rule in PICK_RULES: in how many studies it picks the series the MHA was made
+    from (``agree``), out of the studies it can decide (``n``). A study counts only if exactly
+    one series matches the MHA and the acquisition order and series numbers are known
+    (``n_decidable``), and for a rule only if that rule's smallest key is unique (a tie would
+    otherwise fall back to the reader's own order and credit the rule with the reader's pick).
+    """
+    usable = [
+        cands
+        for cands in rows
+        if sum(c["matches_mha"] for c in cands) == 1
+        and all(c["order"] is not None and c.get("series_number") is not None for c in cands)
+    ]
+    scores: dict[str, dict[str, int]] = {}
+    for name, key in PICK_RULES.items():
+        agree = n = 0
+        for cands in usable:
+            keys = [key(c) for c in cands]
+            best = min(keys)
+            if keys.count(best) != 1:
+                continue
+            n += 1
+            agree += bool(cands[keys.index(best)]["matches_mha"])
+        scores[name] = {"agree": agree, "n": n}
+    return {"n_decidable": len(usable), "rules": scores}
+
+
+def _repeat_summary(
+    compared: Sequence[Mapping[str, Any]], unmatched: Sequence[Mapping[str, Any]] = ()
+) -> dict[str, Any]:
     """Which repeated T2W series the MHA files were made from (diagnostic, not a pass check).
 
     ``mha_series_position`` counts, over compared studies with repeated T2W series, where the
     series that matches the MHA sits in acquisition order: ``first``, ``last``, ``middle``,
     ``unknown_order``, or ``none`` (no series matches) / ``several`` (more than one does).
-    ``n_without_diagnostic`` counts such studies whose diagnostic itself failed.
+    ``n_without_diagnostic`` counts studies (compared or unmatched) whose repeat diagnostic
+    itself failed. Positions
+    cover compared studies only; ``pick_rules`` also scores unmatched studies whose other T2W
+    series matches a development-fold study.
     """
     pos: Counter[str] = Counter()
     selected = 0
     rows = [r["t2w_repeats"] for r in compared if r.get("t2w_repeats")]
-    lost = sum(1 for r in compared if "t2w_repeats_error" in r)
+    lost = sum(1 for r in [*compared, *unmatched] if "t2w_repeats_error" in r)
+    other_grid = [r["t2w_repeats"] for r in unmatched if r.get("t2w_repeats")]
     for cands in rows:
         hits = [c for c in cands if c["matches_mha"]]
         selected += any(c["selected"] for c in hits)
@@ -515,6 +739,10 @@ def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "n_without_diagnostic": lost,
         "n_reader_selected_the_mha_series": selected,
         "mha_series_position": dict(pos),
+        # pick rules are scored over both: studies compared and studies left unmatched because
+        # the reader's pick is on another grid than the MHA (n_scored_unmatched)
+        "n_scored_unmatched": len(other_grid),
+        "pick_rules": _rule_agreement([*rows, *other_grid]),
     }
 
 
@@ -544,6 +772,8 @@ def summarize(
                 why[f"raw {seq}: {c.get('why', '')}"] += 1
         if not r["preprocessed"]["ok"]:
             why[f"preprocessed: {r['preprocessed'].get('why', '')}"] += 1
+        if r.get("id_map_agrees") is False:
+            why["ID map names another study than the grid match"] += 1
 
     def worst(rows: Sequence[dict[str, Any]], *path: str) -> float | None:
         vals = []
@@ -599,7 +829,13 @@ def summarize(
         "worst_tensor_abs_diff_failed": {
             s: worst(failed, "preprocessed", "max_abs_diff", s) for s in SEQUENCES
         },
-        "t2w_repeats": _repeat_summary(compared),
+        "t2w_repeats": _repeat_summary(
+            compared, [r for r in results if r["status"] == "unmatched"]
+        ),
+        "n_in_id_map": sum(1 for r in results if r.get("in_id_map")),
+        "n_refused_fold4_by_id_map": sum(1 for r in results if r.get("refused_fold4")),
+        "n_refused_id_map_unresolved": sum(1 for r in results if r.get("id_map_unresolved")),
+        "n_id_map_disagrees": sum(1 for r in results if r.get("id_map_agrees") is False),
         "n_unmatched_with_another_repeat_matching": sum(
             1 for r in results if r.get("other_t2w_repeats_matching_a_dev_study", 0) > 0
         ),
@@ -629,14 +865,18 @@ def run(
     seq_map: SequenceMap,
     candidate_keys: Iterable[str],
     limit: int = DEFAULT_LIMIT,
+    id_map: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Check the first ``limit`` ProstateX studies (0 = all); returns the full report."""
+    candidate_keys = list(candidate_keys)
     index = geometry_index(images_dir, candidate_keys)
     dirs = study_dirs(dicom_root)
     if limit > 0:
         dirs = dirs[:limit]
     log.info("conformance start", extra=log_fields(studies=len(dirs), candidates=len(index)))
-    results = [check_study(d, seq_map, index, images_dir, gland_dir) for d in dirs]
+    if id_map is not None:
+        check_id_map_coverage(dirs, seq_map, id_map, candidate_keys)
+    results = [check_study(d, seq_map, index, images_dir, gland_dir, id_map=id_map) for d in dirs]
     return {
         "summary": summarize(results, limit, expect_gland=gland_dir is not None),
         "code": code_version(),
@@ -667,6 +907,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         load_sequence_map(SEQUENCE_MAP),
         dev_study_keys(),
         limit=args.limit,
+        id_map=load_id_map(root / src["picai_labels"]["local_dir"] / ID_MAP_RELPATH),
     )
     out = args.out or root / "conformance" / "prostatex" / "report.json"
     out.parent.mkdir(parents=True, exist_ok=True)

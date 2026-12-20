@@ -39,6 +39,21 @@ mappings:
   serving convention; it is not claimed to reproduce PI-CAI's selection. The conformance
   report lists every repeated T2W series against the MHA (`t2w_repeats`: acquisition order,
   seconds after the first, ImageType, match), as a diagnostic that decides nothing.
+- **Looking for PI-CAI's rule (B's choice, 20 Dec 2026).** These candidate rules were fixed
+  before the diagnostic run that shows which repeat each PI-CAI MHA was made from; the report
+  scores each one (`summary.t2w_repeats.pick_rules`, over compared studies and over studies
+  left unmatched because the reader's pick sits on another grid than PI-CAI's; a study counts
+  for a rule only where exactly one series matches the MHA and the rule's choice is not a
+  tie): first acquired; last acquired;
+  picai_prep's tie-breakers (most slices, then finest pixels) followed by first acquired, by
+  last acquired (the current reader), or by the SeriesNumber as text (what picai_prep's final
+  path tie-breaker gives if the series folders started with the SeriesNumber; that layout is
+  an assumption). A rule is adopted only if it picks PI-CAI's series in **every** decidable
+  study, because anything less is not the rule PI-CAI used; adopting it would also need a
+  reason that does not come from these data. If none qualifies, the choice between judging
+  conversion on PI-CAI's series and recording the failure goes back to B. The pass criteria
+  are not changed by any of this. Neither the ProstateX documentation nor the PI-CAI forum
+  threads checked on 20 Dec 2026 say how repeats were chosen.
 - An unverified map is usable but every study read with it gets `SEQUENCE_MAP_UNVERIFIED`.
 
 ## b-values
@@ -72,9 +87,14 @@ version) with a digest of its files; per-file md5s stay in
 `$PROSTATEDX_DATA/prostatex/files_md5.json`. A later fetch that differs from a pin stops.
 `--dry-run` prints the size without downloading (20 patients ≈ 190 MB; all ≈ 3.5 GB in IDC v26).
 
-**Fold-4 caveat.** No public map links ProstateX to PI-CAI IDs, and some ProstateX cases are
-probably fold-4 studies. The conformance test may only match ProstateX DICOM against
-development-fold (0–3) MHA studies; unmatched cases get no quantitative use.
+**Fold-4 caveat.** picai_labels publishes a ProstateX → PI-CAI map
+(`additional_resources/ProstateX-mapping.json` at the pinned commit; 328 studies, 267
+development and 61 fold 4; an earlier version of this page said no such map existed). The
+conformance test refuses every study the map names as fold 4 from its DICOM headers, before
+any voxel is read, and reports it as unmatched (`refused_fold4`). It still matches by T2W grid,
+only against development-fold (0–3) MHA studies, and records whether the map agrees
+(`id_map_agrees`). Unmatched studies get no pass-check use; the one diagnostic exception is
+the pick-rule scoring above, and only when the map confirms the development study.
 
 **Conformance test** (`make test-conformance`, `prostatedx.io.conformance`). For each
 ProstateX study: read the DICOM through this map; match it by T2W grid (size, spacing, origin

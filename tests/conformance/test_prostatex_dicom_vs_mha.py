@@ -42,6 +42,7 @@ def test_prostatex_dicom_matches_picai_mha() -> None:
         load_sequence_map(SEQUENCE_MAP),
         dev_study_keys(),
         limit=int(os.environ.get("PROSTATEDX_CONFORMANCE_LIMIT", conf.DEFAULT_LIMIT)),
+        id_map=conf.load_id_map(root / src["picai_labels"]["local_dir"] / conf.ID_MAP_RELPATH),
     )
     out = root / "conformance" / "prostatex" / "report.json"
     out.parent.mkdir(parents=True, exist_ok=True)

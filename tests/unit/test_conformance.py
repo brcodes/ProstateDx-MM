@@ -157,6 +157,11 @@ def test_a_fault_in_the_repeat_diagnostic_does_not_change_the_verdict(
         "n_without_diagnostic": 1,
         "n_reader_selected_the_mha_series": 0,
         "mha_series_position": {},
+        "n_scored_unmatched": 0,
+        "pick_rules": {
+            "n_decidable": 0,
+            "rules": {k: {"agree": 0, "n": 0} for k in conf.PICK_RULES},
+        },
     }
 
 
@@ -206,12 +211,158 @@ def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path
     moved = make_phantom(
         PhantomSpec(key="x", seed=3, t2w_spacing_xyz=(0.5, 0.5, 3.0), t2w_rotation_z_deg=7.0)
     ).t2w
-    key, _ = _study_with_repeat(tmp_path, moved, number=9)
-    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    key, study = _study_with_repeat(tmp_path, moved, number=9)
+    args = (tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key])
+    # without the ID map confirming the study, its voxels are not compared
+    (r0,) = conf.run(*args, limit=0)["studies"]
+    assert "t2w_repeats" not in r0 and r0["other_t2w_repeats_matching_a_dev_study"] == 1
+    rep = conf.run(*args, limit=0, id_map={conf.id_map_key(study): key})
     (r,) = rep["studies"]
     assert r["status"] == "unmatched" and "raw" not in r
     assert r["other_t2w_repeats_matching_a_dev_study"] == 1
     assert rep["summary"]["n_unmatched_with_another_repeat_matching"] == 1
+    # the repeats are compared with that study's MHA, and the pick rules score the study
+    sel, other = r["t2w_repeats"]
+    assert sel["selected"] and not sel["matches_mha"] and other["matches_mha"]
+    rules = rep["summary"]["t2w_repeats"]["pick_rules"]
+    assert rep["summary"]["t2w_repeats"]["n_scored_unmatched"] == 1
+    assert rules["n_decidable"] == 1
+    assert rules["rules"]["first_acquired"] == {"agree": 1, "n": 1}
+    assert rules["rules"]["picai_tiebreaks_then_last"] == {"agree": 0, "n": 1}
+
+
+def _row(order: int, number: int, hit: bool, n: int = 20, area: float = 0.25) -> dict[str, object]:
+    return {
+        "order": order,
+        "series_number": number,
+        "matches_mha": hit,
+        "n_files": n,
+        "pixel_area_mm2": area,
+        "selected": False,
+    }
+
+
+def test_pick_rules_are_scored_only_on_decidable_studies() -> None:
+    rows = [
+        [_row(0, 9, True), _row(1, 10, False)],  # first acquired; "10" < "9" as text
+        [_row(0, 3, False), _row(1, 4, True, n=24)],  # more slices wins under picai rules
+        [_row(0, 3, True), _row(1, 4, True)],  # both match: not decidable
+        [{**_row(0, 3, True), "order": None}, _row(1, 4, False)],  # order unknown
+    ]
+    rows.append([_row(0, 5, True), _row(1, 5, False)])  # same SeriesNumber: text rule ties
+    rows.append([_row(0, 3, False, area=0.2500004), _row(1, 4, True, area=0.2500001)])
+    out = conf._rule_agreement(rows)
+    assert out["n_decidable"] == 4
+    assert out["rules"] == {
+        "first_acquired": {"agree": 2, "n": 4},
+        "last_acquired": {"agree": 2, "n": 4},
+        "picai_tiebreaks_then_first": {"agree": 4, "n": 4},  # finer pixels decide the last
+        "picai_tiebreaks_then_last": {"agree": 2, "n": 4},
+        "picai_tiebreaks_then_series_number_as_text": {"agree": 2, "n": 3},
+    }
+
+
+def test_id_map_refuses_fold4_before_reading_voxels_and_confirms_matches(
+    world: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fixture's DICOM studies get map entries: P0 -> its own dev key, P1 -> a fold-4 key
+    (refused from headers; the voxel reader must not be called for it), P2 -> a wrong key."""
+    dirs = {d.parent.name: d for d in conf.study_dirs(world["dicom"])}
+    fold4 = sorted(locked_study_keys())[0]
+    # the phantoms share one PatientID and StudyDate, so key the map by folder here
+    # (id_map_key itself is tested below)
+    monkeypatch.setattr(conf, "id_map_key", lambda d, *_: d.parent.name)
+    id_map = {"P0": KEYS[0], "P1": fold4, "P2": KEYS[5], "P4": KEYS[4]}  # 4 of 7: coverage ok
+    real = conf.load_dicom_study
+
+    def guarded(root: Path, *a: object, **k: object) -> object:
+        assert root != dirs["P1"], "voxels read for a fold-4 study"
+        return real(root, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(conf, "load_dicom_study", guarded)
+    rep = conf.run(
+        world["dicom"], world["img"], world["gland"], SEQ_MAP, KEYS, limit=0, id_map=id_map
+    )
+    dirs_sorted = conf.study_dirs(world["dicom"])
+    by = {d.parent.name: r for d, r in zip(dirs_sorted, rep["studies"], strict=True)}
+    assert by["P1"] == {
+        "dicom_token": by["P1"]["dicom_token"],
+        "status": "unmatched",
+        "refused_fold4": True,
+        "in_id_map": True,
+    }
+    assert by["P0"]["id_map_agrees"] is True and by["P0"]["ok"]
+    assert by["P2"]["id_map_agrees"] is False and not by["P2"]["ok"]  # conflict fails it
+    assert s_ok_reason(rep)
+    assert by["P3"]["id_map_agrees"] is None  # not in the map
+    s = rep["summary"]
+    assert s["n_refused_fold4_by_id_map"] == 1 and s["n_id_map_disagrees"] == 1
+    assert fold4 not in str(rep)
+
+
+def s_ok_reason(rep: dict[str, object]) -> bool:
+    reasons = rep["summary"]["failure_reasons"]  # type: ignore[index]
+    return "ID map names another study than the grid match" in reasons  # type: ignore[operator]
+
+
+def test_unresolved_map_key_fails_closed(
+    world: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(conf, "id_map_key", lambda *_: None)
+    monkeypatch.setattr(conf, "check_id_map_coverage", lambda *_a, **_k: None)
+
+    def never(*_a: object, **_k: object) -> None:
+        raise AssertionError("voxels read for a study whose map key is unknown")
+
+    monkeypatch.setattr(conf, "load_dicom_study", never)
+    rep = conf.run(world["dicom"], world["img"], world["gland"], SEQ_MAP, KEYS, limit=0, id_map={})
+    assert all(r["status"] == "unmatched" and r["id_map_unresolved"] for r in rep["studies"])
+    assert rep["summary"]["n_refused_id_map_unresolved"] == len(rep["studies"])
+
+
+def test_id_map_coverage_guard() -> None:
+    dirs = [Path(f"/nope/P{i}/s") for i in range(3)]  # small runs are guarded too
+    with pytest.raises(RuntimeError, match="0 of 3"):
+        conf.check_id_map_coverage(dirs, SEQ_MAP, {"x": KEYS[0]}, KEYS)
+    with pytest.raises(RuntimeError, match="not PI-CAI keys"):
+        conf.check_id_map_coverage(dirs, SEQ_MAP, {"x": "nonsense"}, KEYS)
+
+
+def test_id_map_file_is_pinned(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="picai_labels"):
+        conf.load_id_map(tmp_path / "missing.json")
+    f = tmp_path / "m.json"
+    f.write_text('{"ProstateX-0000_07-07-2011": "10000_1000000"}')
+    with pytest.raises(ValueError, match="pinned"):
+        conf.load_id_map(f)
+    assert conf.load_id_map(f, sha256=None) == {"ProstateX-0000_07-07-2011": "10000_1000000"}
+
+
+def test_id_map_key_from_headers(world: dict[str, Path]) -> None:
+    d = conf.study_dirs(world["dicom"])[0]
+    assert conf.id_map_key(d) == "SYNTHETIC_01-01-2000"  # PatientID_MM-DD-YYYY of StudyDate
+    assert conf.id_map_key(d, SEQ_MAP) == "SYNTHETIC_01-01-2000"
+
+
+def test_id_map_key_ignores_unmapped_series(world: dict[str, Path], tmp_path: Path) -> None:
+    """An extra series that the sequence map doesn't use, with no StudyDate, is ignored."""
+    import shutil
+
+    import pydicom
+
+    src = conf.study_dirs(world["dicom"])[0]
+    d = tmp_path / "P" / "s"
+    shutil.copytree(src, d)
+    extra = d / "localizer"
+    extra.mkdir()
+    one = next((d / "s1").iterdir())
+    ds = pydicom.dcmread(one)
+    ds.SeriesInstanceUID = ds.SeriesInstanceUID + ".9"
+    ds.SeriesDescription = "localizer"
+    ds.StudyDate = ""
+    ds.save_as(extra / "x.dcm")
+    assert conf.id_map_key(d) is None
+    assert conf.id_map_key(d, SEQ_MAP) == "SYNTHETIC_01-01-2000"
 
 
 def test_dicom_time_differences() -> None:
