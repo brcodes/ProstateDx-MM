@@ -66,8 +66,9 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   series acquired last (gate log). Visual spot-check tool built (`make qc-spotcheck`, 20 Dec;
   synthetic-tested): dev-fold figures, HTML report and `review.csv`. Three-tier QC review (ADR-0013, 20 Dec): tier 1 `make qc-auto` built
   (automated flags, dev folds, synthetic-tested, thresholds fixed before any real run); tier 2
-  (non-expert review) next; tier 3 (expert review) not performed, B is not a radiologist. Open:
-  rerun the conformance test on the Mac (all studies); first real `make qc-auto` run; tier 2.
+  `make qc-spotcheck-nonexpert` built (synthetic-tested; `qc-spotcheck` renamed
+  `qc-spotcheck-expert`); tier 3 (expert review) not performed, B is not a radiologist. Open:
+  rerun the conformance test on the Mac (all studies); first real `make qc-auto` run; B's tier 2 review.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
 - **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI

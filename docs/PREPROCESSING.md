@@ -154,7 +154,43 @@ marksheet's `prostate_volume` through `data.marksheet.report_volumes` (three col
 approved in ADR-0013; it reaches no model input). The output folder may not be inside the
 repository.
 
-## Visual spot-check (`make qc-spotcheck`)
+## Non-expert visual review (`make qc-spotcheck-nonexpert`, tier 2 of ADR-0013)
+For a reviewer who is not a radiologist. Run it after `make qc-auto`.
+`prostatedx.preprocess.spotcheck_nonexpert` draws the expert tool's seeded sample (same rule and
+seed) plus the studies tier 1 flagged, most flags first, up to 60 studies, and writes under
+`$DATA/qc_review_nonexpert/v<version>/<run_id>/`: `index.html` (self-contained: instructions,
+the questions, a drawn example, every figure), `studies/<key>.png`, `review.csv`,
+`manifest.json`.
+
+Each figure has one row per crop slice (head end at the top): T2W, ADC and HBV with the yellow
+whole-gland outline (magenta = no diffusion data, neutrally filled), a T2W/ADC checkerboard
+without outline, and the outlined area of every crop slice as bars. The header lists the
+study's tier 1 flags in plain words.
+
+`review.csv` has five questions, answered `yes`, `no` or `unsure` (yes = fine): `images_complete`,
+`sequences_overlay`, `outline_one_smooth_shape`, `outline_free_of_fluid`,
+`fill_outside_outline`. None asks where an organ is. `unsure` is a proper answer and marks the
+study as needing an expert; a `no` needs a note.
+
+```bash
+# inside `make shell`
+make qc-spotcheck-nonexpert
+make qc-spotcheck-nonexpert ARGS="--check-review /data/qc_review_nonexpert/v1.2.0/<run_id>/review.csv"
+```
+
+The check writes `review_summary.json` and exits 0 when the review is complete without a `no`
+(studies with `unsure` are listed under `needs_expert`), 1 with a `no`, a failed automated grid
+check or a study that could not be drawn, 2 when incomplete. **This review does not establish
+that the outline is on the prostate or that the whole gland is in the crop**; the summary says
+so and records the expert review as not performed. Guards as below: development folds only,
+label-blind, output outside the repository. `ARGS="--no-qc-auto"` runs without the tier 1
+table (seeded sample only).
+
+## Expert visual spot-check (`make qc-spotcheck-expert`, tier 3 of ADR-0013)
+Two of this report's four questions (is the mask on the gland, is the gland inside the crop)
+need a radiologist. It has not been performed by one. `make qc-spotcheck` is the old name and
+still works for one release.
+
 The QC table says which studies were flagged; this tool shows what they look like, so a person
 can confirm the pipeline did what the numbers claim. `prostatedx.preprocess.spotcheck` draws a
 documented sample of **development-fold** studies and writes, under
@@ -195,7 +231,7 @@ are recorded in `manifest.json`.
 | `fill_neutral` | Does magenta (outside the DWI field of view, set to 0) cover only where there is no DWI signal, and not the gland? `na` if nothing is magenta | ADC and HBV columns |
 
 Then `overall` (`pass`/`fail`), `notes` (required for a fail), `reviewer` and `reviewed_on`
-(YYYY-MM-DD). `make qc-spotcheck ARGS="--check-review <path>/review.csv"` validates the filled
+(YYYY-MM-DD). `make qc-spotcheck-expert ARGS="--check-review <path>/review.csv"` validates the filled
 file (every study present, every figure unchanged by sha256, valid values) and exits 0 = complete
 and all pass, 1 = complete with a failed study (marked by the reviewer, or an automated check
 failed, or a selected study could not be drawn), 2 = incomplete. It reads the file as a
@@ -223,7 +259,7 @@ mask and the sidecar only; no marksheet, label or lesion annotation (a unit test
 module's imports). The figures contain no burned-in identifiers beyond the PI-CAI study key.
 
 ## Tests
-`tests/unit/test_{geometry,hbv,intensity,dicom_io,preprocess_pipeline,mha_and_cli,golden_hash,spotcheck,autoqc}.py`:
+`tests/unit/test_{geometry,hbv,intensity,dicom_io,preprocess_pipeline,mha_and_cli,golden_hash,spotcheck,spotcheck_nonexpert,autoqc}.py`:
 hypothesis geometry properties (crop placement, picai_prep crop parity, centroid, resampling
 extent, crop centring), synthetic fixtures for multi-b DWI, missing HBV, vendor ADC units,
 mis-ordered slices, mismatched FOV, oblique slices and off-centre glands, a DICOM↔MHA parity
@@ -239,8 +275,8 @@ when outputs change on purpose).
   ADR-0011).
 - Gland-mask QC in three tiers (ADR-0013). Tier 1 `make qc-auto` is built (synthetic data
   only); open: the first real run (acceptance case `11050_1001070` should be flagged) and its
-  `summary.json` in git. Tier 2 (non-expert review, `make qc-spotcheck-nonexpert`) is the next
-  PR. Tier 3 (expert review of the `make qc-spotcheck` sample) is not performed: B is not a
+  `summary.json` in git. Tier 2 (`make qc-spotcheck-nonexpert`) is built; open: B's review
+  and its summary. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
   radiologist.
 - Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
   SEQUENCE_MAPPING.md); run it on the Mac, then verify `prostatex.yaml`.

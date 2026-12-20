@@ -29,7 +29,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -113,9 +113,17 @@ qc-auto:  ## automated QC flags for every QC-passed dev-fold study -> $$DATA/qc_
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.preprocess.autoqc $(ARGS)
 
-qc-spotcheck:  ## figures + HTML report + review.csv for a seeded sample of preprocessed dev-fold studies -> $$DATA/qc_review (ARGS="--keys <key>...", "--check-review <review.csv>")
+qc-spotcheck-expert:  ## EXPERT review (radiologist; ADR-0013 tier 3): figures + HTML + review.csv for a seeded dev-fold sample -> $$DATA/qc_review (ARGS="--keys <key>...", "--check-review <review.csv>")
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.preprocess.spotcheck $(ARGS)
+
+qc-spotcheck:  ## old name of qc-spotcheck-expert (kept for one release)
+	@echo "note: 'make qc-spotcheck' is now 'make qc-spotcheck-expert' (review by a radiologist); for the review a non-radiologist can do, use 'make qc-spotcheck-nonexpert'" >&2
+	@$(MAKE) --no-print-directory qc-spotcheck-expert ARGS='$(ARGS)'
+
+qc-spotcheck-nonexpert:  ## NON-EXPERT review (ADR-0013 tier 2; after qc-auto): yes/no/unsure questions that need no anatomy -> $$DATA/qc_review_nonexpert (ARGS="--check-review <review.csv>")
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.preprocess.spotcheck_nonexpert $(ARGS)
 
 train-targets:  ## lesion targets on the crop grid, dev folds 0-3 only -> $$DATA/targets/v<ver> (after preprocess)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

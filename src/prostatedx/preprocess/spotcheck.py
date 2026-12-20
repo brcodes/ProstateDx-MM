@@ -1,5 +1,8 @@
 """Visual spot-check of preprocessed studies: ``python -m prostatedx.preprocess.spotcheck``
-(``make qc-spotcheck``).
+(``make qc-spotcheck-expert``; ``make qc-spotcheck`` is the old name).
+
+This is the **expert** review (tier 3 of ADR-0013): two of its questions need a radiologist.
+The review a non-radiologist can do is :mod:`prostatedx.preprocess.spotcheck_nonexpert`.
 
 Draws, for a documented sample of **development-fold** studies, what a reviewer needs to answer
 four questions about the preprocessing output:
@@ -781,7 +784,7 @@ def write_html(
         "</ol><p class='small'>Record <code>pass</code>, <code>fail</code> or <code>na</code> per "
         "check and <code>pass</code>/<code>fail</code> overall in <code>review.csv</code>, with "
         "your name, the date (YYYY-MM-DD) and a note for every fail. Then run "
-        "<code>make qc-spotcheck ARGS=&quot;--check-review "
+        "<code>make qc-spotcheck-expert ARGS=&quot;--check-review "
         f"{_e(manifest['container_review_path'])}&quot;</code>."
         "</p>",
         "<h2>How the sample was drawn</h2>",
@@ -919,6 +922,7 @@ def run_spotcheck(
         )
     manifest: dict[str, Any] = {
         "schema": SCHEMA,
+        "tier": "expert",
         "run_id": run_id,
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "preprocess_version": cfg.version,
@@ -1003,6 +1007,8 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     """
     folder = review_csv.parent
     manifest = json.loads((folder / "manifest.json").read_text())
+    if manifest.get("tier", "expert") != "expert":
+        raise ValueError("this manifest is not from the expert report")
     expected = {s["study_key"]: s for s in manifest["studies"]}
     require_dev_keys(expected)
     rows = read_review_csv(review_csv)
@@ -1058,6 +1064,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     complete = not problems
     summary = {
         "schema": SCHEMA,
+        "tier": "expert",
         "run_id": manifest["run_id"],
         "checked_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "review_sha256": file_sha256(review_csv),
@@ -1079,6 +1086,12 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- CLI
+
+
+def _review_tier(review_csv: Path) -> str:
+    """``"nonexpert"`` or ``"expert"``: which report the folder of ``review_csv`` holds."""
+    manifest = json.loads((review_csv.parent / "manifest.json").read_text())
+    return str(manifest.get("tier", "expert"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1119,6 +1132,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check_review is not None:
         try:
+            if _review_tier(args.check_review) == "nonexpert":
+                # one check command for both review files (ADR-0013)
+                from prostatedx.preprocess import spotcheck_nonexpert as ne
+
+                code, summary = ne.check_review(args.check_review)
+                ne.print_review_summary(summary, args.check_review)
+                return code
             code, summary = check_review(args.check_review)
         except (OSError, ValueError, KeyError) as e:  # TestSetLockedError is an OSError
             sys.stderr.write(f"review not checked: {type(e).__name__}: {e}\n")
