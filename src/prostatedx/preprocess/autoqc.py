@@ -35,10 +35,12 @@ import csv
 import html
 import io
 import json
+import multiprocessing
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -140,7 +142,7 @@ FLAG_HELP: dict[str, str] = {
     "GLAND_ADC_IMPLAUSIBLE": "the gland's median ADC is outside the physiological range",
     "DWI_SHIFT": "ADC best matches T2W after an in-plane shift above the limit",
     "ALIGNMENT_NOT_ESTIMATED": "the alignment estimate did not run",
-    "FILL_IN_GLAND": "part of the outline lies outside the DWI field of view",
+    "FILL_IN_GLAND": "part of the outline lies outside the ADC or HBV field of view",
     "NOT_MEASURED": "the study could not be measured (see the error)",
 }
 
@@ -191,11 +193,12 @@ def slice_profile(
     """How the outline changes from slice to slice of a (z, y, x) bool mask.
 
     ``areas_mm2`` per slice; ``max_area_jump`` = largest change between neighbouring slices as
-    a share of the largest slice (the first and last outlined slice count against an empty
-    neighbour only if the mask is cut by the array); ``n_peaks`` = peaks of the area profile
+    a share of the largest slice, between the first and last outlined slice (the two end slices
+    are not compared with their empty neighbours); ``n_peaks`` = peaks of the area profile
     with a prominence of at least ``peak_prominence`` of the largest slice;
     ``max_centroid_step_mm`` = largest in-plane move of the outline's centre between
-    neighbouring outlined slices.
+    consecutive outlined slices (a slice without outline in between is skipped, so a sideways
+    jump across a gap still counts).
     """
     _, sy, sx = (float(v) for v in spacing_zyx)
     areas = mask.reshape(mask.shape[0], -1).sum(axis=1).astype(np.float64) * sy * sx
@@ -207,13 +210,12 @@ def slice_profile(
     padded = np.concatenate([[0.0], inner, [0.0]])
     peaks, _ = signal.find_peaks(padded, prominence=peak_prominence * areas.max())
     cents = []
-    for z in range(idx[0], idx[-1] + 1):
+    for z in idx:
         ys, xs = np.nonzero(mask[z])
-        cents.append((ys.mean() * sy, xs.mean() * sx) if ys.size else (np.nan, np.nan))
+        cents.append((ys.mean() * sy, xs.mean() * sx))
     steps = np.zeros(0)
     if len(cents) > 1:
         steps = np.linalg.norm(np.diff(np.asarray(cents), axis=0), axis=1)
-        steps = steps[np.isfinite(steps)]
     return {
         "areas_mm2": [round(float(a), 1) for a in areas],
         "max_area_jump": jump,
@@ -359,22 +361,39 @@ def flags_for(m: Mapping[str, Any], thr: Thresholds) -> list[str]:
     return out
 
 
+def _finite_values(rows: Sequence[Mapping[str, Any]], metric: str) -> list[tuple[str, float]]:
+    vals = [(r["study_key"], r.get(metric)) for r in rows]
+    return [(k, float(v)) for k, v in vals if v is not None and np.isfinite(float(v))]
+
+
+def outlier_metrics_skipped(rows: Sequence[Mapping[str, Any]], thr: Thresholds) -> dict[str, str]:
+    """``{metric: reason}`` for the cohort metrics the outlier rule could not be applied to."""
+    out: dict[str, str] = {}
+    for metric in OUTLIER_METRICS:
+        x = np.asarray([v for _, v in _finite_values(rows, metric)])
+        if x.size < thr.outlier_min_n:
+            out[metric] = f"fewer than {thr.outlier_min_n} values"
+        elif float(np.median(np.abs(x - np.median(x)))) == 0:
+            out[metric] = "MAD is zero (more than half of the studies share one value)"
+    return out
+
+
 def cohort_outliers(rows: Sequence[Mapping[str, Any]], thr: Thresholds) -> dict[str, list[str]]:
     """``{study_key: ["OUTLIER:<metric>", ...]}`` by the modified z-score (median and MAD).
 
     ``0.6745 * |x - median| / MAD > outlier_z`` (Iglewicz and Hoaglin). Skipped for a metric
-    with fewer than ``outlier_min_n`` values or a MAD of zero.
+    with fewer than ``outlier_min_n`` finite values or a MAD of zero
+    (:func:`outlier_metrics_skipped` says which). The rule is two-sided.
     """
     out: dict[str, list[str]] = {}
+    skipped = outlier_metrics_skipped(rows, thr)
     for metric in OUTLIER_METRICS:
-        vals = [(r["study_key"], float(r[metric])) for r in rows if r.get(metric) is not None]
-        if len(vals) < thr.outlier_min_n:
+        if metric in skipped:
             continue
+        vals = _finite_values(rows, metric)
         x = np.asarray([v for _, v in vals])
         med = float(np.median(x))
         mad = float(np.median(np.abs(x - med)))
-        if mad == 0:
-            continue
         for (key, _), z in zip(vals, 0.6745 * np.abs(x - med) / mad, strict=True):
             if z > thr.outlier_z:
                 out.setdefault(key, []).append(f"OUTLIER:{metric}")
@@ -390,9 +409,8 @@ def measure_study(
     images_dir: Path,
     gland_dir: Path,
     thr: Thresholds,
-    report_volume_ml: float | None = None,
 ) -> dict[str, Any]:
-    """All tier 1 numbers of one development-fold study (no flags yet).
+    """All image-derived tier 1 numbers of one development-fold study (no flags yet).
 
     The whole-gland mask and the ADC are re-derived on the full resampled T2W grid with the
     pipeline's own functions (hard rule 8), so a gland cut by the crop is still measured whole
@@ -416,15 +434,19 @@ def measure_study(
         )
     )
     outside = sitk.GetArrayFromImage(outside_dwi_fov(adc_img, t2w, grid)) > 0
+    # HBV is its own file on its own grid and is filled separately by the pipeline
+    outside_hbv = (
+        sitk.GetArrayFromImage(outside_dwi_fov(sitk.Cast(raw.hbv, sitk.sitkFloat32), t2w, grid)) > 0
+    )
     m: dict[str, Any] = {"study_key": key}
     m.update(mask_form(mask, cfg.spacing_zyx))
     if not m["n_voxels"]:
         return m
     m.update(slice_profile(mask, cfg.spacing_zyx, thr.peak_prominence))
     m.update(fluid_shares(adc, mask, ~outside, thr.fluid_adc, thr.min_slice_voxels))
-    m["gland_fill_share"] = float((mask & outside).sum() / mask.sum())
-    m["report_volume_ml"] = report_volume_ml
-    m["volume_vs_report"] = None if not report_volume_ml else m["volume_ml"] / report_volume_ml
+    m["gland_fill_share_adc"] = float((mask & outside).sum() / mask.sum())
+    m["gland_fill_share_hbv"] = float((mask & outside_hbv).sum() / mask.sum())
+    m["gland_fill_share"] = float((mask & (outside | outside_hbv)).sum() / mask.sum())
     start = view.start_xyz
     fill = sitk.GetArrayFromImage(
         geo.crop_at(sitk.GetImageFromArray(outside.astype(np.uint8)), start, cfg.crop_zyx)
@@ -459,7 +481,9 @@ def measure_cached(
     """:func:`measure_study` with a per-study JSON cache; a failure becomes an ``error`` row.
 
     The cache entry is reused only for the same tool version, preprocessing version,
-    thresholds and stored T2W file hash. Fold-4 keys always raise.
+    thresholds and sidecar file hash (the sidecar holds the hashes of the stored images). The
+    report volume is not cached: it is joined on every run, so a changed marksheet or
+    ``--no-report-volume`` takes effect. Fold-4 keys always raise.
     """
     require_dev_keys([key])
     cache = out_dir / "studies" / f"{key}.json"
@@ -471,18 +495,26 @@ def measure_cached(
         except ValueError:
             old = {}
         if old.get("tag") == tag and old.get("sidecar_sha256") == side_hash and "metrics" in old:
-            metrics: dict[str, Any] = old["metrics"]
-            return metrics
+            return _with_report(old["metrics"], report_volume_ml)
     try:
-        metrics = measure_study(key, pre_dir, images_dir, gland_dir, thr, report_volume_ml)
+        metrics = measure_study(key, pre_dir, images_dir, gland_dir, thr)
     except TestSetLockedError:
         raise
-    except (ValueError, RuntimeError, OSError) as e:
+    except Exception as e:  # one study must not stop the run (as in preprocess.run)
         # not cached: the next run tries this study again
         return {"study_key": key, "error": f"{type(e).__name__}: {e}"[:300]}
     cache.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(cache, {"tag": tag, "sidecar_sha256": side_hash, "metrics": metrics})
-    return metrics
+    return _with_report(metrics, report_volume_ml)
+
+
+def _with_report(metrics: Mapping[str, Any], report_volume_ml: float | None) -> dict[str, Any]:
+    """The cached, image-derived metrics plus the comparison with the report's volume."""
+    m = dict(metrics)
+    m["report_volume_ml"] = report_volume_ml
+    vol = m.get("volume_ml")
+    m["volume_vs_report"] = vol / report_volume_ml if vol and report_volume_ml else None
+    return m
 
 
 # --------------------------------------------------------------------------- run and report
@@ -492,6 +524,11 @@ CSV_SKIP = ("areas_mm2", "fluid_share_by_slice")
 
 def _work(args: tuple[Any, ...]) -> dict[str, Any]:
     return measure_cached(*args)
+
+
+def _one_thread() -> None:
+    # each worker is one process on one core; SimpleITK would otherwise use every core
+    sitk.ProcessObject.SetGlobalDefaultNumberOfThreads(1)
 
 
 def _hist_png(values: Sequence[float], title: str, lines: Sequence[float]) -> str:
@@ -591,7 +628,9 @@ def run_autoqc(
         for r in read_qc_table(table)
         if str(r.get("passed", "")).strip().lower() == "true"
     ]
-    todo = require_dev_keys(keys) if keys else passed
+    if keys is not None and not keys:
+        raise ValueError("--keys was given without a study key")
+    todo = list(dict.fromkeys(require_dev_keys(keys))) if keys else passed
     missing = sorted(set(todo) - set(passed))
     if missing:
         raise ValueError(f"not QC-passed development studies: {', '.join(missing[:5])}")
@@ -604,12 +643,22 @@ def run_autoqc(
     out_dir.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
     if workers > 1:
-        # a fresh pool per run and no max_tasks_per_child (it hangs on Python 3.12)
-        with ProcessPoolExecutor(max_workers=workers) as pool:
-            for n, m in enumerate(pool.map(_work, jobs, chunksize=1), 1):
-                results.append(m)
-                if n % 25 == 0 or n == len(jobs):
-                    log.info("qc-auto progress", extra=log_fields(done=n, n=len(jobs)))
+        # spawn, not fork (SimpleITK runs threads; see preprocess.run._run_pool), and no
+        # max_tasks_per_child (it hangs on Python 3.12). If a worker dies, the studies not yet
+        # returned become NOT_MEASURED rows; finished ones are cached, so a rerun resumes.
+        ctx = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(workers, mp_context=ctx, initializer=_one_thread) as pool:
+            try:
+                for n, m in enumerate(pool.map(_work, jobs, chunksize=1), 1):
+                    results.append(m)
+                    if n % 25 == 0 or n == len(jobs):
+                        log.info("qc-auto progress", extra=log_fields(done=n, n=len(jobs)))
+            except BrokenProcessPool:
+                log.error("qc-auto worker died", extra=log_fields(done=len(results), n=len(jobs)))
+                results += [
+                    {"study_key": j[0], "error": "worker process died; run again to resume"}
+                    for j in jobs[len(results) :]
+                ]
     else:
         for n, job in enumerate(jobs, 1):
             results.append(_work(job))
@@ -644,6 +693,7 @@ def run_autoqc(
         "n_not_measured": counts.get("NOT_MEASURED", 0),
         "n_with_report_volume": sum(1 for r in rows if r.get("report_volume_ml")),
         "flag_counts": dict(sorted(counts.items())),
+        "outlier_metrics_skipped": outlier_metrics_skipped(results, thr),
     }
     write_json_atomic(out_dir / "summary.json", summary)
     write_overview(out_dir / "index.html", summary, rows)

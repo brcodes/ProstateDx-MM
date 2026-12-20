@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import csv
+import dataclasses
 import json
 from pathlib import Path
 
@@ -94,6 +95,15 @@ def test_each_mask_fault_raises_its_flag(fault: str, flag: str) -> None:
     assert flag in aq.flags_for(measured(mask), THR)
 
 
+def test_a_sideways_step_across_a_slice_gap_still_counts() -> None:
+    wide = (20, 96, 160)
+    mask = ellipsoid(wide, center=(9.5, 47.5, 60.0))
+    mask[12:] = ellipsoid(wide, center=(9.5, 47.5, 86.0))[12:]
+    mask[11] = False
+    flags = aq.flags_for(measured(mask), THR)
+    assert {"MASK_SLICE_GAP", "SLICE_CENTROID_STEP"} <= set(flags)
+
+
 def test_fluid_share_finds_a_leak_into_fluid_and_ignores_voxels_outside_the_dwi_fov() -> None:
     mask = ellipsoid()
     adc = np.full(mask.shape, 1300.0, dtype=np.float32)
@@ -135,6 +145,10 @@ def test_cohort_outliers_use_median_and_mad() -> None:
     assert aq.cohort_outliers(rows[:10], THR) == {}  # too few studies
     same = [{"study_key": DEV[i], "volume_ml": 40.0} for i in range(40)]
     assert aq.cohort_outliers(same, THR) == {}  # MAD of zero
+    assert "MAD is zero" in aq.outlier_metrics_skipped(same, THR)["volume_ml"]
+    rows.append({"study_key": DEV[62], "volume_ml": float("nan")})  # ignored, not poisoning
+    assert aq.cohort_outliers(rows, THR)[DEV[60]] == ["OUTLIER:volume_ml"]
+    assert "volume_ml" not in aq.outlier_metrics_skipped(rows, THR)
 
 
 @pytest.fixture(scope="module")
@@ -143,6 +157,10 @@ def archive(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     img, gl, pre = root / "img", root / "gland", root / "pre"
     for i, key in enumerate((DEV[0], DEV[1], LOCKED_KEY)):
         write_picai_layout(make_phantom(PhantomSpec(key=key, seed=i)), img, gl)
+    # a third development study whose HBV (only) has a field of view that cuts the gland
+    cut = make_phantom(PhantomSpec(key=DEV[2], seed=7))
+    assert cut.hbv is not None
+    write_picai_layout(dataclasses.replace(cut, hbv=cut.hbv[:41, :, :]), img, gl)
     preprocess_main(
         ["--images-dir", str(img), "--gland-dir", str(gl), "--out-dir", str(pre), "--in-process"]
     )
@@ -150,7 +168,7 @@ def archive(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     with ms.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=EXPECTED_COLUMNS)
         w.writeheader()
-        for key, vol in ((DEV[0], 26.0), (DEV[1], 80.0), (LOCKED_KEY, 30.0)):
+        for key, vol in ((DEV[0], 26.0), (DEV[1], 80.0), (DEV[2], 25.0), (LOCKED_KEY, 30.0)):
             pid, sid = key.split("_")
             w.writerow({"patient_id": pid, "study_id": sid, "prostate_volume": vol})
     return {"img": img, "gland": gl, "pre": pre, "root": root, "marksheet": ms}
@@ -188,14 +206,22 @@ def test_run_measures_dev_studies_only_and_resumes(
     ]  # fmt: skip
     assert aq.main(args) == 0
     rows = {r["study_key"]: r for r in csv.DictReader((out / "qc_auto.csv").open())}
-    assert set(rows) == {DEV[0], DEV[1]}  # the fold-4 study in the folder is never measured
-    assert rows[DEV[0]]["flags"] == "" and float(rows[DEV[0]]["volume_ml"]) == pytest.approx(25, 1)
+    assert set(rows) == {DEV[0], DEV[1], DEV[2]}  # the fold-4 study is never measured
+    # HBV alone is cut: the fill check looks at both diffusion images
+    assert rows[DEV[2]]["flags"] == "FILL_IN_GLAND"
+    assert float(rows[DEV[2]]["gland_fill_share_adc"]) == 0
+    assert float(rows[DEV[2]]["gland_fill_share_hbv"]) > THR.max_gland_fill_share
+    assert rows[DEV[0]]["flags"] == "" and float(rows[DEV[0]]["volume_ml"]) == pytest.approx(
+        25, abs=1
+    )
     assert float(rows[DEV[0]]["volume_vs_report"]) == pytest.approx(25 / 26, abs=0.05)
     assert rows[DEV[1]]["flags"] == "VOLUME_VS_REPORT"  # the report says 80 mL
     assert 1000 < float(rows[DEV[0]]["gland_adc_median"]) < 1600
     summary = json.loads((out / "summary.json").read_text())
-    assert summary["n_studies"] == 2 and summary["flag_counts"] == {"VOLUME_VS_REPORT": 1}
-    assert summary["n_with_report_volume"] == 2 and summary["label_blind"] is True
+    assert summary["n_studies"] == 3
+    assert summary["flag_counts"] == {"FILL_IN_GLAND": 1, "VOLUME_VS_REPORT": 1}
+    assert summary["n_with_report_volume"] == 3 and summary["label_blind"] is True
+    assert set(summary["outlier_metrics_skipped"]) == set(aq.OUTLIER_METRICS)  # 3 studies
     # the summary is the aggregate meant for git: no study key in it
     assert DEV[0] not in json.dumps(summary) and LOCKED_KEY not in (out / "index.html").read_text()
     assert not (out / "studies" / f"{LOCKED_KEY}.json").exists()
@@ -209,12 +235,19 @@ def test_run_measures_dev_studies_only_and_resumes(
     assert aq.main(args) == 0
     (row,) = [r for r in csv.DictReader((out / "qc_auto.csv").open()) if r["study_key"] == DEV[0]]
     assert float(row["volume_ml"]) == 999.0 and "VOLUME_IMPLAUSIBLE" in row["flags"]
-    # ... but not when the thresholds differ
+    # the report volume is joined on every run, never taken from the cache
+    assert aq.main([*args[:-2], "--no-report-volume", "--workers", "2"]) == 0  # spawn pool
+    rows = {r["study_key"]: r for r in csv.DictReader((out / "qc_auto.csv").open())}
+    assert rows[DEV[1]]["flags"] == "" and rows[DEV[1]]["volume_vs_report"] == ""
+    assert aq.main(args) == 0
+    rows = {r["study_key"]: r for r in csv.DictReader((out / "qc_auto.csv").open())}
+    assert rows[DEV[1]]["flags"] == "VOLUME_VS_REPORT"
+    # ... and the cache is not used when the thresholds differ
     new = aq.measure_cached(
         DEV[0], archive["pre"], archive["img"], archive["gland"], out,
         aq.Thresholds(fluid_adc=2600.0), None,
     )  # fmt: skip
-    assert new["volume_ml"] == pytest.approx(25, 1)
+    assert new["volume_ml"] == pytest.approx(25, abs=1)
 
 
 def test_refusals(archive: dict[str, Path], tmp_path: Path) -> None:
@@ -225,6 +258,7 @@ def test_refusals(archive: dict[str, Path], tmp_path: Path) -> None:
     out = tmp_path / "x"
     assert aq.main([*base, "--out-dir", str(out), "--keys", LOCKED_KEY]) == 2
     assert aq.main([*base, "--out-dir", str(out), "--keys", "024"]) == 2
+    assert aq.main([*base, "--out-dir", str(out), "--keys"]) == 2  # not "all studies"
     assert not out.exists()
     assert aq.main([*base, "--out-dir", str(aq.REPO_ROOT / "qc_auto_never")]) == 2
     with pytest.raises(TestSetLockedError):
@@ -236,7 +270,7 @@ def test_refusals(archive: dict[str, Path], tmp_path: Path) -> None:
     # a study that cannot be measured is reported, not cached, and fails the run
     assert aq.main([*base, "--out-dir", str(out), "--images-dir", str(tmp_path / "none")]) == 1
     (summary,) = [json.loads((out / "summary.json").read_text())]
-    assert summary["flag_counts"] == {"NOT_MEASURED": 2} and not (out / "studies").exists()
+    assert summary["flag_counts"] == {"NOT_MEASURED": 3} and not (out / "studies").exists()
 
 
 def test_report_volumes_reads_three_columns_only(tmp_path: Path) -> None:

@@ -116,7 +116,7 @@ excludes nothing and changes no output; exclusions stay with ADR-0011.
 | Slice profile | `SLICE_AREA_JUMP`, `SLICE_PROFILE_MULTIPEAK`, `SLICE_CENTROID_STEP` | area per slice, its peaks, the in-plane move of the outline's centre |
 | Fluid | `FLUID_IN_MASK`, `FLUID_IN_SLICE`, `GLAND_ADC_IMPLAUSIBLE` | share of outlined voxels with ADC ≥ 2500 × 10⁻⁶ mm²/s (free fluid), overall and per slice; the gland's median ADC |
 | Alignment | `DWI_SHIFT`, `ALIGNMENT_NOT_ESTIMATED` | the in-plane shift that best matches the stored ADC to the stored T2W around the gland (mutual information, translation only), flagged above 3 mm |
-| Fill | `FILL_IN_GLAND` | share of the outline outside the DWI field of view (neutral-filled, ADR-0011) |
+| Fill | `FILL_IN_GLAND` | share of the outline outside the ADC or HBV field of view (neutral-filled, ADR-0011) |
 | Cohort | `OUTLIER:<metric>` | modified z-score > 3.5 against the other studies, for nine of the numbers |
 | Run | `NOT_MEASURED` | the study could not be measured; the run exits with code 1 |
 
@@ -137,7 +137,9 @@ summary): `index.html` (flag counts, histograms with the thresholds drawn, the f
 studies), `qc_auto.csv` (one row per study: every number and its flags), `summary.json`
 (aggregate counts, thresholds and code version, no study key: the file meant for git) and
 `studies/<key>.json` (resume cache, reused only for the same tool version, preprocessing
-version, thresholds and sidecar). `ARGS="--keys <key>..."` measures named studies;
+version, thresholds and sidecar; the report volume is joined on every run, not cached).
+If a study raises, it becomes a `NOT_MEASURED` row and the run goes on; it is tried again on
+the next run. `summary.json` lists the cohort metrics the outlier rule skipped. `ARGS="--keys <key>..."` measures named studies;
 `--no-report-volume` skips the report comparison. Cohort outliers are relative to the studies
 of that run, so they only mean something on the full run.
 

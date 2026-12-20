@@ -62,8 +62,9 @@ one marksheet column (below). No csPCa label, lesion annotation, PI-RADS score o
 **The report's `prostate_volume`, for QC only.** Hard rule 4 allows the marksheet's
 `prostate_volume` only in the report-based ablation and the clinical-only comparator. B
 approved one more use: tier 1 compares the mask's volume with it and raises a flag when they
-disagree. The value is read by `data.marksheet.report_volumes`, which loads three columns
-(`patient_id`, `study_id`, `prostate_volume`) and refuses fold-4 keys. It reaches no model
+disagree. The value is read by `data.marksheet.report_volumes`, which keeps three columns
+(`patient_id`, `study_id`, `prostate_volume`) of the requested rows and refuses fold-4 keys,
+also after the unlock. It reaches no model
 input, no training target and no exclusion rule. `--no-report-volume` turns the check off.
 
 **Thresholds are fixed before the first real run** (`autoqc.Thresholds`, tool version 1.0.0)
@@ -96,8 +97,8 @@ Those are the thresholds most likely to need a second version after the first re
 | `GLAND_ADC_IMPLAUSIBLE` | median ADC inside the outline outside 500–2500 | Catches unit and scaling errors, and a mask that sits in fluid or outside tissue **(choice of range)** |
 | `DWI_SHIFT` | ADC best matches T2W after an in-plane shift > 3 mm | DWI-to-T2W misregistration of the prostate is reported at a mean of 1.8 mm and up to 9 mm (Donato et al. 2014). 3 mm is six in-plane voxels and one slice thickness **(choice)** |
 | `ALIGNMENT_NOT_ESTIMATED` | the shift estimate did not run | reported, never silently skipped |
-| `FILL_IN_GLAND` | > 1 % of the outline lies outside the DWI field of view | ADC and HBV there are filled with a neutral value (ADR-0011), so the model sees no diffusion signal for that part of the gland |
-| `OUTLIER:<metric>` | modified z-score > 3.5 against the other studies (median and MAD), for 9 numbers, when ≥ 30 studies have the number and the MAD is not zero | Iglewicz and Hoaglin's recommended cutoff. Cohort-relative checks follow the idea of MRQy (Sadri et al. 2020) |
+| `FILL_IN_GLAND` | > 1 % of the outline lies outside the ADC or the HBV field of view (each is measured; the flag uses their union) | ADC and HBV there are filled with a neutral value (ADR-0011), so the model sees no diffusion signal for that part of the gland |
+| `OUTLIER:<metric>` | modified z-score > 3.5 against the other studies (median and MAD), for 9 numbers, when ≥ 30 studies have the number and the MAD is not zero (two-sided; metrics the rule could not be applied to are listed in `summary.json`) | Iglewicz and Hoaglin's recommended cutoff. Cohort-relative checks follow the idea of MRQy (Sadri et al. 2020) |
 | `NOT_MEASURED` | the study could not be measured | the run then exits with code 1 |
 
 The shift estimate is a rigid, translation-only registration of the stored ADC crop to the
