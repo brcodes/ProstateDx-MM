@@ -635,7 +635,11 @@ def compare_t2w_repeats(
     None when a SeriesNumber is absent or two series tie, so the order is unknown),
     ``seconds_after_first`` (a difference of series times, never a time of day),
     ``image_type`` (e.g. whether a scanner filter such as NORM was applied), the slice count,
-    and ``matches_mha`` with the voxel statistics of :func:`compare_images`. No identifiers.
+    and the voxel statistics of :func:`compare_images`. ``matches_mha`` means *exactly* equal
+    (same grid, maximum absolute difference 0), which is how PI-CAI's series is identified
+    (ADR-0012); ``within_tolerance`` is the looser pass criterion and is shown for
+    information only, so a conversion error inside the tolerance cannot pick the reference
+    series. No identifiers.
     """
     ranked = rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])
     by_time = sorted(ranked, key=lambda c: c.acquisition_order)
@@ -664,7 +668,8 @@ def compare_t2w_repeats(
         except Exception as e:  # one unreadable repeat must not hide the others
             row.update(matches_mha=False, why=_scrub(f"unreadable: {type(e).__name__}: {e}"))
         else:
-            row["matches_mha"] = bool(cmp["ok"])
+            row["matches_mha"] = bool(cmp["same_grid"] and cmp.get("max_abs_diff") == 0.0)
+            row["within_tolerance"] = bool(cmp["ok"])
             for k in ("same_grid", "rel_diff", "correlation", "dicom_over_mha_slope", "why"):
                 if k in cmp:
                     row[k] = cmp[k]

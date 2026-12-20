@@ -51,8 +51,11 @@
 
 ## Decision
 1. **Reference series.** For a study with repeated T2W series, PI-CAI's series is the one
-   repeat whose voxels equal the MHA T2W exactly (the `t2w_repeats` diagnostic). An exact
-   voxel match on the wrong series cannot happen by chance.
+   repeat whose voxels equal the MHA T2W exactly: same grid and largest absolute difference 0
+   (`matches_mha` in the `t2w_repeats` diagnostic; the looser pass tolerance is shown as
+   `within_tolerance` and never picks the reference, so a small conversion error cannot
+   choose it). An exact voxel match on the wrong series cannot happen by chance. In run 3
+   all 53 matching repeats were exact (difference 0).
 2. **Conversion is judged on the reference series.**
    - If the reader selected it, nothing changes.
    - If the reader selected another repeat, the study is compared again with the reference

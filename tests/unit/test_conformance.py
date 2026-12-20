@@ -72,6 +72,37 @@ def test_matched_studies_conform_and_the_unmatched_one_is_left_alone(
     assert "P0" not in str(rep["studies"]) and "P0" not in str(s)
 
 
+def test_reference_series_needs_exact_equality(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repeat that differs from the MHA by less than the pass tolerance is not PI-CAI's
+    series (ADR-0012 identifies it by exact equality), so a small conversion error cannot pick
+    the reference: the exact repeat is the reference and the reader's pick is a disagreement.
+    """
+    key = "999995_1999995"
+    # integer phantoms: an offset of 1 is ~0.4% of the range, so widen the tolerance to 1%
+    monkeypatch.setattr(conf, "VOXEL_REL_TOL", 1e-2)
+    ph = make_phantom(PhantomSpec(key=key, seed=5, t2w_spacing_xyz=(0.5, 0.5, 3.0)))
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    study = write_dicom_study(ph, tmp_path / "dcm" / "P5" / "s")  # T2W = series 1
+    near = sitk.Cast(sitk.Cast(ph.t2w, sitk.sitkFloat32) + 1.0, ph.t2w.GetPixelID())
+    near.CopyInformation(ph.t2w)
+    write_dicom_series(
+        [(None, near)],
+        study / "near",
+        series_description="t2_tse_tra",
+        study_uid=scan_dicom_dir(study)[0].metadata["studyinstanceuid"],
+        series_number=9,  # acquired last, so the reader selects it
+    )
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    sel, exact = r["t2w_repeats"]
+    assert sel["selected"] and sel["within_tolerance"] and not sel["matches_mha"]
+    assert exact["matches_mha"] and exact["within_tolerance"]
+    assert r["selection_agrees"] is False and r["judged_on"] == "picai_series"
+    assert r["raw"]["t2w"]["max_abs_diff"] == 0.0 and r["ok"]
+
+
 @pytest.mark.parametrize(("earlier_number", "conforms"), [(0, True), (9, False)])
 def test_repeated_t2w_reads_the_last_acquisition(
     tmp_path: Path, earlier_number: int, conforms: bool
