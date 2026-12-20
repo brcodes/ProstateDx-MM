@@ -139,6 +139,11 @@ could fill with an identifier), status and duration. A unit test checks that pat
   SBOM (syft) and a trivy report. Trivy is report-only for now (`exit-code: 0`) because base-image
   CVEs without fixes would block unrelated PRs; make it blocking for HIGH/CRITICAL before any
   image is pushed to GHCR.
+- CI (`docker-dev` job): builds the dev/training image and re-runs the unit tests inside it.
+  On a PR that changes none of the image's build inputs (`docker/`, `.dockerignore`,
+  `pyproject.toml`, `uv.lock`, `Makefile`, `compose.yaml`, `scripts/`, `infra/`, `configs/`,
+  `.github/`, `tests/conftest.py`, `src/prostatedx/__init__.py`) its steps are skipped and the
+  job passes, so the required check still reports; pushes to master always run it in full.
 
 ## Running it (Mac)
 
