@@ -533,13 +533,22 @@ MIN_ID_MAP_COVERAGE = 0.5  # ProstateX: 328 of 349 studies are in the map
 
 
 def check_id_map_coverage(
-    dirs: Sequence[Path], seq_map: SequenceMap, id_map: Mapping[str, str]
+    dirs: Sequence[Path],
+    seq_map: SequenceMap,
+    id_map: Mapping[str, str],
+    known_keys: Iterable[str] | None = None,
 ) -> None:
     """Stop before any voxel is read if the header-derived keys mostly miss the map.
 
     The fold-4 refusal depends on the keys matching; if their format or the dates disagreed
-    with the map, every fold-4 study would slip through unnoticed. Headers only.
+    with the map, every fold-4 study would slip through unnoticed. Headers only. Every map
+    value must also be a known PI-CAI key (``known_keys``: the development candidates plus
+    fold 4), or a fold-4 entry could never be recognized.
     """
+    if known_keys is not None:
+        known = set(known_keys) | set(locked_study_keys())
+        if any(v not in known for v in id_map.values()):
+            raise RuntimeError("the ID map holds study keys that are not PI-CAI keys")
     hits = 0
     for d in dirs:
         try:
@@ -547,7 +556,7 @@ def check_id_map_coverage(
         except Exception:  # noqa: S112 - an unreadable study counts as a miss; check_study records it
             continue
         hits += k is not None and k in id_map
-    if len(dirs) >= 20 and hits < MIN_ID_MAP_COVERAGE * len(dirs):
+    if dirs and hits < MIN_ID_MAP_COVERAGE * len(dirs):
         raise RuntimeError(
             f"only {hits} of {len(dirs)} ProstateX studies are in the ID map; "
             "refusing to run (fold-4 studies could not be recognized)"
@@ -700,14 +709,15 @@ def _repeat_summary(
     ``mha_series_position`` counts, over compared studies with repeated T2W series, where the
     series that matches the MHA sits in acquisition order: ``first``, ``last``, ``middle``,
     ``unknown_order``, or ``none`` (no series matches) / ``several`` (more than one does).
-    ``n_without_diagnostic`` counts such studies whose diagnostic itself failed. Positions
+    ``n_without_diagnostic`` counts studies (compared or unmatched) whose repeat diagnostic
+    itself failed. Positions
     cover compared studies only; ``pick_rules`` also scores unmatched studies whose other T2W
     series matches a development-fold study.
     """
     pos: Counter[str] = Counter()
     selected = 0
     rows = [r["t2w_repeats"] for r in compared if r.get("t2w_repeats")]
-    lost = sum(1 for r in compared if "t2w_repeats_error" in r)
+    lost = sum(1 for r in [*compared, *unmatched] if "t2w_repeats_error" in r)
     other_grid = [r["t2w_repeats"] for r in unmatched if r.get("t2w_repeats")]
     for cands in rows:
         hits = [c for c in cands if c["matches_mha"]]
@@ -858,13 +868,14 @@ def run(
     id_map: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Check the first ``limit`` ProstateX studies (0 = all); returns the full report."""
+    candidate_keys = list(candidate_keys)
     index = geometry_index(images_dir, candidate_keys)
     dirs = study_dirs(dicom_root)
     if limit > 0:
         dirs = dirs[:limit]
     log.info("conformance start", extra=log_fields(studies=len(dirs), candidates=len(index)))
     if id_map is not None:
-        check_id_map_coverage(dirs, seq_map, id_map)
+        check_id_map_coverage(dirs, seq_map, id_map, candidate_keys)
     results = [check_study(d, seq_map, index, images_dir, gland_dir, id_map=id_map) for d in dirs]
     return {
         "summary": summarize(results, limit, expect_gland=gland_dir is not None),

@@ -272,7 +272,7 @@ def test_id_map_refuses_fold4_before_reading_voxels_and_confirms_matches(
     # the phantoms share one PatientID and StudyDate, so key the map by folder here
     # (id_map_key itself is tested below)
     monkeypatch.setattr(conf, "id_map_key", lambda d, *_: d.parent.name)
-    id_map = {"P0": KEYS[0], "P1": fold4, "P2": KEYS[5]}
+    id_map = {"P0": KEYS[0], "P1": fold4, "P2": KEYS[5], "P4": KEYS[4]}  # 4 of 7: coverage ok
     real = conf.load_dicom_study
 
     def guarded(root: Path, *a: object, **k: object) -> object:
@@ -309,6 +309,7 @@ def test_unresolved_map_key_fails_closed(
     world: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(conf, "id_map_key", lambda *_: None)
+    monkeypatch.setattr(conf, "check_id_map_coverage", lambda *_a, **_k: None)
 
     def never(*_a: object, **_k: object) -> None:
         raise AssertionError("voxels read for a study whose map key is unknown")
@@ -320,9 +321,11 @@ def test_unresolved_map_key_fails_closed(
 
 
 def test_id_map_coverage_guard() -> None:
-    dirs = [Path(f"/nope/P{i}/s") for i in range(20)]
-    with pytest.raises(RuntimeError, match="0 of 20"):
-        conf.check_id_map_coverage(dirs, SEQ_MAP, {"x": "y"})
+    dirs = [Path(f"/nope/P{i}/s") for i in range(3)]  # small runs are guarded too
+    with pytest.raises(RuntimeError, match="0 of 3"):
+        conf.check_id_map_coverage(dirs, SEQ_MAP, {"x": KEYS[0]}, KEYS)
+    with pytest.raises(RuntimeError, match="not PI-CAI keys"):
+        conf.check_id_map_coverage(dirs, SEQ_MAP, {"x": "nonsense"}, KEYS)
 
 
 def test_id_map_file_is_pinned(tmp_path: Path) -> None:
