@@ -12,10 +12,13 @@ lesion_PIRADS, lesion_GS, lesion_ISUP, case_ISUP, case_csPCa, center``.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import StrEnum
 from pathlib import Path
 
 import pandas as pd
+
+from prostatedx.utils.test_lock import assert_none_locked
 
 EXPECTED_COLUMNS: tuple[str, ...] = (
     "patient_id",
@@ -133,3 +136,26 @@ def assert_no_leakage(
 def labels(marksheet: pd.DataFrame) -> pd.Series:
     """Binary case label (1 = csPCa, ISUP >= 2) indexed by study key."""
     return (marksheet[LABEL_COLUMN] == "YES").astype("int8").rename("y")
+
+
+def report_volumes(path: Path, keys: Iterable[str]) -> dict[str, float]:
+    """Report prostate volume (mL) for ``keys``, read for QC only (ADR-0013).
+
+    Reads exactly three columns (the two IDs and ``prostate_volume``), so no label or other
+    leakage column is loaded. The value is a QC cross-check of the whole-gland mask's volume;
+    it must never become a model input outside the report ablation (hard rule 4). Studies with
+    no reported volume are left out.
+    """
+    wanted = set(keys)
+    assert_none_locked(wanted, "report volumes for QC")
+    df = pd.read_csv(
+        path,
+        usecols=["patient_id", "study_id", "prostate_volume"],
+        dtype={"patient_id": str, "study_id": str},
+    )
+    out: dict[str, float] = {}
+    for pid, sid, vol in zip(df.patient_id, df.study_id, df.prostate_volume, strict=True):
+        key = study_key(pid, sid)
+        if key in wanted and pd.notna(vol) and float(vol) > 0:
+            out[key] = float(vol)
+    return out

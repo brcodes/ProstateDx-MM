@@ -1,0 +1,166 @@
+# 0013 — Three-tier QC review: automated flags, non-expert review, expert review
+
+- Status: accepted
+- Date: 2026-12-20
+- Asked for by: B, who wrote: "i have a phd in bioengineering but i am not a radiologist. I
+  think i need a second qc-spotcheck-nonexpert, alongside the current but now to be renamed
+  qc-spotcheck-expert, which only gives nonexpert tasks. [...] anything that can be done a
+  priori (programmatically with or without researched methods that support it) should be done
+  by you. All documented." B approved the design proposal as written ("Proceed with QC plan").
+- Does not change: ADR-0011 (which studies are excluded), the GATE 2 wording, any hard rule.
+
+## Context
+
+`make qc-spotcheck` (PR #22) asks a reviewer four questions per study. Two of them need a
+radiologist: "is the mask on the gland" and "is the gland inside the crop". The person running
+this project is not one. At the base of the gland, for example, a whole-gland outline that
+grows from one slice to the next can be a correct outline of a gland that widens there, or an
+outline that has leaked into the bladder; telling these apart is a reading skill. Reported
+agreement between radiologists is itself lowest there: in a study of seven radiologists
+outlining 40 prostates, Dice agreement was 0.95 at mid-gland, 0.90 at the apex and 0.87 at the
+base (Montagne et al. 2021, PMC8179870; see also Becker et al. 2019, PMID 31707168).
+
+The whole-gland masks (Bosma22b) are AI-derived. The dataset maintainers say they "can contain
+weird and systematic issues" and name `11050_1001070` as a case that is "completely off".
+The masks drive the crop centre and supervise the gland head, whose volume feeds PSA density.
+
+A review signed by someone who cannot make the judgment would be worse than no review. The
+honest position is: measure everything that can be measured without anatomy, let a non-expert
+review only what a non-expert can see, keep the expert review available, and write down that
+the expert review has not been done.
+
+## Decision
+
+QC review has three tiers. Each tier is a separate command and a separate record.
+
+| Tier | Command | Who | What it can establish |
+|---|---|---|---|
+| 1 | `make qc-auto` | code | The mask is one plausible-sized, smooth solid; ADC inside it is not fluid; ADC and T2W line up; nothing in the gland was filled |
+| 2 | `make qc-spotcheck-nonexpert` (next PR) | a careful non-radiologist | The images are complete and readable, the sequences visibly overlay each other, the drawn overlays match the numbers |
+| 3 | `make qc-spotcheck-expert` (today's `qc-spotcheck`; renamed in the next PR) | a radiologist | The outline is on the prostate, and the whole gland is in the crop |
+
+**The split rule.** A question goes to tier 2 only if a correct answer needs no knowledge of
+where an organ ends. Everything that needs that knowledge is tier 3. Tier 2 answers are
+yes / no / unsure, and "unsure" is a valid recorded answer that sends the study to tier 3.
+
+**Tier 3 is recorded as not performed.** The model card and the hazard table will say that the
+gland masks are AI-derived and were not verified by a radiologist (step 4 of the build order).
+No tier 1 or tier 2 result may be described as showing the outline is on the prostate.
+
+**Flags, not exclusions.** Tier 1 excludes no study and changes no preprocessed output. A flag
+is a reason for a person to look. Which studies are excluded stays with ADR-0011, a
+pre-specified, label-blind rule. Turning any tier 1 flag into an exclusion would need a new
+decision, made before looking at how it changes results.
+
+**Development folds only.** Tier 1 and tier 2 read PI-CAI development folds 0–3. Fold-4 keys
+are refused outright (the allowlist in `spotcheck.require_dev_keys`), Prostate158 is never
+read. Whether the same checks run on fold 4 after the unlock is a question for the SAP.
+
+**Label-blind.** Tier 1 reads the images, the whole-gland mask, the preprocessing sidecar and
+one marksheet column (below). No csPCa label, lesion annotation, PI-RADS score or centre.
+
+**The report's `prostate_volume`, for QC only.** Hard rule 4 allows the marksheet's
+`prostate_volume` only in the report-based ablation and the clinical-only comparator. B
+approved one more use: tier 1 compares the mask's volume with it and raises a flag when they
+disagree. The value is read by `data.marksheet.report_volumes`, which loads three columns
+(`patient_id`, `study_id`, `prostate_volume`) and refuses fold-4 keys. It reaches no model
+input, no training target and no exclusion rule. `--no-report-volume` turns the check off.
+
+**Thresholds are fixed before the first real run** (`autoqc.Thresholds`, tool version 1.0.0)
+and are not tuned on the data. A change is a new tool version with its reason recorded here.
+The first real run's flag counts are reported whatever they are.
+
+## Tier 1 checks, thresholds and where they come from
+
+The grid is the full resampled T2W grid (3.0 × 0.5 × 0.5 mm), re-derived with the pipeline's
+own functions, so a gland cut by the crop is still measured whole. ADC is in 10⁻⁶ mm²/s.
+
+Where a published number exists it is cited. Where none does, the threshold is an engineering
+choice, marked **(choice)**, set from the geometry of the check and from synthetic phantoms.
+Those are the thresholds most likely to need a second version after the first real run.
+
+| Flag | Raised when | Basis |
+|---|---|---|
+| `MASK_EMPTY` | the mask has no voxel | by definition |
+| `MASK_FRAGMENTS` | the largest connected piece (26-connected) holds < 98 % of the mask | A gland is one body. 2 % allows stray voxels from nearest-neighbour resampling **(choice)** |
+| `MASK_HOLES` | enclosed 3-D holes > 0.5 % of the filled mask | A whole-gland mask has no cavity **(choice)** |
+| `MASK_SLICE_GAP` | a slice between the first and last outlined slice has no outline | by definition |
+| `MASK_TOUCHES_VOLUME_EDGE` | the mask reaches a face of the scanned volume | The gland may be cut off by the scan, or the mask is not on the gland |
+| `VOLUME_IMPLAUSIBLE` | volume outside 10–250 mL | Wider than the 15–199 mL range of a 40-patient reader cohort (Montagne 2021), so normal and very large glands pass **(choice of margin)** |
+| `VOLUME_VS_REPORT` | mask volume / report volume outside 0.5–2.0 | The report's volume is typically an ellipsoid estimate from three diameters, so some disagreement is expected; a factor of two is not **(choice)**. In this dataset report PSAD and PSA/volume correlate only r ≈ 0.66, so report values are approximate |
+| `SLICE_AREA_JUMP` | outlined area changes between neighbouring slices by > 50 % of the largest slice | With 3 mm slices a smooth body changes gradually; the first and last slice are not compared with an empty neighbour, since a gland can end on a large slice at the base **(choice)** |
+| `SLICE_PROFILE_MULTIPEAK` | the area-per-slice profile has more than one peak of prominence ≥ 15 % of the largest slice | One convex body has one peak; a second peak suggests two structures in one outline **(choice)** |
+| `SLICE_CENTROID_STEP` | the outline's centre moves > 10 mm in-plane between neighbouring slices | Far more than the tilt of a gland across 3 mm **(choice)** |
+| `FLUID_IN_MASK` | > 5 % of outlined voxels inside the DWI field of view have ADC ≥ 2500 | Urine ADC is reported at 3.50 ± 0.43 × 10⁻³ mm²/s (El-Assmy et al. 2008), prostate tissue well below 2.0; 2500 is more than two standard deviations under urine and above tissue. 5 % allows cysts and partial volume **(choice of share)** |
+| `FLUID_IN_SLICE` | > 25 % of one slice's outline (slices with ≥ 100 measured voxels) has ADC ≥ 2500 | Same cutoff; catches a leak confined to the top or bottom slices **(choice of share)** |
+| `GLAND_ADC_IMPLAUSIBLE` | median ADC inside the outline outside 500–2500 | Catches unit and scaling errors, and a mask that sits in fluid or outside tissue **(choice of range)** |
+| `DWI_SHIFT` | ADC best matches T2W after an in-plane shift > 3 mm | DWI-to-T2W misregistration of the prostate is reported at a mean of 1.8 mm and up to 9 mm (Donato et al. 2014). 3 mm is six in-plane voxels and one slice thickness **(choice)** |
+| `ALIGNMENT_NOT_ESTIMATED` | the shift estimate did not run | reported, never silently skipped |
+| `FILL_IN_GLAND` | > 1 % of the outline lies outside the DWI field of view | ADC and HBV there are filled with a neutral value (ADR-0011), so the model sees no diffusion signal for that part of the gland |
+| `OUTLIER:<metric>` | modified z-score > 3.5 against the other studies (median and MAD), for 9 numbers, when ≥ 30 studies have the number and the MAD is not zero | Iglewicz and Hoaglin's recommended cutoff. Cohort-relative checks follow the idea of MRQy (Sadri et al. 2020) |
+| `NOT_MEASURED` | the study could not be measured | the run then exits with code 1 |
+
+The shift estimate is a rigid, translation-only registration of the stored ADC crop to the
+stored T2W crop (Mattes mutual information, 32 bins, a region 10 mm around the outline, x and
+y only, fixed sampling seed). It is an estimate and can itself be wrong; it only raises a flag.
+A through-plane shift is not estimated, because slices are 3 mm thick.
+
+## What tier 1 cannot show
+
+- That the outline is on the prostate. A smooth, single, plausible-sized blob over the wrong
+  organ passes every form check. Fluid share and median ADC make the bladder unlikely, not
+  impossible, and say nothing about rectum or muscle.
+- That the outline is accurate at the apex and base, where experts also disagree most.
+- That a flagged study is wrong. Cysts, a catheter, seminal vesicles, a prior TURP cavity or a
+  very large gland can raise a flag on a correct mask.
+
+`11050_1001070`, the failure named by the maintainers, is the acceptance case for the first
+real run: tier 1 is expected to flag it. If it does not, that is recorded as a limitation of
+tier 1 and not fixed by tuning a threshold on that case.
+
+## Alternatives considered
+
+- **Sign the existing review anyway.** Rejected: it would record judgments the reviewer cannot
+  make.
+- **Drop the visual review.** Rejected: a non-expert can still catch missing, corrupt, flipped
+  or visibly misaligned images, and the expert report costs nothing to keep.
+- **A second segmentation model as a cross-check** (for example TotalSegmentator MRI,
+  arXiv 2405.19492). Not adopted now: whether its public model covers the prostate and under
+  which licence is unverified, agreement between two AI masks is not ground truth, and it adds
+  a large dependency. It can be revisited as its own decision.
+- **Compare against the human gland annotations.** PI-CAI publishes no human whole-gland masks.
+  Prostate158 has reader zonal masks but is locked (ADR-0007).
+- **Turn flags into exclusions.** Rejected for now (see Decision).
+
+## Consequences
+
+- New module `prostatedx.preprocess.autoqc` and `make qc-auto`; outputs under
+  `$PROSTATEDX_DATA/qc_auto/v<version>/`. Only `summary.json` (aggregate counts, thresholds,
+  code version, no study key) is meant for git, after B's run.
+- `data.marksheet.report_volumes` is a second, narrow reader of the marksheet. A unit test
+  checks that `autoqc` imports nothing else from `data.marksheet` and nothing from the label,
+  external-data or training modules.
+- Next PR: tier 2 report, the rename to `qc-spotcheck-expert` (with `qc-spotcheck` kept as an
+  alias for one release), and a review check that accepts the non-expert file.
+- After B's tier 1 run and tier 2 review: the limitation "gland masks AI-derived, not
+  radiologist-verified" goes into the model card and the hazard table, and the GATE 2 entry
+  cites the tier 1 and tier 2 evidence. The gate criteria themselves do not change.
+
+## Sources
+
+- Montagne S, et al. Challenge of prostate MRI segmentation on T2-weighted images:
+  inter-observer variability and impact of prostate morphology. Insights Imaging 2021.
+  PMC8179870.
+- Becker AS, et al. Variability of manual segmentation of the prostate in axial T2-weighted
+  MRI: a multi-reader study. Eur J Radiol 2019. PMID 31707168.
+- El-Assmy A, et al. Diffusion-weighted MR imaging in diagnosis of superficial and/or invasive
+  urinary bladder carcinoma. Eur Radiol 2008 (urine ADC).
+- Donato F Jr, et al. Geometric distortion in diffusion-weighted MR imaging of the prostate:
+  contributing factors and strategies for improvement. Acad Radiol 2014.
+- Sadri AR, et al. MRQy: an open-source tool for quality control of MR imaging data. Med Phys
+  2020.
+- Iglewicz B, Hoaglin DC. How to Detect and Handle Outliers. ASQC Quality Press 1993.
+- de Rooij M, et al. PI-QUAL version 2. Eur Radiol 2024 (image-quality scoring is an expert
+  task; not attempted by tier 1 or 2).
+- PI-CAI maintainers on the AI-derived gland masks (challenge forum post, read 20 Dec 2026; the
+  failing case is also in CLAUDE.md, domain notes).
