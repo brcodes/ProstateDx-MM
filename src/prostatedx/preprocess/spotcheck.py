@@ -34,6 +34,7 @@ replace it.
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import html
 import json
@@ -755,8 +756,10 @@ def write_html(
     manifest: Mapping[str, Any],
     views: Sequence[StudyView],
     rows: Sequence[Mapping[str, str]],
+    embed: bool = True,
 ) -> None:
-    """Write the static report (no scripts, no external resources; images by relative path)."""
+    """Write the static report: no scripts, no external resources, figures embedded as data URIs
+    (``embed=False`` links ``studies/<key>.png`` by relative path instead)."""
     by_key = {v.key: v for v in views}
     cls = {"pass": "ok", "fail": "bad", "na": "na"}
     parts = [
@@ -836,9 +839,16 @@ def write_html(
                     f"<td>{_e(c['detail'])}</td></tr>"
                 )
             parts.append("</table>")
+        # Embedded, so the report is one file that opens anywhere: a browser on the host may be
+        # refused access to sibling files (e.g. macOS privacy rules for external volumes).
+        if embed:
+            data = base64.b64encode((path.parent / r["image_file"]).read_bytes()).decode("ascii")
+            src = f"data:image/png;base64,{data}"
+        else:
+            src = _e(r["image_file"])
         parts.append(
-            f"<a href='{_e(r['image_file'])}'><img loading='lazy' src='{_e(r['image_file'])}' "
-            f"alt='Review figure for study {_e(v.key)}'></a></section>"
+            f"<img loading='lazy' src='{src}' alt='Review figure for study {_e(v.key)}'>"
+            f"<p class='small'>File: <code>{_e(r['image_file'])}</code></p></section>"
         )
     parts.append("</body></html>\n")
     path.write_text("".join(parts), encoding="utf-8")
@@ -854,6 +864,7 @@ def run_spotcheck(
     explicit_keys: Sequence[str] = (),
     only_requested: bool = False,
     n_slices: int = 4,
+    embed: bool = True,
     run_id: str | None = None,
 ) -> dict[str, Any]:
     """Select, draw and write the report into ``out_dir`` (must not hold a review yet).
@@ -943,7 +954,7 @@ def run_spotcheck(
     }
     # the review template is written last: its presence means the report is complete
     write_json_atomic(out_dir / "manifest.json", manifest)
-    write_html(out_dir / "index.html", manifest, views, review)
+    write_html(out_dir / "index.html", manifest, views, review, embed=embed)
     write_review_csv(out_dir / "review.csv", review)
     return manifest
 
@@ -1091,6 +1102,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--n-other", type=int, default=d.n_other)
     ap.add_argument("--slices", type=int, default=4, help="crop slices drawn per study")
     ap.add_argument(
+        "--no-embed",
+        action="store_true",
+        help="link the figures from index.html instead of embedding them (smaller file; the "
+        "browser then needs access to the studies/ folder)",
+    )
+    ap.add_argument(
         "--crop-only",
         action="store_true",
         help="skip the raw-image context row and the automated checks (no crop box shown)",
@@ -1142,6 +1159,7 @@ def main(argv: list[str] | None = None) -> int:
             explicit_keys=args.keys,
             only_requested=args.only_keys,
             n_slices=args.slices,
+            embed=not args.no_embed,
             run_id=run_id,
         )
     except (TestSetLockedError, ValueError, FileExistsError, FileNotFoundError) as e:

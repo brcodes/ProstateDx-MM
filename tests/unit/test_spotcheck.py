@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import base64
 import csv
 import io
 import json
@@ -177,6 +178,10 @@ def archive(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     return {"img": img, "gland": gl, "pre": pre, "root": root}
 
 
+def rows_png(manifest: dict) -> list[str]:
+    return [s["image_file"] for s in manifest["studies"]]
+
+
 def _args(archive: dict[str, Path], out: Path) -> list[str]:
     return [
         "--pre-dir", str(archive["pre"]), "--images-dir", str(archive["img"]),
@@ -208,7 +213,12 @@ def test_report_review_template_and_review_check(archive: dict[str, Path], tmp_p
     ]
     page = (out / "index.html").read_text()
     assert DEV[0] in page and LOCKED_KEY not in page and "Research use only" in page
-    assert "<script" not in page and "http" not in page
+    assert "<script" not in page and "http://" not in page and "https://" not in page
+    # self-contained: every figure is embedded, nothing is loaded or linked from another file
+    assert page.count("src='data:image/png;base64,") == 3
+    assert "href='studies/" not in page and "src='studies/" not in page
+    first = page.split("src='data:image/png;base64,")[1].split("'")[0]
+    assert base64.b64decode(first) == (out / rows_png(manifest)[0]).read_bytes()
 
     review = out / "review.csv"
     rows = list(csv.DictReader(review.open()))
@@ -287,6 +297,12 @@ def test_requested_key_crop_only_and_a_failed_automated_check(
     manifest = json.loads((out / "manifest.json").read_text())
     assert [s["study_key"] for s in manifest["studies"]] == [DEV[0]]
     assert manifest["context"] is False and manifest["automated_checks"] == {"na": 1}
+    assert "data:image" in (out / "index.html").read_text()
+    linked = tmp_path / "linked"
+    largs = ["--pre-dir", str(archive["pre"]), "--out-dir", str(linked), "--slices", "1"]
+    assert sc.main([*largs, "--crop-only", "--no-embed", "--only-keys", "--keys", DEV[0]]) == 0
+    page = (linked / "index.html").read_text()
+    assert f"src='studies/{DEV[0]}.png'" in page and "data:image" not in page
 
     # a sidecar that disagrees with the re-derivation fails the automated check (exit 1)
     pre2 = tmp_path / "pre2"

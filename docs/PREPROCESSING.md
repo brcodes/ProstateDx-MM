@@ -110,7 +110,7 @@ documented sample of **development-fold** studies and writes, under
 
 | File | What it is |
 |---|---|
-| `index.html` | the report: sampling rule, summary table, one figure per study (static, no scripts) |
+| `index.html` | the report: sampling rule, summary table, one figure per study. One self-contained file (static, no scripts, figures embedded), so it opens from the host even where the browser may not read the `studies/` folder; `--no-embed` links the figures instead |
 | `studies/<key>.png` | upper row: full resampled T2W (axial, sagittal, coronal) with the gland mask and the crop box; below: 4 crop slices × T2W, ADC, HBV, T2W + HBV overlay |
 | `review.csv` | the template the reviewer fills in (the audit trail) |
 | `manifest.json` | rule, seed, `qc_table.csv` sha256, code SHA, per-study figure and output hashes, automated checks |
