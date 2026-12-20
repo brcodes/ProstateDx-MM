@@ -144,10 +144,10 @@ def report_volumes(path: Path, keys: Iterable[str]) -> dict[str, float]:
     """Report prostate volume (mL) for ``keys``, read for QC only (ADR-0013).
 
     Uses exactly three columns (the two IDs and ``prostate_volume``) of the wanted rows; no
-    label or other leakage column is kept, and fold-4 keys are refused even after the unlock. The value is a QC cross-check of the
-    whole-gland mask's volume;
-    it must never become a model input outside the report ablation (hard rule 4). Studies with
-    no reported volume are left out.
+    label or other leakage column is kept, and fold-4 keys are refused even after the unlock.
+    The value is a QC cross-check of the whole-gland mask's volume; it must never become a
+    model input outside the report ablation (hard rule 4). Studies with no reported volume
+    are left out.
     """
     wanted = set(keys)
     n_locked = len(wanted & locked_study_keys())
