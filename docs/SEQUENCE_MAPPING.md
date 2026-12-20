@@ -41,7 +41,10 @@ mappings:
   seconds after the first, ImageType, match), as a diagnostic that decides nothing.
 - **Looking for PI-CAI's rule (B's choice, 20 Dec 2026).** These candidate rules were fixed
   before the diagnostic run that shows which repeat each PI-CAI MHA was made from; the report
-  scores each one (`summary.t2w_repeats.pick_rules`): first acquired; last acquired;
+  scores each one (`summary.t2w_repeats.pick_rules`, over compared studies and over studies
+  left unmatched because the reader's pick sits on another grid than PI-CAI's; a study counts
+  for a rule only where exactly one series matches the MHA and the rule's choice is not a
+  tie): first acquired; last acquired;
   picai_prep's tie-breakers (most slices, then finest pixels) followed by first acquired, by
   last acquired (the current reader), or by the SeriesNumber as text (what picai_prep's final
   path tie-breaker gives if the series folders started with the SeriesNumber; that layout is

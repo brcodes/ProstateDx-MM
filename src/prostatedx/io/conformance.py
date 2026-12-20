@@ -356,6 +356,14 @@ def check_study(
                     "other_t2w_repeats_matching_a_dev_study",
                     lambda: count_other_repeats_matching(dicom_dir, seq_map, index),
                 )
+                if res.get("other_t2w_repeats_matching_a_dev_study", 0) > 0:
+                    # score the pick rules on this study too, or they would only ever see
+                    # studies where the reader's pick shares PI-CAI's grid (diagnostic only)
+                    _diagnose(
+                        res,
+                        "t2w_repeats",
+                        lambda: _repeats_vs_other_grid(dicom_dir, seq_map, index, images_dir),
+                    )
             return {**res, "status": "unmatched" if not matches else "ambiguous"}
         key = refuse_locked(matches)[0]
         mha = read_picai_study(images_dir, key)  # the reader's own fold-4 guard applies too
@@ -423,6 +431,23 @@ def count_other_repeats_matching(
     return n
 
 
+def _repeats_vs_other_grid(
+    dicom_dir: Path, seq_map: SequenceMap, index: dict[str, Geometry], images_dir: Path
+) -> list[dict[str, Any]] | None:
+    """:func:`compare_t2w_repeats` for an unmatched study, against the one development-fold
+    study that one of its other T2W series matches (None if not exactly one)."""
+    keys: set[str] = set()
+    for cand in rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])[1:]:
+        try:
+            keys.update(find_matches(read_volume(cand.files, "t2w"), index))
+        except Exception:  # noqa: S112 - an unreadable repeat matches nothing
+            continue
+    if len(keys) != 1:
+        return None
+    mha = read_picai_study(images_dir, refuse_locked(sorted(keys))[0])
+    return compare_t2w_repeats(dicom_dir, seq_map, mha.t2w)
+
+
 def compare_t2w_repeats(
     dicom_dir: Path, seq_map: SequenceMap, mha_t2w: sitk.Image | None
 ) -> list[dict[str, Any]]:
@@ -452,7 +477,7 @@ def compare_t2w_repeats(
             "order": at if known else None,
             "seconds_after_first": None if t is None or t0 is None else round(t - t0, 1),
             "n_files": cand.n_files,
-            "pixel_area_mm2": round(cand.pixel_area_mm2, 6),
+            "pixel_area_mm2": cand.pixel_area_mm2,  # unrounded: the rule keys compare it
             "series_number": cand.acquisition_order[0] if cand.acquisition_order[0] >= 0 else None,
             "image_type": cand.metadata.get("0008|0008", "").strip(),
         }
@@ -513,33 +538,48 @@ PICK_RULES: dict[str, Callable[[Mapping[str, Any]], tuple[Any, ...]]] = {
 
 def _rule_agreement(rows: Sequence[Sequence[Mapping[str, Any]]]) -> dict[str, Any]:
     """For each rule in PICK_RULES: in how many studies it picks the series the MHA was made
-    from. Only studies where exactly one series matches the MHA and the acquisition order and
-    series numbers are known count (``n_decidable``)."""
+    from (``agree``), out of the studies it can decide (``n``). A study counts only if exactly
+    one series matches the MHA and the acquisition order and series numbers are known
+    (``n_decidable``), and for a rule only if that rule's smallest key is unique (a tie would
+    otherwise fall back to the reader's own order and credit the rule with the reader's pick).
+    """
     usable = [
         cands
         for cands in rows
         if sum(c["matches_mha"] for c in cands) == 1
         and all(c["order"] is not None and c.get("series_number") is not None for c in cands)
     ]
-    agree = {
-        name: sum(1 for cands in usable if min(cands, key=key)["matches_mha"])
-        for name, key in PICK_RULES.items()
-    }
-    return {"n_decidable": len(usable), "agrees": agree}
+    scores: dict[str, dict[str, int]] = {}
+    for name, key in PICK_RULES.items():
+        agree = n = 0
+        for cands in usable:
+            keys = [key(c) for c in cands]
+            best = min(keys)
+            if keys.count(best) != 1:
+                continue
+            n += 1
+            agree += bool(cands[keys.index(best)]["matches_mha"])
+        scores[name] = {"agree": agree, "n": n}
+    return {"n_decidable": len(usable), "rules": scores}
 
 
-def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def _repeat_summary(
+    compared: Sequence[Mapping[str, Any]], unmatched: Sequence[Mapping[str, Any]] = ()
+) -> dict[str, Any]:
     """Which repeated T2W series the MHA files were made from (diagnostic, not a pass check).
 
     ``mha_series_position`` counts, over compared studies with repeated T2W series, where the
     series that matches the MHA sits in acquisition order: ``first``, ``last``, ``middle``,
     ``unknown_order``, or ``none`` (no series matches) / ``several`` (more than one does).
-    ``n_without_diagnostic`` counts such studies whose diagnostic itself failed.
+    ``n_without_diagnostic`` counts such studies whose diagnostic itself failed. Positions
+    cover compared studies only; ``pick_rules`` also scores unmatched studies whose other T2W
+    series matches a development-fold study.
     """
     pos: Counter[str] = Counter()
     selected = 0
     rows = [r["t2w_repeats"] for r in compared if r.get("t2w_repeats")]
     lost = sum(1 for r in compared if "t2w_repeats_error" in r)
+    other_grid = [r["t2w_repeats"] for r in unmatched if r.get("t2w_repeats")]
     for cands in rows:
         hits = [c for c in cands if c["matches_mha"]]
         selected += any(c["selected"] for c in hits)
@@ -560,7 +600,10 @@ def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "n_without_diagnostic": lost,
         "n_reader_selected_the_mha_series": selected,
         "mha_series_position": dict(pos),
-        "pick_rules": _rule_agreement(rows),
+        # pick rules are scored over both: studies compared and studies left unmatched because
+        # the reader's pick is on another grid than the MHA (n_scored_unmatched)
+        "n_scored_unmatched": len(other_grid),
+        "pick_rules": _rule_agreement([*rows, *other_grid]),
     }
 
 
@@ -645,7 +688,9 @@ def summarize(
         "worst_tensor_abs_diff_failed": {
             s: worst(failed, "preprocessed", "max_abs_diff", s) for s in SEQUENCES
         },
-        "t2w_repeats": _repeat_summary(compared),
+        "t2w_repeats": _repeat_summary(
+            compared, [r for r in results if r["status"] == "unmatched"]
+        ),
         "n_unmatched_with_another_repeat_matching": sum(
             1 for r in results if r.get("other_t2w_repeats_matching_a_dev_study", 0) > 0
         ),

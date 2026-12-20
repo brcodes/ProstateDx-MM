@@ -157,7 +157,11 @@ def test_a_fault_in_the_repeat_diagnostic_does_not_change_the_verdict(
         "n_without_diagnostic": 1,
         "n_reader_selected_the_mha_series": 0,
         "mha_series_position": {},
-        "pick_rules": {"n_decidable": 0, "agrees": dict.fromkeys(conf.PICK_RULES, 0)},
+        "n_scored_unmatched": 0,
+        "pick_rules": {
+            "n_decidable": 0,
+            "rules": {k: {"agree": 0, "n": 0} for k in conf.PICK_RULES},
+        },
     }
 
 
@@ -213,6 +217,14 @@ def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path
     assert r["status"] == "unmatched" and "raw" not in r
     assert r["other_t2w_repeats_matching_a_dev_study"] == 1
     assert rep["summary"]["n_unmatched_with_another_repeat_matching"] == 1
+    # the repeats are compared with that study's MHA, and the pick rules score the study
+    sel, other = r["t2w_repeats"]
+    assert sel["selected"] and not sel["matches_mha"] and other["matches_mha"]
+    rules = rep["summary"]["t2w_repeats"]["pick_rules"]
+    assert rep["summary"]["t2w_repeats"]["n_scored_unmatched"] == 1
+    assert rules["n_decidable"] == 1
+    assert rules["rules"]["first_acquired"] == {"agree": 1, "n": 1}
+    assert rules["rules"]["picai_tiebreaks_then_last"] == {"agree": 0, "n": 1}
 
 
 def _row(order: int, number: int, hit: bool, n: int = 20, area: float = 0.25) -> dict[str, object]:
@@ -233,14 +245,16 @@ def test_pick_rules_are_scored_only_on_decidable_studies() -> None:
         [_row(0, 3, True), _row(1, 4, True)],  # both match: not decidable
         [{**_row(0, 3, True), "order": None}, _row(1, 4, False)],  # order unknown
     ]
+    rows.append([_row(0, 5, True), _row(1, 5, False)])  # same SeriesNumber: text rule ties
+    rows.append([_row(0, 3, False, area=0.2500004), _row(1, 4, True, area=0.2500001)])
     out = conf._rule_agreement(rows)
-    assert out["n_decidable"] == 2
-    assert out["agrees"] == {
-        "first_acquired": 1,
-        "last_acquired": 1,
-        "picai_tiebreaks_then_first": 2,
-        "picai_tiebreaks_then_last": 1,
-        "picai_tiebreaks_then_series_number_as_text": 1,
+    assert out["n_decidable"] == 4
+    assert out["rules"] == {
+        "first_acquired": {"agree": 2, "n": 4},
+        "last_acquired": {"agree": 2, "n": 4},
+        "picai_tiebreaks_then_first": {"agree": 4, "n": 4},  # finer pixels decide the last
+        "picai_tiebreaks_then_last": {"agree": 2, "n": 4},
+        "picai_tiebreaks_then_series_number_as_text": {"agree": 2, "n": 3},
     }
 
 
