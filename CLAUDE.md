@@ -62,6 +62,7 @@ make clinical-baseline # clinical-only LR + PSAD rules, folds 0–3 CV → $PROS
 make publish-results RUN_DIR=runs/<experiment>/<run_id>  # aggregates of an official run -> results/<exp>/<run_id>/ (ARGS="--dry-run"); then a RESULTS.md entry, one commit
 make preprocess        # preprocess locally: ARGS="--limit 3", then 30, then all (+ --workers 4); writes NIfTI + sidecars + qc_table.csv; resumable; per-study timeout --study-timeout 600 (ADR-0011)
 make preprocess-verify # check every preprocessed study against its sidecar (sizes + sha256), no processing
+make qc-spotcheck      # figures + HTML report + review.csv for a seeded sample of preprocessed dev-fold studies → $PROSTATEDX_DATA/qc_review/v<ver>/<run_id>/ (ARGS="--keys <key>... [--only-keys]"; ARGS="--check-review <review.csv>" validates a filled review); label-blind, refuses fold 4
 make train-targets     # lesion targets on the crop grid, dev folds only (after preprocess)
 make train-smoke       # CPU fast_dev_run on synthetic data (experiment=scratch)
 make train-bringup     # Mac CPU bring-up on real dev-fold data (tiny crops, 2 batches; measures s/step)
