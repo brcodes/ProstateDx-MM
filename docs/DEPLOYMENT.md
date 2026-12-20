@@ -93,8 +93,16 @@ curated choice between such repeats is undocumented and no header rule reproduce
 study, and the SR's source-series reference shows which series was analysed. The SR carries
 every QC warning code as a text item (private code `99PDX` `QCWARN`), so a reader in the PACS
 sees the same flags as the HTTP response.
-The ProstateX map is still `verified: false`, so every ProstateX response carries
-`SEQUENCE_MAP_UNVERIFIED` until the WS2 conformance test passes.
+The ProstateX map is `verified: true` since the real DICOM↔MHA conformance test passed (20 Dec
+2026, GATE 2), so ProstateX responses no longer carry `SEQUENCE_MAP_UNVERIFIED`; a new site's
+map carries it until that site's own check passes.
+
+**Known limitation: choice between repeated T2W series.** In the passing conformance run, 54
+compared ProstateX studies held repeated T2W series; the reader picked the same repeat as
+PI-CAI's curated MHA in 32 of 54 (PI-CAI's pick was the first acquired in 26, the last in 27,
+in between in 1; `summary.selection` in `$DATA/conformance/prostatex/report.json`, code
+`a90a9bc`). Conversion of the chosen series is exact; which series to read is a clinical choice,
+hence the `REPEATED_T2W` flag.
 
 ## DICOM outputs
 

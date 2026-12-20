@@ -1,5 +1,6 @@
-# ProstateX (TCIA via IDC, Siemens 3T) sequence map. verified: false until the real DICOM<->MHA
-# conformance test passes (WS2).
+# ProstateX (TCIA via IDC, Siemens 3T) sequence map. verified: true since the real DICOM<->MHA
+# conformance test passed on all of ProstateX (20 Dec 2026, code a90a9bc, clean tree; ADR-0012;
+# docs/STATUS.md gate log, GATE 2).
 # Format: picai_prep dcm2mha "mappings" (see prostatedx.io.sequence_map, docs/SEQUENCE_MAPPING.md).
 # Checked 17 Dec 2026 against every MR SeriesDescription in the IDC v26 index (idc-index-data
 # 26.0.0): 344 of 349 studies match t2w + adc + hbv + dwi; ProstateX-0227 has no CALC_BVAL
@@ -7,7 +8,7 @@
 # 0204 and 0205 are DCE-only. Headers of ProstateX-0000 checked: CALC_BVAL is b=1000 there,
 # while a 1-in-25 sample of the other CALC_BVAL series were b=1400 (-> QC warning HBV_LOW_B).
 site: prostatex
-verified: false
+verified: true
 values_match_func: lower_strip_regex
 hbv_target_b: 1400
 mappings:

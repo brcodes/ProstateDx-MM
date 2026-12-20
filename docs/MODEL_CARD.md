@@ -138,6 +138,10 @@ convention and b-value) and are not csPCa validation.
 - No PI-CAI leaderboard (hidden cohort) evaluation (ADR-0006); published hidden-cohort numbers
   of other systems are not comparable to ours.
 - Non-commercial licence on weights.
+- **Repeated T2W series:** when a study holds more than one T2W series, which one to read is a
+  clinical choice with no header rule. On ProstateX our reader picked the same repeat as PI-CAI's
+  curated data in 32 of 54 such studies (conformance run, code `a90a9bc`; ADR-0012). The service
+  flags these studies (`REPEATED_T2W`) so a person confirms the series.
 
 ## 10. How to reproduce
 

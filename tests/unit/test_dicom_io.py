@@ -195,8 +195,9 @@ def test_invalid_sequence_maps_are_rejected(doc: dict[str, object]) -> None:
         sequence_map_from_dict(doc)
 
 
-def test_prostatex_stub_is_marked_unverified() -> None:
-    assert PROSTATEX.site == "prostatex" and PROSTATEX.verified is False
+def test_prostatex_map_is_verified() -> None:
+    """Set after the real conformance run passed (GATE 2, ADR-0012)."""
+    assert PROSTATEX.site == "prostatex" and PROSTATEX.verified is True
 
 
 def test_read_volume_rejects_duplicate_positions(phantom, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
