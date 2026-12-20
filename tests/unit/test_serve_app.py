@@ -16,7 +16,13 @@ import pydicom
 import pytest
 from fastapi.testclient import TestClient
 
-from prostatedx.io.synthetic import PhantomSpec, make_phantom, write_dicom_study
+from prostatedx.io.dicom import scan_dicom_dir
+from prostatedx.io.synthetic import (
+    PhantomSpec,
+    make_phantom,
+    write_dicom_series,
+    write_dicom_study,
+)
 from prostatedx.serve.app import Settings, create_app
 from prostatedx.serve.schemas import UNTRAINED_WARNING
 
@@ -207,6 +213,22 @@ def test_qc_gate_returns_422_with_reason_codes(
     assert r.status_code == 422, r.text
     err = r.json()["error"]
     assert err["code"] == "QC_REJECTED" and reason in err["reasons"]
+
+
+def test_repeated_t2w_is_returned_as_a_warning(client: TestClient, tmp_path: Path) -> None:
+    """A study with two T2W series that fit the map is analysed and flagged (ADR-0012)."""
+    ph = make_phantom(PhantomSpec(seed=8))
+    folder = write_dicom_study(ph, tmp_path / "study")
+    write_dicom_series(
+        [(None, ph.t2w)],
+        folder / "repeat",
+        series_description="t2_tse_tra",
+        study_uid=scan_dicom_dir(folder)[0].metadata["studyinstanceuid"],
+        series_number=9,
+    )
+    r = _predict(client, _zip(folder), {"age_years": 60})
+    assert r.status_code == 200, r.text
+    assert "REPEATED_T2W" in r.json()["qc"]["warnings"]
 
 
 def test_unknown_sequence_map_and_bad_archives(

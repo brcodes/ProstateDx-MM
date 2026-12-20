@@ -97,7 +97,9 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   Pydantic schemas with units and ranges; highdicom SEG + SR (TID 1500); PHI-safe logs, archive
   safety, token auth; slim non-root `serve` image without torch; `compose.yaml` (Orthanc
   26.12.0 with DICOMweb + OHIF plugins, API, demo profile); `make serve` / `make demo`; CI
-  container smoke test, SBOM and trivy report. `docs/DEPLOYMENT.md`. Open: first
+  container smoke test, SBOM and trivy report. `docs/DEPLOYMENT.md`. 20 Dec 2026: DICOM
+  studies with more than one T2W series that fits the map get a `REPEATED_T2W` QC warning
+  (ADR-0012: no header rule reproduces PI-CAI's choice between repeats). Open: first
   `make export-dummy && make serve && make demo` on the Mac (verify the Orthanc settings and the
   OHIF overlay), pin base images by digest, CPU latency on the Mac mini, then after GATE 5:
   trained bundle with calibration + operating points, GATE 6 run, and (with B's go-ahead)
