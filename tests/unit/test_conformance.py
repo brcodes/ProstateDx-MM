@@ -124,6 +124,15 @@ def test_too_few_compared_studies_is_not_a_pass(world: dict[str, Path]) -> None:
     rep = conf.run(world["dicom"], world["img"], world["gland"], SEQ_MAP, KEYS[:2], limit=0)
     s = rep["summary"]
     assert s["n_compared"] == 2 and s["n_conform"] == 2 and not s["passed"]
+    # 5 of 7 readable studies found no match: far above the expected fold-4 share, which is
+    # also what a reader with wrong geometry would look like
+    assert s["checks"] == {
+        "no_errors": True,
+        "unreadable_share_ok": True,
+        "unmatched_share_ok": False,
+        "no_failed_study": True,
+        "enough_compared": False,
+    }
 
 
 def test_a_shifted_grid_is_not_a_match(world: dict[str, Path]) -> None:
@@ -139,4 +148,51 @@ def test_an_unreadable_study_is_recorded_not_raised(world: dict[str, Path], tmp_
     empty.mkdir(parents=True)
     (empty / "junk.dcm").write_bytes(b"not dicom")
     rep = conf.run(tmp_path / "dicom", world["img"], None, SEQ_MAP, KEYS, limit=0)
-    assert rep["summary"]["status_counts"] == {"no_t2w": 1} and not rep["summary"]["passed"]
+    s = rep["summary"]
+    assert s["status_counts"] == {"no_t2w": 1} and not s["passed"]
+    assert not s["checks"]["unreadable_share_ok"]
+
+
+def test_rejected_on_both_paths_is_agreement_but_not_evidence(tmp_path: Path) -> None:
+    key = "999992_1999992"
+    spec = PhantomSpec(key=key, seed=2, dwi_fov_scale=0.4, dwi_center_offset_mm=(40.0, 0.0, 0.0))
+    ph = make_phantom(spec)
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    write_dicom_study(ph, tmp_path / "dcm" / "P2" / "s")
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    row, s = rep["studies"][0], rep["summary"]
+    assert row["ok"] and row["preprocessed"]["both_rejected"]
+    assert row["preprocessed"]["dicom_qc_errors"] == row["preprocessed"]["mha_qc_errors"] != []
+    assert (s["n_conform"], s["n_both_rejected_by_qc"]) == (0, 1)
+    assert not s["checks"]["enough_compared"] and s["worst_tensor_abs_diff"]["t2w"] is None
+
+
+def test_summary_bounds_come_from_same_crop_studies_and_record_the_limit() -> None:
+    def row(ok: bool, explained: bool, diff: float, grid_diff: float | None = None) -> dict:
+        pre = {"ok": ok, "max_abs_diff": dict.fromkeys(("t2w", "adc", "hbv"), diff)}
+        if grid_diff is not None:
+            pre["max_abs_diff_on_mha_grid"] = dict.fromkeys(("t2w", "adc", "hbv"), grid_diff)
+        raw = {q: {"ok": True, "rel_diff": 0.0} for q in ("t2w", "adc", "hbv")}
+        return {
+            "status": "compared",
+            "ok": ok,
+            "explained": explained,
+            "raw": raw,
+            "preprocessed": pre,
+        }
+
+    rows = [row(True, False, 1e-5) for _ in range(5)] + [row(False, True, 2.5, 3e-5)]
+    s = conf.summarize(rows, limit=40)
+    assert s["passed"] and s["limit"] == 40
+    assert s["worst_tensor_abs_diff"]["adc"] == 1e-5  # not the 2.5 across two crop positions
+    assert s["worst_tensor_abs_diff_on_mha_grid_explained"]["adc"] == 3e-5
+    assert (s["n_conform"], s["n_explained_crop_shift"]) == (5, 1)
+    assert not conf.summarize([*rows, {"status": "error"}])["passed"]
+
+
+def test_error_messages_carry_no_paths_or_uids() -> None:
+    msg = conf._scrub(
+        "RuntimeError: Unable to read /data/prostatex/dicom/ProstateX-0012/"
+        "1.3.6.1.4.1.14519.5.2.1.7311/x.dcm (series 1.3.6.1.4.1.14519.5.2.1.99)"
+    )
+    assert "ProstateX" not in msg and "14519" not in msg and "<path>" in msg and "<uid>" in msg

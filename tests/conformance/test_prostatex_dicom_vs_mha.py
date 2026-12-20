@@ -48,7 +48,5 @@ def test_prostatex_dicom_matches_picai_mha() -> None:
     write_json_atomic(out, report)
     s = report["summary"]
     print(json.dumps(s, indent=1), f"\nreport: {out}")
-    assert not s["status_counts"].get("error"), s
-    assert s["n_compared"] >= conf.MIN_COMPARED, s
-    assert s["n_failed"] == 0, s
+    assert all(s["checks"].values()), s
     assert s["passed"], s

@@ -15,6 +15,7 @@ DOCKER_RUN := docker run --rm -it --platform $(PLATFORM) \
               $(if $(wildcard .env),--env-file .env,) \
               -v $(MODAL_TOML):/root/.modal.toml \
               $(if $(DATA),-v $(DATA):/data -e PROSTATEDX_DATA=/data,) \
+              $(if $(PROSTATEDX_CONFORMANCE_LIMIT),-e PROSTATEDX_CONFORMANCE_LIMIT=$(PROSTATEDX_CONFORMANCE_LIMIT),) \
               -e IN_CONTAINER=1 $(IMAGE)
 
 # ~/.modal.toml is always mounted (created empty if missing, so Docker never makes it a dir).

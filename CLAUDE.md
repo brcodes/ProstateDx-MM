@@ -49,7 +49,7 @@ make shell             # dev container with repo + $PROSTATEDX_DATA mounted at /
 make lint              # ruff + mypy
 make test              # unit tests (fast, CPU, synthetic data) — run before every commit
 make test-integration  # small real-data subset from development folds
-make test-conformance  # real ProstateX DICOM vs PI-CAI MHA (dev folds only; first 40 studies, PROSTATEDX_CONFORMANCE_LIMIT=0 for all) → $PROSTATEDX_DATA/conformance/prostatex/report.json
+make test-conformance  # real ProstateX DICOM vs PI-CAI MHA (dev folds only; first 40 studies; in `make shell`: `python -m prostatedx.io.conformance --limit 0` for all) → $PROSTATEDX_DATA/conformance/prostatex/report.json
 make data-fetch        # download + md5-verify PI-CAI + Prostate158 (pins Zenodo md5s on first run); pin picai_labels
 make data-fetch-p158   # Prostate158 only (md5-verified); data-facts then audits it (counts/metadata only)
 make data-fetch-prostatex # ProstateX DICOM via idc-index+s5cmd (T2W/ADC/HBV/DWI only; ARGS="--limit 20" default, "--dry-run"); pins series digests in data_manifests/external/prostatex.json

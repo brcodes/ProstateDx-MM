@@ -15,7 +15,9 @@ What is compared, per ProstateX study (``python -m prostatedx.io.conformance``, 
    only**: fold-4 keys are refused outright, whatever the unlock state, and only their T2W
    file *headers* of development studies are read to build the index. A ProstateX study with
    no development-fold match (it may be a fold-4 study, or not in PI-CAI) is counted as
-   ``unmatched`` and nothing else is computed on it.
+   ``unmatched`` and nothing else is computed on it. A reader that got the geometry wrong
+   would also show up as "no match", so the share of unmatched studies is capped
+   (``MAX_UNMATCHED_SHARE``), as is the share with no readable T2W.
 3. **Compare raw images**: geometry and voxel values of T2W, ADC and HBV.
 4. **Compare preprocessed tensors**: both go through the same
    :func:`~prostatedx.preprocess.pipeline.preprocess_study` with the same Bosma22b gland mask;
@@ -38,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -75,8 +78,17 @@ TENSOR_ATOL = 1e-3
 #: Largest crop displacement (voxels per axis) that can be "explained" by sub-tolerance grid
 #: differences (see the module docstring); anything larger is a failure.
 MAX_EXPLAINED_CROP_SHIFT = 1
-#: Fewest compared studies for the run to count as evidence.
+#: Fewest studies whose preprocessed tensors were compared (conforming or explained) for the
+#: run to count as evidence. Studies QC-rejected on both paths do not count.
 MIN_COMPARED = 5
+#: Largest share of the studies tried that the reader may fail to read a T2W from (or match
+#: ambiguously). ProstateX has a few studies without ``t2_tse_tra`` (2 of 349 in IDC v26).
+MAX_UNREADABLE_SHARE = 0.05
+#: Largest share of the readable studies that may find no development-fold match. Expected
+#: about a quarter (PI-CAI holds 328 of the 346 ProstateX patients and fold 4 is a fifth of
+#: PI-CAI); far more means the DICOM reader's geometry is wrong, which also shows as "no
+#: match", so it must fail the run rather than pass unnoticed.
+MAX_UNMATCHED_SHARE = 0.40
 #: Default number of ProstateX studies to try (sorted by folder name; 0 = all).
 DEFAULT_LIMIT = 40
 
@@ -206,8 +218,10 @@ def compare_preprocessed(
         "same_qc_errors": a.qc.errors == b.qc.errors,
     }
     if a.image is None or b.image is None:
-        # both rejected for the same reasons is agreement; one-sided rejection is not
+        # both rejected for the same reasons is agreement, but no tensor was compared: it is
+        # counted apart (``both_rejected``) and is not evidence. One-sided rejection fails.
         out["ok"] = a.image is None and b.image is None and out["same_qc_errors"]
+        out["both_rejected"] = out["ok"]
         if not out["ok"]:
             out["why"] = "QC verdict differs"
         return out
@@ -321,7 +335,7 @@ def check_study(
     except TestSetLockedError:
         raise  # never swallow a lock violation
     except Exception as e:  # one unreadable study must not hide the others
-        res.update(status="error", error=f"{type(e).__name__}: {e}"[:300])
+        res.update(status="error", error=_scrub(f"{type(e).__name__}: {e}"))
     log.info(
         "conformance study",
         extra=log_fields(study=token, status=res["status"], ok=res.get("ok")),
@@ -329,17 +343,33 @@ def check_study(
     return res
 
 
+def _scrub(text: str) -> str:
+    """Remove file paths and DICOM UIDs from an error message (they name patient and study)."""
+    text = re.sub(r"\S*[/\\]\S*", "<path>", text)
+    text = re.sub(r"\b\d+(?:\.\d+){4,}\b", "<uid>", text)
+    return text[:300]
+
+
 def study_dirs(dicom_root: Path) -> list[Path]:
     """ProstateX study folders (``<PatientID>/<StudyInstanceUID>``), sorted."""
     return sorted(p for p in dicom_root.glob("*/*") if p.is_dir())
 
 
-def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Aggregate, identifier-free summary with the pass/fail verdict."""
+def summarize(results: Sequence[dict[str, Any]], limit: int | None = None) -> dict[str, Any]:
+    """Aggregate, identifier-free summary with the pass/fail verdict.
+
+    The run passes only if every one of these holds (all fixed before the first real run):
+    no study raised; at most ``MAX_UNREADABLE_SHARE`` of the studies tried had no readable T2W
+    or an ambiguous match; at most ``MAX_UNMATCHED_SHARE`` of the readable ones found no
+    development-fold match; no compared study failed; and at least ``MIN_COMPARED`` studies
+    had their preprocessed tensors compared.
+    """
     status = Counter(r["status"] for r in results)
     compared = [r for r in results if r["status"] == "compared"]
     explained = [r for r in compared if r.get("explained")]
     failed = [r for r in compared if not r["ok"] and not r.get("explained")]
+    rejected = [r for r in compared if r["ok"] and r["preprocessed"].get("both_rejected")]
+    conform = [r for r in compared if r["ok"] and not r["preprocessed"].get("both_rejected")]
     why: Counter[str] = Counter()
     for r in failed:
         for seq, c in r["raw"].items():
@@ -348,9 +378,9 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         if not r["preprocessed"]["ok"]:
             why[f"preprocessed: {r['preprocessed'].get('why', '')}"] += 1
 
-    def worst(path: tuple[str, ...]) -> float | None:
+    def worst(rows: Sequence[dict[str, Any]], *path: str) -> float | None:
         vals = []
-        for r in compared:
+        for r in rows:
             v: Any = r
             for p in path:
                 v = v.get(p, {}) if isinstance(v, dict) else {}
@@ -358,24 +388,46 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
                 vals.append(float(v))
         return max(vals) if vals else None
 
-    n = len(compared)
-    passed = bool(n >= MIN_COMPARED and not failed and not status.get("error"))
+    n_tried = len(results)
+    n_unreadable = status.get("no_t2w", 0) + status.get("ambiguous", 0)
+    n_readable = n_tried - n_unreadable - status.get("error", 0)
+    n_unmatched = status.get("unmatched", 0)
+    n_evidence = len(conform) + len(explained)
+    checks = {
+        "no_errors": not status.get("error"),
+        "unreadable_share_ok": n_unreadable <= MAX_UNREADABLE_SHARE * n_tried,
+        "unmatched_share_ok": n_unmatched <= MAX_UNMATCHED_SHARE * n_readable,
+        "no_failed_study": not failed,
+        "enough_compared": n_evidence >= MIN_COMPARED,
+    }
     return {
-        "passed": passed,
-        "n_studies": len(results),
+        "passed": all(checks.values()),
+        "checks": checks,
+        "limit": limit,
+        "n_studies": n_tried,
         "status_counts": dict(status),
-        "n_compared": n,
-        "n_conform": n - len(failed) - len(explained),
+        "n_compared": len(compared),
+        "n_conform": len(conform),
         "n_explained_crop_shift": len(explained),
+        "n_both_rejected_by_qc": len(rejected),
         "n_failed": len(failed),
+        "n_with_io_issues": sum(1 for r in results if r.get("io_issues")),
         "failure_reasons": dict(why),
-        "worst_raw_rel_diff": {s: worst(("raw", s, "rel_diff")) for s in SEQUENCES},
-        "worst_tensor_abs_diff": {s: worst(("preprocessed", "max_abs_diff", s)) for s in SEQUENCES},
+        "worst_raw_rel_diff": {s: worst(compared, "raw", s, "rel_diff") for s in SEQUENCES},
+        # same-crop studies only: a tensor difference across two crop positions is not a bound
+        "worst_tensor_abs_diff": {
+            s: worst(conform, "preprocessed", "max_abs_diff", s) for s in SEQUENCES
+        },
+        "worst_tensor_abs_diff_on_mha_grid_explained": {
+            s: worst(explained, "preprocessed", "max_abs_diff_on_mha_grid", s) for s in SEQUENCES
+        },
         "tolerances": {
             "voxel_rel_tol": VOXEL_REL_TOL,
             "tensor_atol": TENSOR_ATOL,
             "min_compared": MIN_COMPARED,
             "max_explained_crop_shift_voxels": MAX_EXPLAINED_CROP_SHIFT,
+            "max_unreadable_share": MAX_UNREADABLE_SHARE,
+            "max_unmatched_share": MAX_UNMATCHED_SHARE,
             "match_origin_atol_mm": MATCH_ORIGIN_ATOL_MM,
         },
     }
@@ -397,7 +449,7 @@ def run(
     log.info("conformance start", extra=log_fields(studies=len(dirs), candidates=len(index)))
     results = [check_study(d, seq_map, index, images_dir, gland_dir) for d in dirs]
     return {
-        "summary": summarize(results),
+        "summary": summarize(results, limit),
         "code": code_version(),
         "preprocess_config": PreprocessConfig().to_dict(),
         "sequence_map": {"site": seq_map.site, "verified": seq_map.verified},

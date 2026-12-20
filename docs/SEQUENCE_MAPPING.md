@@ -69,8 +69,12 @@ within 0.05 mm, direction) to a development-fold MHA study (fold-4 keys are refu
 even after an unlock; only T2W headers are read to build the index); compare the raw T2W, ADC
 and HBV (same grid; largest voxel difference ≤ 0.1 % of the image's robust range); then run
 both through `preprocess_study` with the same Bosma22b mask and compare QC verdict, crop
-position and tensor (≤ 1e-3). The run passes with ≥ 5 compared studies, no errors and no
-failed study. A crop that moves by one voxel only because the two grids differ in the last
+position and tensor (≤ 1e-3). The run passes only if no study raised, at most 5 % of the
+studies tried had no readable T2W or an ambiguous match, at most 40 % of the readable ones
+found no development-fold match (about a quarter is expected from fold 4 and non-PI-CAI
+cases; a reader with wrong geometry would also show as "no match"), no compared study failed,
+and at least 5 studies had their tensors compared (studies QC-rejected identically on both
+paths are counted apart and are not evidence). A crop that moves by one voxel only because the two grids differ in the last
 digits is reported separately as *explained* (it must agree once the DICOM images are put on
 the MHA grid). Tolerances were fixed on 20 Dec 2026, before the first real run. The per-study
 report stays in `$PROSTATEDX_DATA/conformance/prostatex/report.json`; its `summary` block has
