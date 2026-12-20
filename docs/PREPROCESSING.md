@@ -125,12 +125,13 @@ group is skipped by later ones):
 | `truncated` | 12 | `CROP_TRUNCATES_GLAND`, largest `gland_fraction_outside` first |
 | `partial_dwi` | 8 | `PARTIAL_DWI_COVERAGE`, lowest ADC/HBV gland coverage first |
 | `oblique` | 6 | `OBLIQUE_T2W`, random |
-| `clean` | 12 | no warning of any kind, random |
+| `other` | 12 | none of the three warnings above, random (thick-slice-only, converted-ADC-unit and low-b studies are in this pool, so every QC-passed study can be drawn) |
 
-Random draws use `numpy.random.default_rng([seed, group number])` over the sorted keys without
-replacement (default seed 20261220; `--seed`, `--n-truncated`, `--n-partial-dwi`, `--n-oblique`,
-`--n-clean`). The worst-first groups do not depend on the seed. The same QC table, seed and
-counts always give the same sample.
+Random draws use `numpy.random.default_rng([seed, group number])` over the sorted keys still
+available to the group, without replacement (default seed 20261220; `--seed`, `--n-truncated`,
+`--n-partial-dwi`, `--n-oblique`, `--n-other`). The worst-first groups do not depend on the
+seed. The same QC table, seed, counts and requested keys always give the same sample; all four
+are recorded in `manifest.json`.
 
 **What the reviewer checks** (columns of `review.csv`; `pass`, `fail` or `na`):
 
@@ -144,16 +145,23 @@ counts always give the same sample.
 Then `overall` (`pass`/`fail`), `notes` (required for a fail), `reviewer` and `reviewed_on`
 (YYYY-MM-DD). `make qc-spotcheck ARGS="--check-review <path>/review.csv"` validates the filled
 file (every study present, every figure unchanged by sha256, valid values) and exits 0 = complete
-and all pass, 1 = complete with fails, 2 = incomplete.
+and all pass, 1 = complete with a failed study (marked by the reviewer, or an automated check
+failed, or a selected study could not be drawn), 2 = incomplete. It reads the file as a
+spreadsheet saves it (byte-order mark, `;` delimiter, capitals, `N/A`); keep `reviewed_on` as
+text so the date stays YYYY-MM-DD.
 
 **Automated checks.** The upper row is re-derived from the raw MHA with the pipeline's own
-functions (hard rule 8), which gives four consistency checks per study, shown in the report and
+functions (hard rule 8), which gives five consistency checks per study, shown in the report and
 stored in the manifest: `crop_grid` (the crop box on the re-derived grid has the stored image's
-geometry), `gland_mask` (stored crop mask = re-derived mask), `gland_fraction_outside`
+geometry), `crop_centre` (a box centred on the re-derived gland centroid starts where the sidecar
+says), `gland_mask` (stored crop mask = re-derived mask), `gland_fraction_outside`
 (recomputed = sidecar) and `neutral_fill` (every ADC/HBV voxel outside the DWI field of view is
 exactly 0; filled share = sidecar). Outputs are also re-verified against their sidecar hashes
-before drawing. The command exits 1 if any automated check fails. They support the visual
-review; they do not replace it. `--crop-only` skips the raw images (no upper row, no checks).
+before drawing. The command exits 1 if any automated check fails or a selected study could not
+be drawn (it is listed under `not_drawn`; the others are still drawn). The checks support the
+visual review; they do not replace it. `--crop-only` skips the raw images (no upper row, no
+checks). Every report goes to a new, empty folder, and a folder inside the repository is
+refused (hard rule 1).
 
 **Guards.** Only keys in the committed development folds are accepted. Fold-4 keys are refused
 outright, even after the unlock (post-unlock figures are an SAP matter, not this tool), and so

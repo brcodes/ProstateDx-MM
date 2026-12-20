@@ -27,7 +27,7 @@ Guards (CLAUDE.md hard rules 2-4):
 
 The upper row of each figure is re-derived from the raw MHA with the pipeline's own functions
 (same resampling, same crop box, same DWI field-of-view mask: hard rule 8), which also gives
-four automated consistency checks per study. The checks support the visual review; they do not
+five automated consistency checks per study. The checks support the visual review; they do not
 replace it.
 """
 
@@ -52,6 +52,7 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import SimpleITK as sitk
+from matplotlib import patheffects
 from matplotlib.patches import Rectangle
 
 from prostatedx.data.manifests import data_root, load_sources
@@ -69,7 +70,7 @@ from prostatedx.preprocess.sidecar import (
     write_json_atomic,
 )
 from prostatedx.utils.logging import get_logger, log_fields
-from prostatedx.utils.test_lock import TestSetLockedError, locked_study_keys
+from prostatedx.utils.test_lock import REPO_ROOT, TestSetLockedError, locked_study_keys
 
 log = get_logger(__name__)
 
@@ -95,6 +96,9 @@ CHECKS: tuple[tuple[str, str], ...] = (
     ),
 )
 VERDICTS = ("pass", "fail", "na")
+#: Warnings with a sample group of their own; ``other`` = QC-passed studies with none of them.
+TARGETED = frozenset({Reason.CROP_TRUNCATES_GLAND, Reason.PARTIAL_DWI_COVERAGE, Reason.OBLIQUE_T2W})
+OUTPUT_NAMES = ("t2w", "adc", "hbv", "gland")
 REVIEW_COLUMNS = (
     "study_key",
     "group",
@@ -137,17 +141,21 @@ class SampleRule:
     2. ``partial_dwi``: the ``n_partial_dwi`` studies with ``PARTIAL_DWI_COVERAGE`` and the
        lowest ADC/HBV coverage of the gland (worst first; deterministic).
     3. ``oblique``: ``n_oblique`` studies with ``OBLIQUE_T2W``, drawn at random.
-    4. ``clean``: ``n_clean`` studies with no warning at all, drawn at random.
+    4. ``other``: ``n_other`` studies with none of the three warnings above, drawn at random.
+       Studies whose only warnings are of another kind (thick slices, converted ADC units,
+       low-b HBV) belong here, so every QC-passed study can be drawn.
 
-    Random draws use ``numpy.random.default_rng([seed, group number])`` over the sorted study
-    keys, without replacement, so a draw depends only on the seed, the group and the QC table.
-    Ties in the "worst first" groups are broken by study key.
+    Random draws use ``numpy.random.default_rng([seed, group number])`` over the sorted keys
+    still available to that group, without replacement. A draw therefore depends on the seed,
+    the QC table and what the earlier groups and ``--keys`` took; all of these are in
+    ``manifest.json``, so a run can be repeated exactly. Ties in the "worst first" groups are
+    broken by study key; a study with no recorded value is ranked last.
     """
 
     n_truncated: int = 12
     n_partial_dwi: int = 8
     n_oblique: int = 6
-    n_clean: int = 12
+    n_other: int = 12
     seed: int = DEFAULT_SEED
 
 
@@ -205,6 +213,10 @@ def _warnings(row: Mapping[str, str]) -> list[str]:
     return [w for w in row.get("warnings", "").split(";") if w]
 
 
+def _passed(row: Mapping[str, str]) -> bool:
+    return str(row.get("passed", "")).strip().lower() == "true"
+
+
 def _num(row: Mapping[str, str], col: str) -> float | None:
     try:
         return float(row.get(col, ""))
@@ -235,7 +247,7 @@ def select_sample(
     dev = _dev_keys() if dev_keys is None else dev_keys
     require_dev_keys((r["study_key"] for r in rows), dev)
     by_key = {r["study_key"]: r for r in rows}
-    passed = {k: r for k, r in by_key.items() if r.get("passed") == "True"}
+    passed = {k: r for k, r in by_key.items() if _passed(r)}
     chosen: list[Selection] = []
     taken: set[str] = set()
 
@@ -268,24 +280,29 @@ def select_sample(
         rng = np.random.default_rng([rule.seed, group_no])
         return sorted(str(k) for k in rng.choice(np.asarray(keys), size=n, replace=False))
 
+    inf = float("inf")
     trunc = flagged(Reason.CROP_TRUNCATES_GLAND)
     take(
         "truncated",
         worst(
-            trunc, rule.n_truncated, lambda k: -(_num(passed[k], "gland_fraction_outside") or 0.0)
+            trunc, rule.n_truncated, lambda k: -(_num(passed[k], "gland_fraction_outside") or -inf)
         ),
         lambda k: (
             f"CROP_TRUNCATES_GLAND, among the {rule.n_truncated} largest gland_fraction_outside "
-            f"of {len(trunc)} ({passed[k].get('gland_fraction_outside', '')})"
+            f"of {len(trunc)} available ({passed[k].get('gland_fraction_outside', '')})"
         ),
     )
     partial = flagged(Reason.PARTIAL_DWI_COVERAGE)
     take(
         "partial_dwi",
-        worst(partial, rule.n_partial_dwi, lambda k: _min_coverage(passed[k]) or 0.0),
+        worst(
+            partial,
+            rule.n_partial_dwi,
+            lambda k: inf if _min_coverage(passed[k]) is None else _min_coverage(passed[k]),
+        ),
         lambda k: (
             f"PARTIAL_DWI_COVERAGE, among the {rule.n_partial_dwi} lowest gland coverage of "
-            f"{len(partial)} ({_min_coverage(passed[k])})"
+            f"{len(partial)} available ({_min_coverage(passed[k])})"
         ),
     )
     oblique = flagged(Reason.OBLIQUE_T2W)
@@ -294,16 +311,18 @@ def select_sample(
         draw(oblique, rule.n_oblique, 3),
         lambda k: (
             f"OBLIQUE_T2W, random {min(rule.n_oblique, len(oblique))} of {len(oblique)} "
-            f"(seed {rule.seed})"
+            f"available (seed {rule.seed})"
         ),
     )
-    clean = sorted(k for k, r in passed.items() if not _warnings(r) and k not in taken)
+    other = sorted(
+        k for k, r in passed.items() if not TARGETED & set(_warnings(r)) and k not in taken
+    )
     take(
-        "clean",
-        draw(clean, rule.n_clean, 4),
+        "other",
+        draw(other, rule.n_other, 4),
         lambda k: (
-            f"no warnings, random {min(rule.n_clean, len(clean))} of {len(clean)} "
-            f"(seed {rule.seed})"
+            f"none of the targeted warnings, random {min(rule.n_other, len(other))} of "
+            f"{len(other)} available (seed {rule.seed})"
         ),
     )
     return chosen
@@ -350,9 +369,13 @@ def load_crop(pre_dir: Path, key: str, cfg: PreprocessConfig) -> StudyView:
     side = json.loads((pre_dir / f"{key}.json").read_text()) if ok else {}
     if not ok or not side.get("qc", {}).get("passed", False):
         raise ValueError(f"{key}: preprocessed output is not usable ({why})")
-    if "gland" not in side.get("files", {}):
+    files = side.get("files", {})
+    if "gland" not in files:
         raise ValueError(f"{key}: no gland mask was written (centre crop); nothing to check")
-    imgs = {n: _read(pre_dir / rec["file"]) for n, rec in side["files"].items()}
+    for name in OUTPUT_NAMES:  # images and the whole-gland mask only: nothing else is opened
+        if files[name]["file"] != f"{key}_{name}.nii.gz":
+            raise ValueError(f"{key}: unexpected output file name {files[name]['file']!r}")
+    imgs = {name: _read(pre_dir / files[name]["file"]) for name in OUTPUT_NAMES}
     t2w = imgs["t2w"]
     sx, sy, sz = t2w.GetSpacing()
     start = side["crop"]["start_index_xyz"]
@@ -373,10 +396,12 @@ def add_context(
     """Re-derive the full resampled T2W grid, gland mask and DWI fill masks from the raw MHA.
 
     Uses the pipeline's own functions in the pipeline's order (hard rule 8) and fills
-    ``view.checks`` with four automated consistency checks between this re-derivation and the
+    ``view.checks`` with five automated consistency checks between this re-derivation and the
     stored output:
 
     * ``crop_grid``: the crop box on the re-derived grid has the stored image's geometry;
+    * ``crop_centre``: a box centred on the re-derived gland centroid starts where the sidecar
+      says the crop starts;
     * ``gland_mask``: the stored crop-grid gland mask equals the re-derived one;
     * ``gland_fraction_outside``: recomputed value equals the sidecar's;
     * ``neutral_fill``: every ADC/HBV voxel outside the DWI field of view is exactly 0, and the
@@ -406,11 +431,18 @@ def add_context(
         and ref.GetSize() == stored.GetSize()
         and np.allclose(ref.GetOrigin(), stored.GetOrigin(), atol=1e-3)
         and np.allclose(ref.GetSpacing(), stored.GetSpacing(), atol=1e-5)
-        and np.allclose(ref.GetDirection(), stored.GetDirection(), atol=1e-5)
+        and np.allclose(ref.GetDirection(), stored.GetDirection(), atol=1e-4)  # NIfTI round trip
     )
     view.checks["crop_grid"] = {
         "ok": bool(same_grid),
         "detail": f"re-derived grid {list(grid.GetSize())}, crop start {list(start)}",
+    }
+    centre = geo.centroid_physical(gland_rs)
+    expected = None if centre is None else geo.crop_start_for_center(grid, centre, crop)
+    view.checks["crop_centre"] = {
+        "ok": expected == start,
+        "detail": f"gland-centred start {None if expected is None else list(expected)}, "
+        f"sidecar {list(start)}",
     }
     re_gland = sitk.GetArrayFromImage(geo.crop_at(gland_rs, start, crop)) > 0
     n_diff = (
@@ -474,7 +506,12 @@ def _outline(ax: Any, mask: np.ndarray, color: str, **kw: Any) -> None:
 
 def _letters(ax: Any, horizontal: tuple[str, str], vertical: tuple[str, str]) -> None:
     """Orientation letters: ``horizontal`` = (left, right), ``vertical`` = (top, bottom)."""
-    kw = {"color": "white", "fontsize": 8, "transform": ax.transAxes, "alpha": 0.9}
+    kw = {
+        "color": "white",
+        "fontsize": 8,
+        "transform": ax.transAxes,
+        "path_effects": [patheffects.withStroke(linewidth=2, foreground="black")],
+    }
     ax.text(0.015, 0.5, horizontal[0], ha="left", va="center", **kw)
     ax.text(0.985, 0.5, horizontal[1], ha="right", va="center", **kw)
     ax.text(0.5, 0.985, vertical[0], ha="center", va="top", **kw)
@@ -585,7 +622,9 @@ def render_study(
         )
         for s in view.channels
     }
-    hbv_floor = float(np.percentile(view.channels["hbv"], 90.0))
+    hbv = view.channels["hbv"]
+    hbv_real = hbv[~view.fill["hbv"]] if view.fill is not None and "hbv" in view.fill else hbv
+    hbv_floor = float(np.percentile(hbv_real if hbv_real.size else hbv, 90.0))
     h_letters, v_letters = axis_letters(view.direction, 0), axis_letters(view.direction, 1)
     for r, z in enumerate(slices, start=1 if has_ctx else 0):
         g = view.gland[z]
@@ -597,9 +636,9 @@ def render_study(
                 view.channels[base][z], cmap="gray", vmin=lo, vmax=hi, interpolation="nearest"
             )
             if name == "fusion":
-                hbv = view.channels["hbv"][z]
+                hbv_z = hbv[z]
                 ax.imshow(
-                    np.ma.masked_less(hbv, hbv_floor),
+                    np.ma.masked_less(hbv_z, hbv_floor),
                     cmap="autumn",
                     alpha=0.45,
                     vmin=hbv_floor,
@@ -751,9 +790,10 @@ def write_html(
         f"{_e(manifest['rule']['n_truncated'])} largest <code>gland_fraction_outside</code> among "
         f"CROP_TRUNCATES_GLAND; {_e(manifest['rule']['n_partial_dwi'])} lowest gland coverage "
         f"among PARTIAL_DWI_COVERAGE; {_e(manifest['rule']['n_oblique'])} random OBLIQUE_T2W; "
-        f"{_e(manifest['rule']['n_clean'])} random with no warnings; plus any requested keys. "
-        "Random draws: <code>numpy.random.default_rng([seed, group number])</code> over sorted "
-        "keys.</p>",
+        f"{_e(manifest['rule']['n_other'])} random with none of these three warnings; plus any "
+        "requested keys. A study taken by an earlier group is not drawn again. Random draws: "
+        "<code>numpy.random.default_rng([seed, group number])</code> over the sorted keys still "
+        "available.</p>",
         "<h2>Studies</h2><table><tr><th>#</th><th>Study</th><th>Group</th><th>Warnings</th>"
         "<th>Gland outside crop</th><th>Min DWI coverage</th><th>Crop filled</th>"
         "<th>Automated checks</th></tr>",
@@ -770,6 +810,13 @@ def write_html(
             f"<td class='{cls[a]}'>{_e(a)}</td></tr>"
         )
     parts.append("</table>")
+    if manifest.get("not_drawn"):
+        parts.append("<p class='bad'>Selected but not drawn (not in review.csv):</p><ul>")
+        parts += [
+            f"<li><code>{_e(d['study_key'])}</code> [{_e(d['group'])}]: {_e(d['error'])}</li>"
+            for d in manifest["not_drawn"]
+        ]
+        parts.append("</ul>")
     for i, r in enumerate(rows, 1):
         v = by_key[r["study_key"]]
         parts.append(
@@ -818,8 +865,13 @@ def run_spotcheck(
     rule = rule or SampleRule()
     if only_requested:
         rule = SampleRule(0, 0, 0, 0, rule.seed)
-    if (out_dir / "review.csv").exists():
-        raise FileExistsError(f"{out_dir} already holds a review.csv; use a new folder")
+    if out_dir.resolve().is_relative_to(REPO_ROOT.resolve()):
+        raise ValueError(
+            f"{out_dir} is inside the repository: figures are derived image data and must stay "
+            "out of git (hard rule 1); write under $PROSTATEDX_DATA"
+        )
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise FileExistsError(f"{out_dir} is not empty; use a new folder for every report")
     table = pre_dir / "qc_table.csv"
     dev = _dev_keys()
     rows = read_qc_table(table, dev)
@@ -830,11 +882,22 @@ def run_spotcheck(
     out_dir.mkdir(parents=True, exist_ok=True)
     views: list[StudyView] = []
     review: list[dict[str, str]] = []
+    drawn: list[Selection] = []
+    not_drawn: list[dict[str, str]] = []
     for n, sel in enumerate(chosen, 1):
-        view = load_crop(pre_dir, sel.key, cfg)
-        if images_dir is not None and gland_dir is not None:
-            add_context(view, pre_dir, images_dir, gland_dir, cfg)
-        image = render_study(view, sel, out_dir / "studies" / f"{sel.key}.png", cfg, n_slices)
+        try:
+            view = load_crop(pre_dir, sel.key, cfg)
+            if images_dir is not None and gland_dir is not None:
+                add_context(view, pre_dir, images_dir, gland_dir, cfg)
+            image = render_study(view, sel, out_dir / "studies" / f"{sel.key}.png", cfg, n_slices)
+        except TestSetLockedError:
+            raise
+        except (ValueError, RuntimeError, OSError) as e:
+            # one unreadable study must not lose the report; it is listed and fails the run
+            not_drawn.append({"study_key": sel.key, "group": sel.group, "error": str(e)[:300]})
+            log.error("spot-check study not drawn", extra=log_fields(study=sel.key, n=n))
+            continue
+        drawn.append(sel)
         review.append(review_row(view, sel, image, out_dir))
         # the report needs the sidecar and checks, not the arrays
         view.channels, view.context_t2w, view.context_gland, view.fill = {}, None, None, None
@@ -861,7 +924,8 @@ def run_spotcheck(
             "n_dev_rows": len(rows),
             "n_dev_passed": sum(1 for r in rows if r.get("passed") == "True"),
         },
-        "groups": dict(Counter(s.group for s in chosen)),
+        "groups": dict(Counter(s.group for s in drawn)),
+        "not_drawn": not_drawn,
         "automated_checks": dict(Counter(r["automated_checks"] for r in review)),
         "container_review_path": str(out_dir / "review.csv"),
         "studies": [
@@ -874,45 +938,80 @@ def run_spotcheck(
                 "output_sha256": {k: f["sha256"] for k, f in v.sidecar["files"].items()},
                 "checks": v.checks,
             }
-            for v, s, r in zip(views, chosen, review, strict=True)
+            for v, s, r in zip(views, drawn, review, strict=True)
         ],
     }
-    write_review_csv(out_dir / "review.csv", review)
-    write_html(out_dir / "index.html", manifest, views, review)
+    # the review template is written last: its presence means the report is complete
     write_json_atomic(out_dir / "manifest.json", manifest)
+    write_html(out_dir / "index.html", manifest, views, review)
+    write_review_csv(out_dir / "review.csv", review)
     return manifest
 
 
 # --------------------------------------------------------------------------- review check
 
 
+def read_review_csv(path: Path) -> list[dict[str, str]]:
+    """Rows of a filled-in ``review.csv`` as a spreadsheet may have saved it.
+
+    Tolerates a UTF-8 byte-order mark, a legacy single-byte encoding, ``;`` or tab as the
+    delimiter, padded or capitalised header names and empty trailing rows.
+    """
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace")
+    header = text.split("\n", 1)[0]
+    delimiter = max(",;\t", key=header.count)
+    rows = []
+    for raw in csv.DictReader(text.splitlines(), delimiter=delimiter):
+        row = {
+            (k or "").strip().lower(): (v or "").strip()
+            for k, v in raw.items()
+            if isinstance(v, str | None)
+        }
+        if any(row.values()):
+            rows.append(row)
+    return rows
+
+
+def _verdict(value: str) -> str:
+    v = value.strip().lower()
+    return "na" if v in ("n/a", "n.a.", "not applicable") else v
+
+
 def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     """Validate a filled-in ``review.csv`` against its ``manifest.json`` and figures.
 
     Complete means: exactly the manifest's studies, every figure unchanged (sha256), every
-    check ``pass``/``fail``/``na``, ``overall`` ``pass``/``fail``, a reviewer, an ISO date, and a
-    note on every row with a fail. Writes ``review_summary.json`` next to the CSV and returns
-    ``(exit code, summary)``: 0 = complete and all pass, 1 = complete with fails, 2 = incomplete
-    or inconsistent.
+    check ``pass``/``fail``/``na``, ``overall`` ``pass``/``fail``, a reviewer, a YYYY-MM-DD date,
+    and a note on every row with a fail. Writes ``review_summary.json`` next to the CSV and
+    returns ``(exit code, summary)``: 0 = complete and all pass, 1 = complete with a failed
+    study (by the reviewer or by an automated check), 2 = incomplete or inconsistent.
     """
     folder = review_csv.parent
     manifest = json.loads((folder / "manifest.json").read_text())
     expected = {s["study_key"]: s for s in manifest["studies"]}
     require_dev_keys(expected)
-    with review_csv.open(newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_review_csv(review_csv)
     problems: list[str] = []
-    keys = [r.get("study_key", "") for r in rows]
-    if sorted(keys) != sorted(expected):
-        problems.append("the rows are not exactly the studies of manifest.json")
-    failed: list[str] = []
+    seen = Counter(r.get("study_key", "") for r in rows)
+    for label, keys in (
+        ("missing from the review", sorted(set(expected) - set(seen))),
+        ("not in manifest.json", sorted(set(seen) - set(expected))),
+        ("listed more than once", sorted(k for k, n in seen.items() if n > 1)),
+    ):
+        if keys:
+            problems.append(f"studies {label}: {', '.join(keys[:10])}")
+    failed: set[str] = set()
     counts: dict[str, Counter[str]] = {name: Counter() for name, _ in CHECKS}
     for r in rows:
         key = r.get("study_key", "")
         if key not in expected:
             continue
-        vals = {name: (r.get(name) or "").strip().lower() for name, _ in CHECKS}
-        overall = (r.get("overall") or "").strip().lower()
+        vals = {name: _verdict(r.get(name, "")) for name, _ in CHECKS}
+        overall = r.get("overall", "").lower()
         for name, v in vals.items():
             if v not in VERDICTS:
                 problems.append(f"{key}: {name} is '{v}', expected pass, fail or na")
@@ -922,20 +1021,29 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
             problems.append(f"{key}: overall is '{overall}', expected pass or fail")
         if overall == "pass" and "fail" in vals.values():
             problems.append(f"{key}: overall is pass but a check is fail")
-        if not (r.get("reviewer") or "").strip():
+        if not r.get("reviewer", ""):
             problems.append(f"{key}: no reviewer")
+        when = r.get("reviewed_on", "")
         try:
-            datetime.strptime((r.get("reviewed_on") or "").strip(), "%Y-%m-%d")
+            datetime.strptime(when, "%Y-%m-%d")
         except ValueError:
-            problems.append(f"{key}: reviewed_on is not a YYYY-MM-DD date")
-        any_fail = overall == "fail" or "fail" in vals.values()
-        if any_fail:
-            failed.append(key)
-            if not (r.get("notes") or "").strip():
+            problems.append(
+                f"{key}: reviewed_on is '{when}', expected YYYY-MM-DD (a spreadsheet may have "
+                "reformatted it: format the column as text)"
+            )
+        if overall == "fail" or "fail" in vals.values():
+            failed.add(key)
+            if not r.get("notes", ""):
                 problems.append(f"{key}: a fail needs a note")
         image = folder / expected[key]["image_file"]
         if not image.exists() or file_sha256(image) != expected[key]["image_sha256"]:
             problems.append(f"{key}: figure is missing or changed since the report was made")
+    # a failed automated check, or a selected study that could not be drawn, is a failure
+    # whatever the reviewer entered
+    auto_failed = sorted(
+        k for k, s in expected.items() if any(not c["ok"] for c in s.get("checks", {}).values())
+    )
+    not_drawn = sorted(d["study_key"] for d in manifest.get("not_drawn", []))
     complete = not problems
     summary = {
         "schema": SCHEMA,
@@ -947,12 +1055,15 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "complete": complete,
         "n_failed": len(failed),
         "failed": sorted(failed),
+        "automated_failed": auto_failed,
+        "not_drawn": not_drawn,
         "by_check": {name: dict(c) for name, c in counts.items()},
-        "reviewers": sorted({(r.get("reviewer") or "").strip() for r in rows} - {""}),
+        "reviewers": sorted({r.get("reviewer", "") for r in rows} - {""}),
         "problems": problems,
     }
     write_json_atomic(folder / "review_summary.json", summary)
-    code = EXIT_INCOMPLETE if not complete else EXIT_FAILED if failed else EXIT_OK
+    any_failed = bool(failed or auto_failed or not_drawn)
+    code = EXIT_INCOMPLETE if not complete else EXIT_FAILED if any_failed else EXIT_OK
     return code, summary
 
 
@@ -977,7 +1088,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--n-truncated", type=int, default=d.n_truncated)
     ap.add_argument("--n-partial-dwi", type=int, default=d.n_partial_dwi)
     ap.add_argument("--n-oblique", type=int, default=d.n_oblique)
-    ap.add_argument("--n-clean", type=int, default=d.n_clean)
+    ap.add_argument("--n-other", type=int, default=d.n_other)
     ap.add_argument("--slices", type=int, default=4, help="crop slices drawn per study")
     ap.add_argument(
         "--crop-only",
@@ -990,12 +1101,18 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.check_review is not None:
-        code, summary = check_review(args.check_review)
+        try:
+            code, summary = check_review(args.check_review)
+        except (OSError, ValueError, KeyError) as e:  # TestSetLockedError is an OSError
+            sys.stderr.write(f"review not checked: {type(e).__name__}: {e}\n")
+            return EXIT_INCOMPLETE
         for p in summary["problems"]:
             sys.stdout.write(f"PROBLEM  {p}\n")
         sys.stdout.write(
             f"{summary['n_studies']} studies, complete: {summary['complete']}, "
-            f"failed: {summary['n_failed']} {summary['failed']}\n"
+            f"failed by reviewer: {summary['n_failed']} {summary['failed']}, "
+            f"failed automated checks: {summary['automated_failed']}, "
+            f"not drawn: {summary['not_drawn']}\n"
             f"summary: {args.check_review.parent / 'review_summary.json'}\n"
         )
         return code
@@ -1014,7 +1131,7 @@ def main(argv: list[str] | None = None) -> int:
         glands = args.gland_dir or root / sources["picai_labels"]["local_dir"] / GLAND_SUBDIR
     run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
     out = args.out_dir or root / "qc_review" / f"v{cfg.version}" / run_id
-    rule = SampleRule(args.n_truncated, args.n_partial_dwi, args.n_oblique, args.n_clean, args.seed)
+    rule = SampleRule(args.n_truncated, args.n_partial_dwi, args.n_oblique, args.n_other, args.seed)
     try:
         manifest = run_spotcheck(
             pre,
@@ -1035,7 +1152,10 @@ def main(argv: list[str] | None = None) -> int:
         f"automated checks: {manifest['automated_checks']}\n"
         f"report:  {out / 'index.html'}\nreview:  {out / 'review.csv'}\n"
     )
-    return EXIT_FAILED if manifest["automated_checks"].get("fail") else EXIT_OK
+    for d in manifest["not_drawn"]:
+        sys.stdout.write(f"NOT DRAWN  {d['study_key']}: {d['error']}\n")
+    bad = manifest["automated_checks"].get("fail") or manifest["not_drawn"]
+    return EXIT_FAILED if bad else EXIT_OK
 
 
 if __name__ == "__main__":
