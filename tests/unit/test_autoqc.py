@@ -167,6 +167,7 @@ def test_gland_adc_flag_does_not_depend_on_fluid_share() -> None:
     assert aq.flags_for({**base, "gland_adc_median": None}, THR) == []
 
 
+@pytest.mark.skipif(not (aq.REPO_ROOT / "docs").is_dir(), reason="docs/ not present (Docker image)")
 def test_docs_list_exactly_the_flags_the_code_raises() -> None:
     text = (aq.REPO_ROOT / "docs" / "PREPROCESSING.md").read_text()
     section = text[
