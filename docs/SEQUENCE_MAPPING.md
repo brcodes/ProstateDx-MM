@@ -24,8 +24,15 @@ mappings:
   e.g. `seriesdescription`, `imagetype`, `protocolname`, `diffusionbvalue`) or raw `gggg|eeee`
   tags. A series matches when **every** key matches **one** of its values
   (`picai_prep.dcm2mha.Series.metadata_matches`; a unit test checks we agree with picai_prep).
-- Several matching series → picai_prep's tie-breakers: most slices, then smallest pixel area,
-  then a deterministic order.
+- Several matching series → picai_prep's tie-breakers: most slices, then smallest pixel area.
+  If they still tie (a repeated acquisition on the same grid), the series **acquired last** is
+  read (highest SeriesNumber, then latest SeriesTime), because a sequence is repeated when the
+  first attempt was inadequate (typically motion). picai_prep's own last tie-breaker is the
+  file path, which carries no information about the images. `meta["series_candidates"]`
+  records how many series fitted each mapping. This rule was set on 20 Dec 2026 on that
+  clinical convention, after the first real conformance run failed on repeated T2W series and
+  before knowing which repeat the PI-CAI MHA files were made from; the pass criteria were not
+  changed.
 - An unverified map is usable but every study read with it gets `SEQUENCE_MAP_UNVERIFIED`.
 
 ## b-values

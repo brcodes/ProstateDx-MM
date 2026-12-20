@@ -17,8 +17,10 @@ Keys inside a mapping are picai_prep metadata names (lower-case DICOM keywords f
 ``picai_prep.utilities.dicom_tags``, e.g. ``seriesdescription``, ``imagetype``,
 ``diffusionbvalue``) or raw ``gggg|eeee`` tags. A series matches a mapping when every key
 matches one of its allowed values (picai_prep ``Series.metadata_matches``). When several series
-match, picai_prep's tie-breakers pick one: most slices, then smallest in-plane pixel area, then
-a deterministic order.
+match, picai_prep's tie-breakers pick one: most slices, then smallest in-plane pixel area. Its
+last tie-breaker is the file path, which says nothing about the images; ours is the series
+acquired last (a sequence is repeated when the first attempt was inadequate, e.g. motion), see
+:func:`rank_series`.
 """
 
 from __future__ import annotations
@@ -160,16 +162,20 @@ class _Candidate(Protocol):
     @property
     def pixel_area_mm2(self) -> float: ...
     @property
+    def acquisition_order(self) -> tuple[int, str]: ...
+    @property
     def sort_key(self) -> str: ...
 
 
-def select_series[T: _Candidate](candidates: Sequence[T], seq_map: SequenceMap) -> dict[str, T]:
-    """Pick at most one series per mapping, with picai_prep's tie-breakers.
+def rank_series[T: _Candidate](candidates: Sequence[T], seq_map: SequenceMap) -> dict[str, list[T]]:
+    """Every series matching each mapping, best first.
 
-    Tie-breakers (``Dicom2MHACase.resolve_duplicates``): most files (slices), then smallest
-    in-plane pixel area (finest resolution), then a deterministic key.
+    Order: most files (slices), then smallest in-plane pixel area (finest resolution), as in
+    picai_prep's ``Dicom2MHACase.resolve_duplicates``; then the series acquired last
+    (``acquisition_order``: SeriesNumber, then SeriesTime), because a repeated acquisition
+    replaces the one before it; then a deterministic key.
     """
-    chosen: dict[str, T] = {}
+    ranked: dict[str, list[T]] = {}
     for name, mapping in seq_map.mappings.items():
         hits = [
             c
@@ -177,6 +183,13 @@ def select_series[T: _Candidate](candidates: Sequence[T], seq_map: SequenceMap) 
             if metadata_matches(c.metadata, mapping, seq_map.values_match_func)
         ]
         if hits:
-            hits.sort(key=lambda c: (-c.n_files, c.pixel_area_mm2, c.sort_key))
-            chosen[name] = hits[0]
-    return chosen
+            hits.sort(key=lambda c: c.sort_key)
+            hits.sort(key=lambda c: c.acquisition_order, reverse=True)  # stable: later first
+            hits.sort(key=lambda c: (-c.n_files, c.pixel_area_mm2))
+            ranked[name] = hits
+    return ranked
+
+
+def select_series[T: _Candidate](candidates: Sequence[T], seq_map: SequenceMap) -> dict[str, T]:
+    """Pick at most one series per mapping: the first of :func:`rank_series`."""
+    return {name: hits[0] for name, hits in rank_series(candidates, seq_map).items()}

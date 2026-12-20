@@ -45,7 +45,7 @@ import json
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -341,6 +341,7 @@ def check_study(
         raw = load_dicom_study(dicom_dir, seq_map)
         res["io_issues"] = list(raw.meta.get("io_issues", []))
         res["hbv_source"] = raw.meta.get("hbv_source", "")
+        res["series_candidates"] = dict(raw.meta.get("series_candidates", {}))
         res["hbv_b_value"] = raw.meta.get("hbv_b_value")
         if raw.t2w is None:
             return {**res, "status": "no_t2w"}
@@ -382,6 +383,11 @@ def _scrub(text: str) -> str:
 def study_dirs(dicom_root: Path) -> list[Path]:
     """ProstateX study folders (``<PatientID>/<StudyInstanceUID>``), sorted."""
     return sorted(p for p in dicom_root.glob("*/*") if p.is_dir())
+
+
+def _has_repeats(result: Mapping[str, Any]) -> bool:
+    """More than one series fitted a mapping, so the tie-breakers chose (rank_series)."""
+    return any(n > 1 for n in result.get("series_candidates", {}).values())
 
 
 def summarize(
@@ -447,6 +453,8 @@ def summarize(
         "n_both_rejected_by_qc": len(rejected),
         "n_failed": len(failed),
         "n_with_io_issues": sum(1 for r in results if r.get("io_issues")),
+        "n_with_repeated_series": sum(1 for r in results if _has_repeats(r)),
+        "n_failed_with_repeated_series": sum(1 for r in failed if _has_repeats(r)),
         "crop_counts": dict(crops),
         "worst_grid_delta": {
             k: worst(compared, "raw", "t2w", "grid_delta", k)
