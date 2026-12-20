@@ -157,6 +157,7 @@ def test_a_fault_in_the_repeat_diagnostic_does_not_change_the_verdict(
         "n_without_diagnostic": 1,
         "n_reader_selected_the_mha_series": 0,
         "mha_series_position": {},
+        "pick_rules": {"n_decidable": 0, "agrees": dict.fromkeys(conf.PICK_RULES, 0)},
     }
 
 
@@ -212,6 +213,35 @@ def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path
     assert r["status"] == "unmatched" and "raw" not in r
     assert r["other_t2w_repeats_matching_a_dev_study"] == 1
     assert rep["summary"]["n_unmatched_with_another_repeat_matching"] == 1
+
+
+def _row(order: int, number: int, hit: bool, n: int = 20, area: float = 0.25) -> dict[str, object]:
+    return {
+        "order": order,
+        "series_number": number,
+        "matches_mha": hit,
+        "n_files": n,
+        "pixel_area_mm2": area,
+        "selected": False,
+    }
+
+
+def test_pick_rules_are_scored_only_on_decidable_studies() -> None:
+    rows = [
+        [_row(0, 9, True), _row(1, 10, False)],  # first acquired; "10" < "9" as text
+        [_row(0, 3, False), _row(1, 4, True, n=24)],  # more slices wins under picai rules
+        [_row(0, 3, True), _row(1, 4, True)],  # both match: not decidable
+        [{**_row(0, 3, True), "order": None}, _row(1, 4, False)],  # order unknown
+    ]
+    out = conf._rule_agreement(rows)
+    assert out["n_decidable"] == 2
+    assert out["agrees"] == {
+        "first_acquired": 1,
+        "last_acquired": 1,
+        "picai_tiebreaks_then_first": 2,
+        "picai_tiebreaks_then_last": 1,
+        "picai_tiebreaks_then_series_number_as_text": 1,
+    }
 
 
 def test_dicom_time_differences() -> None:

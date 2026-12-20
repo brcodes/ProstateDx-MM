@@ -20,8 +20,8 @@ Reproducibility and integrity:
   match (like the Zenodo md5 pins). Per-file md5s are kept locally in
   ``$PROSTATEDX_DATA/prostatex/files_md5.json``.
 
-Fold-4 caveat: there is no public ProstateX -> PI-CAI ID map, so some fetched cases are
-probably PI-CAI fold-4 studies in DICOM form. Conformance matching may only look at
+Fold-4 caveat: by picai_labels' ``additional_resources/ProstateX-mapping.json`` (328 studies),
+61 fetched studies are PI-CAI fold-4 studies in DICOM form. Conformance matching may only look at
 development-fold MHA studies; unmatched ProstateX cases are excluded from every quantitative
 use (docs/SEQUENCE_MAPPING.md).
 

@@ -12,8 +12,11 @@ What is compared, per ProstateX study (``python -m prostatedx.io.conformance``, 
    as the service does.
 2. **Match** it to a PI-CAI study by T2W geometry (size, spacing, origin within 0.05 mm,
    direction; deliberately looser than the conformance tolerance in step 3, so a reader that
-   is slightly off is compared and fails, not silently dropped as "no match"). There is
-   no public ProstateX -> PI-CAI ID map. The candidates are **development-fold (0-3) studies
+   is slightly off is compared and fails, not silently dropped as "no match").
+   picai_labels does publish a ProstateX -> PI-CAI map
+   (``additional_resources/ProstateX-mapping.json``, 328 studies: 267 development, 61 fold 4;
+   found 20 Dec 2026), but matching does not use it yet. The candidates are
+   **development-fold (0-3) studies
    only**: fold-4 keys are refused outright, whatever the unlock state, and only their T2W
    file *headers* of development studies are read to build the index. A ProstateX study with
    no development-fold match (it may be a fold-4 study, or not in PI-CAI) is counted as
@@ -449,6 +452,8 @@ def compare_t2w_repeats(
             "order": at if known else None,
             "seconds_after_first": None if t is None or t0 is None else round(t - t0, 1),
             "n_files": cand.n_files,
+            "pixel_area_mm2": round(cand.pixel_area_mm2, 6),
+            "series_number": cand.acquisition_order[0] if cand.acquisition_order[0] >= 0 else None,
             "image_type": cand.metadata.get("0008|0008", "").strip(),
         }
         try:
@@ -483,6 +488,46 @@ def _has_repeats(result: Mapping[str, Any]) -> bool:
     return any(n > 1 for n in result.get("series_candidates", {}).values())
 
 
+# Candidate rules for PI-CAI's choice among repeated T2W series, fixed on 20 Dec 2026 BEFORE the
+# diagnostic run that shows which series PI-CAI used (docs/SEQUENCE_MAPPING.md). Each maps the
+# per-series rows of one study to a sort key; the rule picks the smallest. A rule counts as
+# PI-CAI's only if it picks the MHA's series in every study with an unambiguous answer.
+def _picai_ties(c: Mapping[str, Any]) -> tuple[int, float]:
+    return (-int(c["n_files"]), float(c["pixel_area_mm2"]))
+
+
+PICK_RULES: dict[str, Callable[[Mapping[str, Any]], tuple[Any, ...]]] = {
+    "first_acquired": lambda c: (c["order"],),
+    "last_acquired": lambda c: (-c["order"],),
+    "picai_tiebreaks_then_first": lambda c: (*_picai_ties(c), c["order"]),
+    "picai_tiebreaks_then_last": lambda c: (*_picai_ties(c), -c["order"]),  # = our reader
+    # picai_prep's last tie-breaker is the series folder path as a string; if the folders
+    # started with the SeriesNumber, that is a lexicographic sort of the number (an assumption
+    # about how the files were laid out, not a known fact)
+    "picai_tiebreaks_then_series_number_as_text": lambda c: (
+        *_picai_ties(c),
+        str(c["series_number"]),
+    ),
+}
+
+
+def _rule_agreement(rows: Sequence[Sequence[Mapping[str, Any]]]) -> dict[str, Any]:
+    """For each rule in PICK_RULES: in how many studies it picks the series the MHA was made
+    from. Only studies where exactly one series matches the MHA and the acquisition order and
+    series numbers are known count (``n_decidable``)."""
+    usable = [
+        cands
+        for cands in rows
+        if sum(c["matches_mha"] for c in cands) == 1
+        and all(c["order"] is not None and c.get("series_number") is not None for c in cands)
+    ]
+    agree = {
+        name: sum(1 for cands in usable if min(cands, key=key)["matches_mha"])
+        for name, key in PICK_RULES.items()
+    }
+    return {"n_decidable": len(usable), "agrees": agree}
+
+
 def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Which repeated T2W series the MHA files were made from (diagnostic, not a pass check).
 
@@ -515,6 +560,7 @@ def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "n_without_diagnostic": lost,
         "n_reader_selected_the_mha_series": selected,
         "mha_series_position": dict(pos),
+        "pick_rules": _rule_agreement(rows),
     }
 
 

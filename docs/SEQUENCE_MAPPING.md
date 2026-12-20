@@ -39,6 +39,18 @@ mappings:
   serving convention; it is not claimed to reproduce PI-CAI's selection. The conformance
   report lists every repeated T2W series against the MHA (`t2w_repeats`: acquisition order,
   seconds after the first, ImageType, match), as a diagnostic that decides nothing.
+- **Looking for PI-CAI's rule (B's choice, 20 Dec 2026).** These candidate rules were fixed
+  before the diagnostic run that shows which repeat each PI-CAI MHA was made from; the report
+  scores each one (`summary.t2w_repeats.pick_rules`): first acquired; last acquired;
+  picai_prep's tie-breakers (most slices, then finest pixels) followed by first acquired, by
+  last acquired (the current reader), or by the SeriesNumber as text (what picai_prep's final
+  path tie-breaker gives if the series folders started with the SeriesNumber; that layout is
+  an assumption). A rule is adopted only if it picks PI-CAI's series in **every** decidable
+  study, because anything less is not the rule PI-CAI used; adopting it would also need a
+  reason that does not come from these data. If none qualifies, the choice between judging
+  conversion on PI-CAI's series and recording the failure goes back to B. The pass criteria
+  are not changed by any of this. Neither the ProstateX documentation nor the PI-CAI forum
+  threads checked on 20 Dec 2026 say how repeats were chosen.
 - An unverified map is usable but every study read with it gets `SEQUENCE_MAP_UNVERIFIED`.
 
 ## b-values
