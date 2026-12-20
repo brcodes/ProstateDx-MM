@@ -1,0 +1,438 @@
+"""Real-data conformance: ProstateX DICOM (serving path) vs PI-CAI MHA (training path).
+
+GATE 2 asks that "the parity and conformance tests pass, or differences are explained and
+bounded". The synthetic parity test proves the two readers agree on images we made ourselves;
+this module checks them on real scanner DICOM. ProstateX is a subset of PI-CAI, so the same
+acquisition exists as DICOM (IDC) and as the challenge's MHA conversion.
+
+What is compared, per ProstateX study (``python -m prostatedx.io.conformance``, or
+``make test-conformance``):
+
+1. **Read** the DICOM study through the site sequence map (:func:`load_dicom_study`), exactly
+   as the service does.
+2. **Match** it to a PI-CAI study by T2W geometry (size, spacing, origin, direction). There is
+   no public ProstateX -> PI-CAI ID map. The candidates are **development-fold (0-3) studies
+   only**: fold-4 keys are refused outright, whatever the unlock state, and only their T2W
+   file *headers* of development studies are read to build the index. A ProstateX study with
+   no development-fold match (it may be a fold-4 study, or not in PI-CAI) is counted as
+   ``unmatched`` and nothing else is computed on it.
+3. **Compare raw images**: geometry and voxel values of T2W, ADC and HBV.
+4. **Compare preprocessed tensors**: both go through the same
+   :func:`~prostatedx.preprocess.pipeline.preprocess_study` with the same Bosma22b gland mask;
+   QC verdict, crop position and the (3, z, y, x) tensor must agree.
+
+A study **conforms** when all of that agrees. One kind of difference is classified separately
+as **explained** rather than conforming: the two readers give grids that agree only to within
+the matching tolerance (DICOM text vs MHA binary geometry differ in the last digits), and
+nearest-neighbour resampling of the gland mask has exact ties when the spacing ratio is
+rational (e.g. 3.6 -> 3.0 mm), so a 1e-7 mm difference can move the mask centroid by a
+fraction of a voxel and the crop by one voxel. It counts as explained only if the crop moved by
+at most ``MAX_EXPLAINED_CROP_SHIFT`` voxels per axis **and** the tensors agree once the DICOM
+images are put on the MHA grid. Explained studies are reported separately and never hidden.
+
+Tolerances are fixed here, before the first real run (see the constants). The per-study report
+stays under ``$PROSTATEDX_DATA``; logs and the summary carry no patient identifiers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import SimpleITK as sitk
+
+from prostatedx.io.dicom import load_dicom_study
+from prostatedx.io.mha import read_gland_mask, read_picai_study, study_paths
+from prostatedx.io.sequence_map import SequenceMap, load_sequence_map
+from prostatedx.io.study import SEQUENCES, RawStudy
+from prostatedx.preprocess.config import PreprocessConfig
+from prostatedx.preprocess.pipeline import preprocess_study
+from prostatedx.preprocess.sidecar import code_version, write_json_atomic
+from prostatedx.utils.logging import get_logger, log_fields, safe_id
+from prostatedx.utils.test_lock import TestSetLockedError, locked_study_keys
+
+log = get_logger(__name__)
+
+# --- pre-specified tolerances (set 20 Dec 2026, before any real-data run) -------------------
+#: Matching a DICOM T2W to an MHA T2W: same size, and spacing / origin / direction within these.
+MATCH_SPACING_ATOL_MM = 1e-3
+MATCH_ORIGIN_ATOL_MM = 0.05
+MATCH_DIRECTION_ATOL = 1e-3
+#: Raw voxel values: largest absolute difference, as a fraction of the MHA image's robust
+#: intensity range (0.5-99.5 percentile). Both come from the same DICOM, so this should be 0;
+#: the tolerance only allows for float rounding in rescale slopes.
+VOXEL_REL_TOL = 1e-3
+#: Preprocessed (z-scored) tensors: largest absolute difference per channel. Same value as the
+#: synthetic train/serve parity test.
+TENSOR_ATOL = 1e-3
+#: Largest crop displacement (voxels per axis) that can be "explained" by sub-tolerance grid
+#: differences (see the module docstring); anything larger is a failure.
+MAX_EXPLAINED_CROP_SHIFT = 1
+#: Fewest compared studies for the run to count as evidence.
+MIN_COMPARED = 5
+#: Default number of ProstateX studies to try (sorted by folder name; 0 = all).
+DEFAULT_LIMIT = 40
+
+
+@dataclass(frozen=True)
+class Geometry:
+    """Grid of an image: SimpleITK (x, y, z) order, mm, LPS."""
+
+    size: tuple[int, ...]
+    spacing: tuple[float, ...]
+    origin: tuple[float, ...]
+    direction: tuple[float, ...]
+
+    @classmethod
+    def of(cls, img: sitk.Image) -> Geometry:
+        return cls(img.GetSize(), img.GetSpacing(), img.GetOrigin(), img.GetDirection())
+
+    @classmethod
+    def from_header(cls, path: Path) -> Geometry:
+        """Read only the file header (no voxels)."""
+        r = sitk.ImageFileReader()
+        r.SetFileName(str(path))
+        r.ReadImageInformation()
+        return cls(r.GetSize(), r.GetSpacing(), r.GetOrigin(), r.GetDirection())
+
+    def close_to(self, other: Geometry) -> bool:
+        """Same grid within the matching tolerances."""
+        return (
+            self.size == other.size
+            and len(self.direction) == len(other.direction)
+            and np.allclose(self.spacing, other.spacing, atol=MATCH_SPACING_ATOL_MM, rtol=0)
+            and np.allclose(self.origin, other.origin, atol=MATCH_ORIGIN_ATOL_MM, rtol=0)
+            and np.allclose(self.direction, other.direction, atol=MATCH_DIRECTION_ATOL, rtol=0)
+        )
+
+
+def refuse_locked(keys: Iterable[str]) -> list[str]:
+    """Return ``keys`` as a list; raise if any is a fold-4 study.
+
+    Stricter than :func:`prostatedx.utils.test_lock.assert_none_locked`: conformance never
+    uses fold 4, even after the test set is unlocked.
+    """
+    keys = list(keys)
+    locked = locked_study_keys()
+    n_bad = sum(1 for k in keys if k in locked)
+    if n_bad:
+        raise TestSetLockedError(
+            f"{n_bad} locked fold-4 studies were offered as conformance candidates; "
+            "conformance matching may only use development folds 0-3 (CLAUDE.md hard rule 2)"
+        )
+    return keys
+
+
+def geometry_index(images_dir: Path, keys: Iterable[str]) -> dict[str, Geometry]:
+    """T2W grid of every candidate study that has a T2W file (header reads only).
+
+    ``keys`` must be development-fold study keys; a fold-4 key raises.
+    """
+    out: dict[str, Geometry] = {}
+    for k in refuse_locked(keys):
+        p = study_paths(images_dir, k)["t2w"]
+        if p.exists():
+            out[k] = Geometry.from_header(p)
+    return out
+
+
+def find_matches(t2w: sitk.Image, index: dict[str, Geometry]) -> list[str]:
+    """Keys in ``index`` whose T2W grid equals ``t2w``'s (sorted)."""
+    g = Geometry.of(t2w)
+    return sorted(k for k, other in index.items() if g.close_to(other))
+
+
+def compare_images(dicom: sitk.Image | None, mha: sitk.Image | None) -> dict[str, Any]:
+    """Geometry and voxel agreement of one sequence read both ways.
+
+    Returns a JSON-ready dict; ``ok`` is True when the grids match and the largest absolute
+    voxel difference is within ``VOXEL_REL_TOL`` of the MHA image's robust range.
+    """
+    if dicom is None or mha is None:
+        return {"ok": False, "why": "missing in " + ("dicom" if dicom is None else "mha")}
+    gd, gm = Geometry.of(dicom), Geometry.of(mha)
+    out: dict[str, Any] = {"same_grid": gd.close_to(gm)}
+    if not out["same_grid"]:
+        out.update(
+            ok=False,
+            why="grid differs",
+            dicom_size=list(gd.size),
+            mha_size=list(gm.size),
+            dicom_spacing=[round(v, 5) for v in gd.spacing],
+            mha_spacing=[round(v, 5) for v in gm.spacing],
+            origin_shift_mm=[round(a - b, 4) for a, b in zip(gd.origin, gm.origin, strict=False)],
+        )
+        return out
+    a = sitk.GetArrayFromImage(dicom).astype(np.float64)
+    b = sitk.GetArrayFromImage(mha).astype(np.float64)
+    lo, hi = np.percentile(b, [0.5, 99.5])
+    rng = float(hi - lo) or 1.0
+    max_abs = float(np.max(np.abs(a - b)))
+    # diagnostics for a failure: a pure rescale shows as corr ~ 1 with slope != 1
+    sa, sb = float(a.std()), float(b.std())
+    corr = float(np.corrcoef(a.ravel(), b.ravel())[0, 1]) if sa > 0 and sb > 0 else float("nan")
+    slope = float(np.dot(a.ravel(), b.ravel()) / np.dot(b.ravel(), b.ravel())) if sb > 0 else 0.0
+    out.update(
+        max_abs_diff=max_abs,
+        robust_range=rng,
+        rel_diff=max_abs / rng,
+        correlation=round(corr, 6),
+        dicom_over_mha_slope=round(slope, 6),
+        ok=bool(max_abs / rng <= VOXEL_REL_TOL),
+    )
+    if not out["ok"]:
+        out["why"] = "voxel values differ"
+    return out
+
+
+def compare_preprocessed(
+    dicom: RawStudy, mha: RawStudy, gland: sitk.Image | None, cfg: PreprocessConfig
+) -> dict[str, Any]:
+    """Run both through the one preprocessing code path and compare the results."""
+    crop = "gland" if gland is not None else "center"
+    a = preprocess_study(dicom, cfg, crop=crop, gland_mask=gland)  # type: ignore[arg-type]
+    b = preprocess_study(mha, cfg, crop=crop, gland_mask=gland)  # type: ignore[arg-type]
+    out: dict[str, Any] = {
+        "crop": crop,
+        "dicom_qc_errors": a.qc.errors,
+        "mha_qc_errors": b.qc.errors,
+        "same_qc_errors": a.qc.errors == b.qc.errors,
+    }
+    if a.image is None or b.image is None:
+        # both rejected for the same reasons is agreement; one-sided rejection is not
+        out["ok"] = a.image is None and b.image is None and out["same_qc_errors"]
+        if not out["ok"]:
+            out["why"] = "QC verdict differs"
+        return out
+    start_a = a.sidecar["crop"]["start_index_xyz"]
+    start_b = b.sidecar["crop"]["start_index_xyz"]
+    same_crop = start_a == start_b
+    diffs = _tensor_diffs(a.image, b.image)
+    out.update(
+        same_crop=same_crop,
+        max_abs_diff=diffs,
+        ok=bool(same_crop and out["same_qc_errors"] and max(diffs.values()) <= TENSOR_ATOL),
+    )
+    if out["ok"]:
+        return out
+    out["why"] = "crop differs" if not same_crop else "tensor or QC differs"
+    if not same_crop:
+        # Is it only the sub-tolerance grid difference (module docstring)? Put the DICOM
+        # images on the MHA grid, which compare_images showed to be the same grid within
+        # tolerance, and see whether everything then agrees.
+        shift = [int(x - y) for x, y in zip(start_a, start_b, strict=True)]
+        snapped = _on_grid_of(dicom, mha)
+        out["crop_shift_voxels_xyz"] = shift
+        if snapped is not None and max(abs(v) for v in shift) <= MAX_EXPLAINED_CROP_SHIFT:
+            c = preprocess_study(snapped, cfg, crop=crop, gland_mask=gland)  # type: ignore[arg-type]
+            if c.image is not None:
+                d2 = _tensor_diffs(c.image, b.image)
+                out["max_abs_diff_on_mha_grid"] = d2
+                out["explained"] = bool(
+                    c.sidecar["crop"]["start_index_xyz"] == start_b
+                    and c.qc.errors == b.qc.errors
+                    and max(d2.values()) <= TENSOR_ATOL
+                )
+                if out["explained"]:
+                    out["why"] = "crop moved by <= 1 voxel from sub-tolerance grid differences"
+    return out
+
+
+def _tensor_diffs(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
+    """Largest absolute difference per channel of two (3, z, y, x) tensors."""
+    return {
+        seq: float(np.max(np.abs(a[i].astype(np.float64) - b[i])))
+        for i, seq in enumerate(SEQUENCES)
+    }
+
+
+def _on_grid_of(dicom: RawStudy, mha: RawStudy) -> RawStudy | None:
+    """``dicom`` with each image's geometry replaced by the MHA image's.
+
+    Only valid (and only done) when every sequence's two grids already agree within the
+    matching tolerance; returns None otherwise.
+    """
+    imgs: dict[str, sitk.Image] = {}
+    for seq in SEQUENCES:
+        d, m = dicom.images()[seq], mha.images()[seq]
+        if d is None or m is None or not Geometry.of(d).close_to(Geometry.of(m)):
+            return None
+        img = sitk.Image(d)  # copy: the caller's image keeps its own geometry
+        img.CopyInformation(m)
+        imgs[seq] = img
+    return RawStudy(
+        key=dicom.key,
+        t2w=imgs["t2w"],
+        adc=imgs["adc"],
+        hbv=imgs["hbv"],
+        source=dicom.source,
+        meta=dict(dicom.meta),
+    )
+
+
+def check_study(
+    dicom_dir: Path,
+    seq_map: SequenceMap,
+    index: dict[str, Geometry],
+    images_dir: Path,
+    gland_dir: Path | None,
+    cfg: PreprocessConfig | None = None,
+) -> dict[str, Any]:
+    """Conformance of one ProstateX DICOM study folder; never raises for a study-level fault.
+
+    ``status``: ``no_t2w`` (the map found no readable T2W), ``unmatched`` (no development-fold
+    study has this T2W grid; nothing more is computed), ``ambiguous`` (more than one does),
+    ``error`` (an exception, recorded), or ``compared`` (with ``ok`` = conforms, and
+    ``explained`` for the one-voxel crop shift described in the module docstring).
+    """
+    token = safe_id(dicom_dir.name)
+    res: dict[str, Any] = {"dicom_token": token}
+    try:
+        raw = load_dicom_study(dicom_dir, seq_map)
+        res["io_issues"] = list(raw.meta.get("io_issues", []))
+        res["hbv_source"] = raw.meta.get("hbv_source", "")
+        res["hbv_b_value"] = raw.meta.get("hbv_b_value")
+        if raw.t2w is None:
+            return {**res, "status": "no_t2w"}
+        matches = find_matches(raw.t2w, index)
+        if len(matches) != 1:
+            return {**res, "status": "unmatched" if not matches else "ambiguous"}
+        key = refuse_locked(matches)[0]
+        mha = read_picai_study(images_dir, key)  # the reader's own fold-4 guard applies too
+        gland = read_gland_mask(gland_dir, key) if gland_dir is not None else None
+        res["picai_key"] = key
+        res["raw"] = {
+            seq: compare_images(raw.images()[seq], mha.images()[seq]) for seq in SEQUENCES
+        }
+        res["preprocessed"] = compare_preprocessed(raw, mha, gland, cfg or PreprocessConfig())
+        raw_ok = all(r["ok"] for r in res["raw"].values())
+        res["ok"] = bool(raw_ok and res["preprocessed"]["ok"])
+        res["explained"] = bool(
+            not res["ok"] and raw_ok and res["preprocessed"].get("explained", False)
+        )
+        res["status"] = "compared"
+    except TestSetLockedError:
+        raise  # never swallow a lock violation
+    except Exception as e:  # one unreadable study must not hide the others
+        res.update(status="error", error=f"{type(e).__name__}: {e}"[:300])
+    log.info(
+        "conformance study",
+        extra=log_fields(study=token, status=res["status"], ok=res.get("ok")),
+    )
+    return res
+
+
+def study_dirs(dicom_root: Path) -> list[Path]:
+    """ProstateX study folders (``<PatientID>/<StudyInstanceUID>``), sorted."""
+    return sorted(p for p in dicom_root.glob("*/*") if p.is_dir())
+
+
+def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate, identifier-free summary with the pass/fail verdict."""
+    status = Counter(r["status"] for r in results)
+    compared = [r for r in results if r["status"] == "compared"]
+    explained = [r for r in compared if r.get("explained")]
+    failed = [r for r in compared if not r["ok"] and not r.get("explained")]
+    why: Counter[str] = Counter()
+    for r in failed:
+        for seq, c in r["raw"].items():
+            if not c["ok"]:
+                why[f"raw {seq}: {c.get('why', '')}"] += 1
+        if not r["preprocessed"]["ok"]:
+            why[f"preprocessed: {r['preprocessed'].get('why', '')}"] += 1
+
+    def worst(path: tuple[str, ...]) -> float | None:
+        vals = []
+        for r in compared:
+            v: Any = r
+            for p in path:
+                v = v.get(p, {}) if isinstance(v, dict) else {}
+            if isinstance(v, int | float):
+                vals.append(float(v))
+        return max(vals) if vals else None
+
+    n = len(compared)
+    passed = bool(n >= MIN_COMPARED and not failed and not status.get("error"))
+    return {
+        "passed": passed,
+        "n_studies": len(results),
+        "status_counts": dict(status),
+        "n_compared": n,
+        "n_conform": n - len(failed) - len(explained),
+        "n_explained_crop_shift": len(explained),
+        "n_failed": len(failed),
+        "failure_reasons": dict(why),
+        "worst_raw_rel_diff": {s: worst(("raw", s, "rel_diff")) for s in SEQUENCES},
+        "worst_tensor_abs_diff": {s: worst(("preprocessed", "max_abs_diff", s)) for s in SEQUENCES},
+        "tolerances": {
+            "voxel_rel_tol": VOXEL_REL_TOL,
+            "tensor_atol": TENSOR_ATOL,
+            "min_compared": MIN_COMPARED,
+            "max_explained_crop_shift_voxels": MAX_EXPLAINED_CROP_SHIFT,
+            "match_origin_atol_mm": MATCH_ORIGIN_ATOL_MM,
+        },
+    }
+
+
+def run(
+    dicom_root: Path,
+    images_dir: Path,
+    gland_dir: Path | None,
+    seq_map: SequenceMap,
+    candidate_keys: Iterable[str],
+    limit: int = DEFAULT_LIMIT,
+) -> dict[str, Any]:
+    """Check the first ``limit`` ProstateX studies (0 = all); returns the full report."""
+    index = geometry_index(images_dir, candidate_keys)
+    dirs = study_dirs(dicom_root)
+    if limit > 0:
+        dirs = dirs[:limit]
+    log.info("conformance start", extra=log_fields(studies=len(dirs), candidates=len(index)))
+    results = [check_study(d, seq_map, index, images_dir, gland_dir) for d in dirs]
+    return {
+        "summary": summarize(results),
+        "code": code_version(),
+        "preprocess_config": PreprocessConfig().to_dict(),
+        "sequence_map": {"site": seq_map.site, "verified": seq_map.verified},
+        "n_candidates": len(index),
+        "studies": results,
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI: writes ``$DATA/conformance/prostatex/report.json``; exit 0 only if it passed."""
+    from prostatedx.data.manifests import data_root, load_sources
+    from prostatedx.data.prostatex import LOCAL_DIR, SEQUENCE_MAP
+    from prostatedx.data.splits import dev_study_keys
+    from prostatedx.preprocess.run import GLAND_SUBDIR
+
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="studies to try; 0 = all")
+    ap.add_argument("--out", type=Path, default=None)
+    args = ap.parse_args(argv)
+    root = data_root()
+    src = load_sources()
+    report = run(
+        root / LOCAL_DIR / "dicom",
+        root / src["zenodo"]["picai_images"]["local_dir"],
+        root / src["picai_labels"]["local_dir"] / GLAND_SUBDIR,
+        load_sequence_map(SEQUENCE_MAP),
+        dev_study_keys(),
+        limit=args.limit,
+    )
+    out = args.out or root / "conformance" / "prostatex" / "report.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(out, report)
+    sys.stdout.write(json.dumps(report["summary"], indent=1) + f"\nreport: {out}\n")
+    return 0 if report["summary"]["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

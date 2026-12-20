@@ -62,3 +62,16 @@ version) with a digest of its files; per-file md5s stay in
 **Fold-4 caveat.** No public map links ProstateX to PI-CAI IDs, and some ProstateX cases are
 probably fold-4 studies. The conformance test may only match ProstateX DICOM against
 development-fold (0–3) MHA studies; unmatched cases get no quantitative use.
+
+**Conformance test** (`make test-conformance`, `prostatedx.io.conformance`). For each
+ProstateX study: read the DICOM through this map; match it by T2W grid (size, spacing, origin
+within 0.05 mm, direction) to a development-fold MHA study (fold-4 keys are refused outright,
+even after an unlock; only T2W headers are read to build the index); compare the raw T2W, ADC
+and HBV (same grid; largest voxel difference ≤ 0.1 % of the image's robust range); then run
+both through `preprocess_study` with the same Bosma22b mask and compare QC verdict, crop
+position and tensor (≤ 1e-3). The run passes with ≥ 5 compared studies, no errors and no
+failed study. A crop that moves by one voxel only because the two grids differ in the last
+digits is reported separately as *explained* (it must agree once the DICOM images are put on
+the MHA grid). Tolerances were fixed on 20 Dec 2026, before the first real run. The per-study
+report stays in `$PROSTATEDX_DATA/conformance/prostatex/report.json`; its `summary` block has
+no identifiers. When it passes, set `verified: true` in `prostatex.yaml` and cite the run.

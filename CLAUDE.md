@@ -49,7 +49,7 @@ make shell             # dev container with repo + $PROSTATEDX_DATA mounted at /
 make lint              # ruff + mypy
 make test              # unit tests (fast, CPU, synthetic data) — run before every commit
 make test-integration  # small real-data subset from development folds
-make test-conformance  # DICOM path vs MHA path on overlapping ProstateX cases
+make test-conformance  # real ProstateX DICOM vs PI-CAI MHA (dev folds only; first 40 studies, PROSTATEDX_CONFORMANCE_LIMIT=0 for all) → $PROSTATEDX_DATA/conformance/prostatex/report.json
 make data-fetch        # download + md5-verify PI-CAI + Prostate158 (pins Zenodo md5s on first run); pin picai_labels
 make data-fetch-p158   # Prostate158 only (md5-verified); data-facts then audits it (counts/metadata only)
 make data-fetch-prostatex # ProstateX DICOM via idc-index+s5cmd (T2W/ADC/HBV/DWI only; ARGS="--limit 20" default, "--dry-run"); pins series digests in data_manifests/external/prostatex.json
@@ -150,6 +150,7 @@ If a command here doesn't exist yet, create it in the `Makefile` when you build 
 - **ProstateX in IDC v26** (idc-index 0.14.0): 346 patients, 349 studies; MR series license CC BY 3.0 (TCIA DOI 10.7937/K9TCIA.2017.MURS5CL). Fetching only the mapped series is ~190 MB for 20 patients, ~3.5 GB for all (the whole collection is ~16.5 GB, mostly DCE). Some `CALC_BVAL` series are b = 1000 (e.g. ProstateX-0000), most b = 1400. There is no public ProstateX→PI-CAI ID map, so conformance matching may only consider dev-fold (0–3) MHA studies.
 - `sitk.GetArrayViewFromImage(<temporary image>)` dangles once the temporary is freed (it read garbage in the DWI-FOV mask); use `GetArrayFromImage` unless the image is bound to a name.
 - **Python 3.12 `ProcessPoolExecutor(max_tasks_per_child=N)` hangs forever** after workers × N tasks (no replacement workers once all retire; CPython gh-115634, fixed in 3.13 only). Recycle by starting a fresh pool instead (`preprocess.run._run_pool`).
+- **Sub-micron grid differences can move the crop by one voxel.** DICOM and MHA of the same acquisition differ by ~1e-7 mm in origin/direction; nearest-neighbour mask resampling has exact ties when the spacing ratio is rational (0.6→0.5, 3.6→3.0 mm), and a centroid exactly on x.5 ties in the crop rounding. `io.conformance` reports this as *explained* (crop shift ≤ 1 voxel and tensors equal on the MHA grid), never as conforming.
 - Two-pass gland cropping is iterated (≤ 3 gland predictions) because a first centre crop that cuts the gland off biases the centroid toward the crop.
 - **Training stack (verified 17 Dec 2026):** torch 2.15.0 (2.16 drops `torch.jit.interface`, which MONAI 1.6.2 imports; pinned `<2.16`), MONAI 1.6.2, Lightning 2.6.6, Hydra 1.3.8, MLflow 3.18. PyPI torch wheels include CUDA libraries, so one image serves CPU dev and Modal GPU (download.pytorch.org is not reachable from the cloud sessions). MLflow 3 refuses the file store without an opt-in: use SQLite; never put the SQLite DB on a Modal Volume while running. MLflow telemetry is disabled in `prostatedx/__init__.py`.
 - DynUNet bottleneck needs > 1 voxel under instance norm in training: test inputs must be at least 2× the stride product (default plan: 8 × 64 × 64).

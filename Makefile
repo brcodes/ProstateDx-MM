@@ -60,7 +60,7 @@ test-integration:  ## small real-data subset from development folds (needs $$PRO
 	$(RUN) pytest -q -m integration
 
 test-conformance:  ## DICOM vs MHA path (WS2)
-	$(RUN) pytest -q -m conformance
+	$(RUN) pytest -q -s -rs -m conformance
 
 data-fetch:  ## download + md5-verify PI-CAI and Prostate158; pin picai_labels (~35 GB, resumable)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
