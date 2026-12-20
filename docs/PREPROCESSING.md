@@ -163,7 +163,8 @@ the manifest, the report and the review summary). It writes under
 `$DATA/qc_review_nonexpert/v<version>/<run_id>/`: `index.html` (self-contained: instructions,
 every question with a drawn yes/no example, the situations met on real data, every figure),
 `studies/<key>.png`, `review.csv`, `manifest.json`. The tier 1 table must come from the same
-preprocessing version.
+preprocessing version (read from its `summary.json`), and the per-slice fluid share is shown
+only from a cache entry made from the same sidecar, tool version and thresholds.
 
 Each figure: the full T2W in three planes with the outline and the cyan crop box; then detail
 rows (6 by default, `--slices`; always including the first and the last outlined slice, head
@@ -187,8 +188,12 @@ and states that organ identity is not judged.
 | `fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? |
 
 None asks where an organ is (unit-tested). `unsure` is a proper answer and marks the study as
-needing an expert; a `no` needs a note. A `no` on `outline_in_box` for a study with
-`CROP_TRUNCATES_GLAND` is the expected confirmation of that warning.
+needing an expert; a `no` needs a note. The check sorts every `no`: one the study's own warning
+predicts (`outline_in_box` with `CROP_TRUNCATES_GLAND`, `fill_outside_outline` with
+`PARTIAL_DWI_COVERAGE` or `FILL_IN_GLAND`) goes to `confirms_warning`; one about the outline's
+shape (`outline_one_shape`, `outline_changes_gradually`, `outline_free_of_fluid`) goes to
+`needs_expert`, since only an expert can say whether that shape is wrong; any other goes to
+`pipeline_findings`.
 
 ```bash
 # inside `make shell`
@@ -196,13 +201,14 @@ make qc-spotcheck-nonexpert
 make qc-spotcheck-nonexpert ARGS="--check-review /data/qc_review_nonexpert/v1.2.0/<run_id>/review.csv"
 ```
 
-The check writes `review_summary.json` and exits 0 when the review is complete without a `no`
-(studies with `unsure` are listed under `needs_expert`), 1 with a `no`, a failed automated grid
-check or a study that could not be drawn, 2 when incomplete. **This review does not establish
+The check writes `review_summary.json` and exits 0 when the review is complete without a
+pipeline finding, 1 when findings are recorded (a pipeline finding, a failed automated grid
+check or a study that could not be drawn), 2 when incomplete. **This review does not establish
 that the outline is on the prostate or that the whole gland is in the crop**; the summary says
 so and records the expert review as not performed. Guards as below: development folds only,
 label-blind (it reads the images, the mask, the sidecar and the tier 1 flags and per-slice
-cache, never the marksheet), output outside the repository. `ARGS="--no-qc-auto"` runs without
+cache, never the marksheet itself; the one tier 1 flag derived from it, `VOLUME_VS_REPORT`, is
+shown like the others), output outside the repository. `ARGS="--no-qc-auto"` runs without
 the tier 1 table (seeded sample only). Either command's `--check-review` accepts either tier's
 `review.csv` and tells them apart by the manifest.
 

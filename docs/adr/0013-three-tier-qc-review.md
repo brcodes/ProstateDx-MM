@@ -135,9 +135,16 @@ identity is not judged. The report gives a drawn (not patient) yes/no example fo
 question and the situations a reviewer will meet on real data (a crop that cuts the outline,
 zero padding, filled tiles, per-study brightness scaling).
 
-**Outcome.** A `no` needs a note and fails the review check (exit 1); `unsure` does not fail it
-and lists the study under `needs_expert` (a study can be in both lists); a study counts as all
-yes only when every answer is `yes`. The summary always records "expert review: not
+**Outcome.** A `no` needs a note and is sorted into one of three lists. `confirms_warning`: the
+study's own warning predicts it (`outline_in_box` with `CROP_TRUNCATES_GLAND`;
+`fill_outside_outline` with `PARTIAL_DWI_COVERAGE` or tier 1 `FILL_IN_GLAND`), so the default
+sample, which deliberately holds such studies, can be reviewed honestly without failing.
+`needs_expert`: a `no` on a question about what the outline looks like (one shape, gradual
+change, fluid), because tier 2 cannot turn that into a verdict on the mask (a widening at the
+base can be correct); every `unsure` goes here too. `pipeline_findings`: any other `no`
+(missing or scrambled images, broken registration, an unpredicted overlay), which exits 1
+("findings recorded") with failed automated grid checks and studies that could not be drawn. A
+study counts as all yes only when every answer is `yes`. The summary always records "expert review: not
 performed". Tier 3 (`make qc-spotcheck-expert`) stays built; its report and its review summary
 say it is for a radiologist and has not been performed by one.
 

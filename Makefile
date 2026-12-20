@@ -119,7 +119,7 @@ qc-spotcheck-expert:  ## EXPERT review (radiologist; ADR-0013 tier 3): figures +
 
 qc-spotcheck:  ## old name of qc-spotcheck-expert (kept for one release)
 	@echo "note: 'make qc-spotcheck' is now 'make qc-spotcheck-expert' (review by a radiologist); for the review a non-radiologist can do, use 'make qc-spotcheck-nonexpert'" >&2
-	@$(MAKE) --no-print-directory qc-spotcheck-expert ARGS='$(ARGS)'
+	@$(MAKE) --no-print-directory qc-spotcheck-expert  # ARGS from the command line passes through MAKEFLAGS
 
 qc-spotcheck-nonexpert:  ## NON-EXPERT review (ADR-0013 tier 2; after qc-auto): yes/no/unsure questions that need no anatomy -> $$DATA/qc_review_nonexpert (ARGS="--check-review <review.csv>")
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

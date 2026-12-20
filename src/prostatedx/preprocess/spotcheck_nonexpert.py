@@ -49,7 +49,7 @@ import numpy as np
 from matplotlib.patches import Rectangle
 
 from prostatedx.data.manifests import data_root, load_sources
-from prostatedx.preprocess.autoqc import FLAG_HELP
+from prostatedx.preprocess.autoqc import FLAG_HELP, Thresholds, _cache_tag
 from prostatedx.preprocess.config import PreprocessConfig
 from prostatedx.preprocess.run import GLAND_SUBDIR
 from prostatedx.preprocess.sidecar import code_version, file_sha256, write_json_atomic
@@ -108,7 +108,8 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
         "On each row, is the yellow outline one closed shape (or no outline at all), without "
         "separate islands or holes?",
         "two or more separate yellow shapes on one row, a ring with a hole, a ragged or boxy "
-        "outline. If the outline is cut open by the edge of the picture, answer unsure",
+        "outline. Where the outline is cut open by the edge of the picture, judge the rows that "
+        "are not cut, and answer unsure if you cannot",
         "rows, T2W column",
     ),
     (
@@ -137,9 +138,9 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
         "outline_free_of_fluid",
         "On ADC, is the inside of the yellow outline free of a large, uniformly white area?",
         "a uniformly white area on ADC that fills a large part of the outline (free fluid is "
-        "white on ADC), or a blue dot on the bars above the dotted line on the same rows; small "
-        "white dots do not count",
-        "ADC column and the blue dots",
+        "white on ADC); small white dots do not count. Judge the picture: the blue dots beside "
+        "the bars are the automated measurement, shown for comparison",
+        "ADC column",
     ),
     (
         "fill_outside_outline",
@@ -195,6 +196,17 @@ SPECIAL_CASES: tuple[str, ...] = (
     "Slice order: the top row is the slice nearest the head when the scan geometry says so; "
     "the figure header says when the order could not be determined.",
 )
+#: A "no" that the study's own warning or tier 1 flag predicts: it confirms the warning and is
+#: recorded as such, not as a new finding (question -> warnings or flags that predict it).
+PREDICTED_NO: dict[str, frozenset[str]] = {
+    "outline_in_box": frozenset({"CROP_TRUNCATES_GLAND"}),
+    "fill_outside_outline": frozenset({"PARTIAL_DWI_COVERAGE", "FILL_IN_GLAND"}),
+}
+#: Questions about what the outline looks like. A "no" there is an observation an expert must
+#: judge (a widening at the base can be correct), so it lists the study under needs_expert.
+SHAPE_QUESTIONS = frozenset(
+    {"outline_one_shape", "outline_changes_gradually", "outline_free_of_fluid"}
+)
 NO_TIER1 = "tier 1 not used"
 NOT_MEASURED = "not measured by tier 1"
 HEADER_WRAP = 150  # characters per header line at the figure's width
@@ -228,6 +240,24 @@ def tier1_version(tier1_csv: Path) -> str | None:
     return None if value is None else str(value)
 
 
+def flagged_counts(
+    qc_rows: Sequence[Mapping[str, str]],
+    tier1: Mapping[str, Sequence[str]],
+    drawn: Sequence[str],
+) -> dict[str, int]:
+    """How many QC-passed development studies tier 1 flagged, how many of them are drawn in the
+    report (whatever group drew them) and how many are not (cap, ``--only-keys`` or a failure
+    to draw)."""
+    passed = {r["study_key"] for r in qc_rows if _passed(r)}
+    flagged = {k for k, flags in tier1.items() if flags and k in passed}
+    shown = len(flagged & set(drawn))
+    return {
+        "n_flagged_total": len(flagged),
+        "n_flagged_in_sample": shown,
+        "n_flagged_left_out": len(flagged) - shown,
+    }
+
+
 def tier1_fluid_by_crop_slice(
     tier1_csv: Path, key: str, sidecar: Path, start_z: int, n_crop: int
 ) -> list[float | None] | None:
@@ -235,8 +265,9 @@ def tier1_fluid_by_crop_slice(
 
     The cache (``studies/<key>.json`` next to ``qc_auto.csv``) holds the share per slice of the
     full resampled T2W grid; crop slice ``i`` is full-grid slice ``start_z + i``. Returns None
-    when there is no cache entry or it was made from another sidecar (a stale cache is not
-    shown). Slices outside the scanned volume or with too few measured voxels are None.
+    when there is no cache entry or it was made from another sidecar, tool version or set of
+    thresholds (a stale cache is not shown). Slices outside the scanned volume or with too few
+    measured voxels are None.
     """
     require_dev_keys([key])
     cache = tier1_csv.parent / "studies" / f"{key}.json"
@@ -247,6 +278,8 @@ def tier1_fluid_by_crop_slice(
     except ValueError:
         return None
     if entry.get("sidecar_sha256") != file_sha256(sidecar):
+        return None
+    if entry.get("tag") != _cache_tag(Thresholds()):  # another tool version or thresholds
         return None
     full = entry.get("metrics", {}).get("fluid_share_by_slice")
     if not isinstance(full, list):
@@ -462,6 +495,7 @@ def render_study(
         0.02,
         0.5,
         "Q3: is all yellow (solid and dashed)\ninside the cyan box in all three views?\n\n"
+        "Sagittal and coronal: S = head end, I = feet end.\n"
         "Rows below: crop slices.\nBars: outlined area of every slice.",
         fontsize=10,
         color=INK,
@@ -527,6 +561,11 @@ def render_study(
         twin.set_xlabel("fluid share (blue dots, automated)", fontsize=8, color="#1f6fd1")
         twin.tick_params(axis="x", labelsize=7, colors="#1f6fd1")
         twin.spines["left"].set_visible(False)
+    else:
+        ax.text(
+            0.0, 1.06, "fluid share: not available", transform=ax.transAxes, fontsize=8,
+            color=INK_2,
+        )  # fmt: skip
     if end is not None:
         ax.set_ylabel("top = toward head, bottom = toward feet", fontsize=8, color=INK)
         ax.yaxis.set_label_position("right")
@@ -685,10 +724,11 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
     fl = manifest["flagged"]
     tier1_note = (
         "Tier 1 (<code>make qc-auto</code>) was not used for this report."
-        if manifest["tier1_table_sha256"] is None
+        if fl is None
         else f"Tier 1 flagged {_e(fl['n_flagged_total'])} QC-passed development studies; "
         f"{_e(fl['n_flagged_in_sample'])} are in this report and {_e(fl['n_flagged_left_out'])} "
-        f"were left out by the cap of {_e(manifest['max_studies'])} studies."
+        f"are not (the cap of {_e(manifest['max_studies'])} studies, <code>--only-keys</code>, "
+        "or a study that could not be drawn)."
     )
     parts = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
@@ -797,8 +837,6 @@ def run_nonexpert(
     only, and the figures say so). The tier 1 table must come from the same preprocessing
     version. Returns the manifest (also ``manifest.json``).
     """
-    from prostatedx.preprocess.autoqc import Thresholds  # the per-slice fluid limit
-
     cfg = PreprocessConfig()
     rule = rule or SampleRule()
     if only_requested:
@@ -816,14 +854,19 @@ def run_nonexpert(
     tier1 = None
     if tier1_csv is not None:
         version = tier1_version(tier1_csv)
-        if version is not None and version != cfg.version:
+        if version is None:
+            raise ValueError(
+                f"no summary.json with a preprocessing version next to {tier1_csv}: run make "
+                "qc-auto again"
+            )
+        if version != cfg.version:
             raise ValueError(
                 f"{tier1_csv} was made for preprocessing v{version}, not v{cfg.version}: run "
                 "make qc-auto again"
             )
         tier1 = read_tier1(tier1_csv, dev)
-    chosen, flagged = select_nonexpert(
-        qc_rows, None if only_requested else tier1, rule, explicit_keys, max_studies, dev
+    chosen, _ = select_nonexpert(
+        qc_rows, tier1, rule, explicit_keys, 0 if only_requested else max_studies, dev
     )
     if not chosen:
         raise ValueError("the sample is empty (no QC-passed development studies match)")
@@ -868,6 +911,7 @@ def run_nonexpert(
                 "study_key": sel.key,
                 "group": sel.group,
                 "selection_reason": sel.reason,
+                "warnings": row["warnings"].split(";") if row["warnings"] else [],
                 "tier1_flags": flags,
                 "fluid_shown": fluid is not None,
                 "image_file": row["image_file"],
@@ -896,7 +940,9 @@ def run_nonexpert(
         ],
         "qc_table_sha256": file_sha256(table),
         "tier1_table_sha256": file_sha256(tier1_csv) if tier1_csv is not None else None,
-        "flagged": flagged,
+        "flagged": flagged_counts(qc_rows, tier1, [s["study_key"] for s in studies])
+        if tier1 is not None
+        else None,
         "groups": dict(Counter(s["group"] for s in studies)),
         "not_drawn": not_drawn,
         "container_review_path": str(out_dir / "review.csv"),
@@ -925,10 +971,18 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
 
     Complete means: exactly the manifest's studies, every figure unchanged (sha256), every
     question ``yes``/``no``/``unsure``, a reviewer, a YYYY-MM-DD date, and a note on every row
-    with a ``no``. Writes ``review_summary.json`` next to the CSV and returns ``(exit code,
-    summary)``: 0 = complete and no ``no`` (studies with ``unsure`` are listed under
-    ``needs_expert``; that is a valid outcome and never counts as all-yes), 1 = complete with a
-    ``no``, a failed automated grid check or a study that was not drawn, 2 = incomplete or
+    with a ``no``. Every ``no`` is sorted into one of three lists:
+
+    * ``confirms_warning``: the study's own warning predicts it (``outline_in_box`` with
+      ``CROP_TRUNCATES_GLAND``; ``fill_outside_outline`` with ``PARTIAL_DWI_COVERAGE`` or tier 1
+      ``FILL_IN_GLAND``);
+    * ``needs_expert`` (with every ``unsure``): a ``no`` on a question about what the outline
+      looks like, which tier 2 cannot turn into a verdict on the mask;
+    * ``pipeline_findings``: any other ``no`` (images, registration, an unpredicted overlay).
+
+    Writes ``review_summary.json`` next to the CSV and returns ``(exit code, summary)``: 0 =
+    complete without a pipeline finding, 1 = complete with findings recorded (a pipeline
+    finding, a failed automated grid check or a study that was not drawn), 2 = incomplete or
     inconsistent.
     """
     folder = review_csv.parent
@@ -949,6 +1003,8 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         if keys:
             problems.append(f"studies {label}: {', '.join(keys[:10])}")
     said_no: set[str] = set()
+    confirms: set[str] = set()
+    findings: set[str] = set()
     unsure: set[str] = set()
     all_yes: set[str] = set()
     counts: dict[str, Counter[str]] = {name: Counter() for name in names}
@@ -978,6 +1034,16 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
             said_no.add(key)
             if not r.get("notes", ""):
                 problems.append(f"{key}: a 'no' needs a note")
+        known = set(expected[key].get("warnings", [])) | set(expected[key].get("tier1_flags") or [])
+        for name, v in vals.items():
+            if v != "no":
+                continue
+            if known & PREDICTED_NO.get(name, frozenset()):
+                confirms.add(key)
+            elif name in SHAPE_QUESTIONS:
+                unsure.add(key)  # an observation of the outline: an expert must judge it
+            else:
+                findings.add(key)
         if "unsure" in vals.values():
             unsure.add(key)
         image = folder / expected[key]["image_file"]
@@ -1000,6 +1066,10 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "n_all_yes": len(all_yes),
         "n_no": len(said_no),
         "answered_no": sorted(said_no),
+        "n_confirms_warning": len(confirms),
+        "confirms_warning": sorted(confirms),
+        "n_pipeline_findings": len(findings),
+        "pipeline_findings": sorted(findings),
         "n_needs_expert": len(unsure),
         "needs_expert": sorted(unsure),
         "automated_failed": auto_failed,
@@ -1012,7 +1082,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "problems": problems,
     }
     write_json_atomic(folder / "review_summary.json", summary)
-    any_failed = bool(said_no or auto_failed or not_drawn)
+    any_failed = bool(findings or auto_failed or not_drawn)
     code = EXIT_INCOMPLETE if not complete else EXIT_FAILED if any_failed else EXIT_OK
     return code, summary
 
@@ -1026,6 +1096,8 @@ def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
         f"  all yes:        {summary['n_all_yes']}\n"
         f"  needs expert:   {summary['n_needs_expert']} {summary['needs_expert']}\n"
         f"  answered no:    {summary['n_no']} {summary['answered_no']}\n"
+        f"    confirms its warning: {summary['confirms_warning']}\n"
+        f"    pipeline findings:    {summary['pipeline_findings']}\n"
         f"  failed automated grid checks: {summary['automated_failed']}\n"
         f"  not drawn: {summary['not_drawn']}\n"
         f"{NOT_ESTABLISHED}\n"
@@ -1152,11 +1224,16 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"non-expert report refused: {e}\n")
         return EXIT_INCOMPLETE
     fl = manifest["flagged"]
+    tier1_line = (
+        "tier 1 not used\n"
+        if fl is None
+        else f"tier 1 flagged: {fl['n_flagged_total']} studies, {fl['n_flagged_in_sample']} in "
+        f"this report, {fl['n_flagged_left_out']} not\n"
+    )
     sys.stdout.write(
         f"{len(manifest['studies'])} studies drawn: {manifest['groups']}\n"
-        f"tier 1 flagged: {fl['n_flagged_total']} studies, {fl['n_flagged_in_sample']} in this "
-        f"report, {fl['n_flagged_left_out']} left out by the cap\n"
-        f"report:  {out / 'index.html'}\nreview:  {out / 'review.csv'}\n"
+        + tier1_line
+        + f"report:  {out / 'index.html'}\nreview:  {out / 'review.csv'}\n"
     )
     for nd in manifest["not_drawn"]:
         sys.stdout.write(f"NOT DRAWN  {nd['study_key']}: {nd['error']}\n")

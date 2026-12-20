@@ -153,8 +153,9 @@ def test_report_and_review_check_end_to_end(archive: dict[str, Path], tmp_path: 
     assert "<script" not in page and "http://" not in page and "https://" not in page
     # seven drawn examples and two figures, all embedded
     assert page.count("data:image/png;base64,") == 7 + 2
-    assert "left out by the cap" in page and "Situations you will meet" in page
-    assert manifest["flagged"]["n_flagged_left_out"] == 0
+    assert "the cap of" in page and "Situations you will meet" in page
+    fl = manifest["flagged"]  # --only-keys: flagged studies are counted, not added
+    assert fl["n_flagged_in_sample"] + fl["n_flagged_left_out"] == fl["n_flagged_total"]
     assert manifest["expert_review"] == "not performed"
     assert LOCKED_KEY not in page and "not performed" in page
     assert (out / "studies" / f"{DEV[0]}.png").stat().st_size > 20_000
@@ -177,6 +178,23 @@ def test_report_and_review_check_end_to_end(archive: dict[str, Path], tmp_path: 
     _fill(review, {DEV[0]: {"images_complete": "no", "notes": "ADC panel is blank"}})
     code, summary = ne.check_review(review)
     assert code == 1 and summary["answered_no"] == [DEV[0]]
+    assert summary["pipeline_findings"] == [DEV[0]] and summary["confirms_warning"] == []
+    # a no that the study's own warning predicts confirms it and does not fail the review
+    m = json.loads((out / "manifest.json").read_text())
+    m["studies"][0]["warnings"] = ["CROP_TRUNCATES_GLAND"]
+    (out / "manifest.json").write_text(json.dumps(m))
+    _fill(review, {DEV[0]: {"outline_in_box": "no", "notes": "cut at the top"}})
+    code, summary = ne.check_review(review)
+    assert code == 0 and summary["confirms_warning"] == [DEV[0]]
+    assert summary["pipeline_findings"] == [] and summary["needs_expert"] == []
+    # ... but the same no on a study without that warning is a finding
+    _fill(review, {DEV[1]: {"outline_in_box": "no", "notes": "cut at the top"}})
+    code, summary = ne.check_review(review)
+    assert code == 1 and summary["pipeline_findings"] == [DEV[1]]
+    # a no about the outline's shape is an observation for the expert, not a failure
+    _fill(review, {DEV[1]: {"outline_changes_gradually": "no", "notes": "widens at the top"}})
+    code, summary = ne.check_review(review)
+    assert code == 0 and summary["needs_expert"] == [DEV[1]] and summary["answered_no"] == [DEV[1]]
     # a study with both a no and an unsure is listed under both
     both = {"images_complete": "no", "outline_in_box": "?", "notes": "blank"}
     _fill(review, {DEV[0]: both})
@@ -278,6 +296,8 @@ def test_tier1_from_another_preprocessing_version_and_conflicting_options(
     (auto / "summary.json").write_text(json.dumps(summary))
     args = _args(archive, tmp_path / "out")
     old = [str(auto / "qc_auto.csv") if a == str(archive["auto"]) else a for a in args]
+    assert ne.main(old) == 2 and not (tmp_path / "out").exists()
+    (auto / "summary.json").unlink()  # no version recorded: refused too
     assert ne.main(old) == 2 and not (tmp_path / "out").exists()
     with pytest.raises(SystemExit):
         ne.main([*args, "--no-qc-auto"])

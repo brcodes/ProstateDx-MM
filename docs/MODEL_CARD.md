@@ -135,9 +135,10 @@ convention and b-value) and are not csPCa validation.
 - Gland head supervised by AI-derived masks (Bosma22b) that were **not verified by a
   radiologist**. The same masks set the crop centre and, through the gland head's volume, PSA
   density, so PSAD inherits their errors. What stands in for expert review: automated
-  plausibility flags on every development study (`make qc-auto`) and a review of a sample by a
-  non-radiologist limited to questions that need no anatomy (`make qc-spotcheck-nonexpert`);
-  neither shows that an outline is on the prostate (ADR-0013). The expert review
+  plausibility flags on every QC-passed development study (`make qc-auto`) and a review of a
+  sample by a non-radiologist limited to questions that need no anatomy
+  (`make qc-spotcheck-nonexpert`); both are built, their first real run and review are pending
+  (`STATUS.md`), and neither can show that an outline is on the prostate (ADR-0013). The expert review
   (`make qc-spotcheck-expert`) is not performed.
 - Prostate158 has no PSA, so the multimodal path is not externally tested.
 - No reader study; human–AI team performance unknown.
