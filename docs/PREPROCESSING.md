@@ -63,6 +63,7 @@ of each input MHA and gland mask) and `run` (run id, code SHA).
 | SEQUENCE_MAP_UNVERIFIED | warning | DICOM read with an unverified site map |
 | SLICE_THICKER_THAN_PIRADS | warning | T2W > 3 mm or ADC/HBV > 4 mm (PI-RADS v2.1), but ≤ 6 mm |
 | PARTIAL_DWI_COVERAGE | warning | ADC or HBV covers 85–99 % of the ROI; uncovered voxels filled neutrally |
+| REPEATED_T2W | warning | DICOM only: more than one T2W series fits the site map (a repeated acquisition) and the reader's tie-breakers chose one (`docs/SEQUENCE_MAPPING.md`). No header rule reproduces PI-CAI's curated choice between repeats (ADR-0012), so the radiologist should confirm the analysed series (the SR names it) |
 | OBLIQUE_T2W | warning | T2W slice normal 37–60° from patient z, tilted about the left-right axis (steep oblique-axial); processed on its own grid. Tilted that far toward left/right instead: `NOT_AXIAL` |
 
 ## Running it (Mac, inside the dev image)

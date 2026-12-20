@@ -12,7 +12,8 @@ SEG:
 
 * case group (TID 1501): calibrated probability of cancer (DCM 111047), or the uncalibrated
   score under a private code when the bundle has no calibration; model PSAD; a text item with
-  the research-use disclaimer.
+  the research-use disclaimer; one text item per input QC warning code (private code
+  ``QCWARN``, e.g. ``REPEATED_T2W``), so a reader in the PACS sees what the HTTP response says.
 * gland group (TID 1411, volumetric ROI -> SEG segment 1): volume (SCT 118565006), mL.
 * one group per lesion (TID 1411 -> its SEG segment): volume, mL, and detection confidence.
 
@@ -54,6 +55,8 @@ CODE_PSAD = CodedConcept("PSAD", PRIVATE_SCHEME, "PSA density (model gland volum
 CODE_UNCAL = CodedConcept("UNCALSCORE", PRIVATE_SCHEME, "Uncalibrated csPCa score")
 CODE_LESION_CONF = CodedConcept("LESIONCONF", PRIVATE_SCHEME, "Lesion detection confidence")
 CODE_DISCLAIMER = CodedConcept("DISCLAIMER", PRIVATE_SCHEME, "Disclaimer")
+#: one text item per input QC warning code (e.g. REPEATED_T2W), so a PACS reader sees it too
+CODE_QC_WARNING = CodedConcept("QCWARN", PRIVATE_SCHEME, "Input QC warning")
 CODE_CSPCA = CodedConcept("CSPCA", PRIVATE_SCHEME, "Clinically significant prostate cancer")
 #: SCT 719178004 "Multiparametric magnetic resonance imaging of prostate (procedure)"; the
 #: meaning is shortened because DICOM caps CodeMeaning at 64 characters.
@@ -323,7 +326,11 @@ def build_sr(
             algorithm_id=algo,
             finding_sites=prostate_site,
             measurements=case_measurements,
-            text_evaluations=[hd.sr.TextEvaluation(name=CODE_DISCLAIMER, value=info.disclaimer)],
+            text_evaluations=[
+                hd.sr.TextEvaluation(name=CODE_DISCLAIMER, value=info.disclaimer),
+                # codes only (fixed strings); the details stay in the HTTP response
+                *(hd.sr.TextEvaluation(name=CODE_QC_WARNING, value=w) for w in result.qc_warnings),
+            ],
         ),
         hd.sr.VolumetricROIMeasurementsAndQualitativeEvaluations(
             tracking_identifier=hd.sr.TrackingIdentifier(uid=hd.UID(), identifier="gland"),

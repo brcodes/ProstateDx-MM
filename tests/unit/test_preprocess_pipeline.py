@@ -291,3 +291,19 @@ def test_low_b_acquired_hbv_is_flagged() -> None:
     raw.meta["hbv_b_value"] = 1000.0
     res = preprocess_study(raw, gland_mask=ph.gland)
     assert res.passed and "HBV_LOW_B" in res.qc.warnings
+
+
+@pytest.mark.parametrize(
+    ("source", "n_t2w", "flagged"), [("dicom", 2, True), ("dicom", 1, False), ("mha", 2, False)]
+)
+def test_repeated_t2w_is_a_warning_on_dicom_only(source: str, n_t2w: int, flagged: bool) -> None:
+    """Several T2W series fitting the map is flagged (ADR-0012: no header rule reproduces
+    PI-CAI's pick), never rejected; MHA inputs carry no candidates and never get it."""
+    from dataclasses import replace
+
+    ph = make_phantom(PhantomSpec())
+    raw = ph.raw()
+    meta = {**raw.meta, "series_candidates": {"t2w": n_t2w, "adc": 1, "hbv": 1}}
+    res = preprocess_study(replace(raw, source=source, meta=meta), gland_mask=ph.gland)  # type: ignore[arg-type]
+    assert res.passed, res.qc.errors
+    assert ("REPEATED_T2W" in res.qc.warnings) is flagged

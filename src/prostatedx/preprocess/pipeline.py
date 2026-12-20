@@ -109,6 +109,12 @@ def _input_qc(raw: RawStudy, cfg: PreprocessConfig, qc: QCReport) -> dict[str, s
             qc.add(code, "reader")
     if raw.source == "dicom" and not raw.meta.get("sequence_map_verified", False):
         qc.add(Reason.SEQUENCE_MAP_UNVERIFIED, str(raw.meta.get("sequence_map", "")))
+    n_t2w = int(raw.meta.get("series_candidates", {}).get("t2w", 0))
+    if raw.source == "dicom" and n_t2w > 1:
+        # several T2W series fit the map (a repeated acquisition) and the reader's tie-breakers
+        # chose one; no header rule reproduces PI-CAI's curated pick (ADR-0012), so the
+        # reader should confirm which series was analysed
+        qc.add(Reason.REPEATED_T2W, f"{n_t2w} T2W series fit the site map; one chosen by rule")
     if raw.meta.get("hbv_source") == "computed":
         qc.add(Reason.HBV_COMPUTED, f"b={raw.meta.get('hbv_b_value')}")
     hbv_b = raw.meta.get("hbv_b_value")

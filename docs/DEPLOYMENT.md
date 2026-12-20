@@ -84,7 +84,15 @@ no stack traces leave the process.
 | 503 | `NOT_READY` / `NOT_CONFIGURED` | no bundle loaded / no DICOMweb URL set |
 
 QC *warnings* (`SEQUENCE_MAP_UNVERIFIED`, `HBV_COMPUTED`, `HBV_LOW_B`, `ADC_UNITS_CONVERTED`,
-`GLAND_NOT_FOUND`, `CROP_TRUNCATES_GLAND`) do not reject; they are returned in `qc.warnings`.
+`GLAND_NOT_FOUND`, `CROP_TRUNCATES_GLAND`, `REPEATED_T2W`, …; full list in
+`docs/PREPROCESSING.md`) do not reject; they are returned in `qc.warnings`.
+`REPEATED_T2W` means the study holds more than one T2W series that fits the site map (a
+repeated acquisition, often after motion) and the reader chose one by its tie-breakers. PI-CAI's
+curated choice between such repeats is undocumented and no header rule reproduces it
+(ADR-0012), so the service does not claim to pick the repeat a radiologist would: it flags the
+study, and the SR's source-series reference shows which series was analysed. The SR carries
+every QC warning code as a text item (private code `99PDX` `QCWARN`), so a reader in the PACS
+sees the same flags as the HTTP response.
 The ProstateX map is still `verified: false`, so every ProstateX response carries
 `SEQUENCE_MAP_UNVERIFIED` until the WS2 conformance test passes.
 

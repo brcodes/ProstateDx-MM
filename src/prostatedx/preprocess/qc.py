@@ -42,6 +42,7 @@ class Reason(StrEnum):
     SLICE_THICKER_THAN_PIRADS = "SLICE_THICKER_THAN_PIRADS"
     PARTIAL_DWI_COVERAGE = "PARTIAL_DWI_COVERAGE"
     OBLIQUE_T2W = "OBLIQUE_T2W"
+    REPEATED_T2W = "REPEATED_T2W"
 
 
 WARNINGS: frozenset[Reason] = frozenset(
@@ -55,6 +56,7 @@ WARNINGS: frozenset[Reason] = frozenset(
         Reason.SLICE_THICKER_THAN_PIRADS,
         Reason.PARTIAL_DWI_COVERAGE,
         Reason.OBLIQUE_T2W,
+        Reason.REPEATED_T2W,
     }
 )
 
