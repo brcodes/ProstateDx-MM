@@ -343,11 +343,12 @@ def check_study(
     study is refused from its headers alone, before any voxel is read: it is reported as
     ``unmatched`` with ``refused_fold4`` (so the pass checks keep their meaning), and nothing
     is computed on it. A study whose map key can't be read from its headers is refused the
-    same way (``id_map_unresolved``): it might be a fold-4 study. Both stay ``unmatched``
-    on purpose: without the map these studies matched no development-fold grid either, so
-    the pre-specified ``unmatched_share_ok`` check counts exactly what it counted before.
-    For a compared study,
-    ``id_map_agrees`` cross-checks the grid match.
+    same way (``id_map_unresolved``): it might be a fold-4 study. Both are reported as
+    ``unmatched``: refused fold-4 studies matched no development-fold grid before the map was
+    used either, so for them the pre-specified ``unmatched_share_ok`` check is unchanged; an
+    unresolved study (none in ProstateX: every header-derived key resolves, checked against
+    IDC v26) would be a new refusal and is counted in ``n_refused_id_map_unresolved``.
+    For a compared study, ``id_map_agrees`` cross-checks the grid match.
 
     ``status``: ``no_t2w`` (the map found no readable T2W), ``unmatched`` (no development-fold
     study has this T2W grid; nothing more is computed), ``ambiguous`` (more than one does),
@@ -539,8 +540,13 @@ def check_id_map_coverage(
     The fold-4 refusal depends on the keys matching; if their format or the dates disagreed
     with the map, every fold-4 study would slip through unnoticed. Headers only.
     """
-    keys = [id_map_key(d, seq_map) for d in dirs]
-    hits = sum(1 for k in keys if k is not None and k in id_map)
+    hits = 0
+    for d in dirs:
+        try:
+            k = id_map_key(d, seq_map)
+        except Exception:  # noqa: S112 - an unreadable study counts as a miss; check_study records it
+            continue
+        hits += k is not None and k in id_map
     if len(dirs) >= 20 and hits < MIN_ID_MAP_COVERAGE * len(dirs):
         raise RuntimeError(
             f"only {hits} of {len(dirs)} ProstateX studies are in the ID map; "
