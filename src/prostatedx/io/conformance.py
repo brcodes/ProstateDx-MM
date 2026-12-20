@@ -699,14 +699,16 @@ def _with_reference_t2w(raw: RawStudy, dicom_dir: Path, seq_map: SequenceMap, i:
     series, ADR-0012). The reader's other checks are redone for that series: ``meta`` is a
     copy whose T2W series token names the reference, and MIXED_STUDIES is added if the
     reference comes from another study or patient than the other selected series (compared in
-    memory only, never logged), so the QC gate rejects it as the reader would have."""
+    memory only, never logged), so the QC gate rejects it as the reader would have; a flag
+    that came only from the reader's own pick is dropped."""
     ranked = rank_series(scan_dicom_dir(dicom_dir), seq_map)
     ref = ranked["t2w"][i]
     chosen = {**{k: v[0] for k, v in ranked.items() if v}, "t2w": ref}
     meta = dict(raw.meta)
     meta["series_tokens"] = {**raw.meta.get("series_tokens", {}), "t2w": ref.uid_token}
-    issues = list(raw.meta.get("io_issues", []))
-    if "MIXED_STUDIES" not in issues and any(
+    # recomputed for the new set of series: the reader's flag may have come from its own pick
+    issues = [c for c in raw.meta.get("io_issues", []) if c != "MIXED_STUDIES"]
+    if any(
         len({c.metadata.get(tag, "") for c in chosen.values()}) > 1
         for tag in ("studyinstanceuid", "patientid")
     ):

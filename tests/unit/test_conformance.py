@@ -302,6 +302,10 @@ def test_reference_series_redoes_the_reader_checks(tmp_path: Path) -> None:
     assert ref.meta["series_tokens"]["adc"] == raw.meta["series_tokens"]["adc"]
     same = conf._with_reference_t2w(raw, study, SEQ_MAP, 0)
     assert same.meta["io_issues"] == raw.meta["io_issues"]
+    # the reader's own pick mixed the studies: the flag goes once the reference is from one
+    mixed = conf._with_reference_t2w(raw, study, SEQ_MAP, 1)
+    back = conf._with_reference_t2w(mixed, study, SEQ_MAP, 0)
+    assert "MIXED_STUDIES" not in back.meta["io_issues"]
 
 
 def test_reference_rejudging_fault_keeps_the_reader_verdict(
