@@ -54,6 +54,12 @@ mappings:
   conversion on PI-CAI's series and recording the failure goes back to B. The pass criteria
   are not changed by any of this. Neither the ProstateX documentation nor the PI-CAI forum
   threads checked on 20 Dec 2026 say how repeats were chosen.
+- **Outcome (ADR-0012, 20 Dec 2026).** No candidate rule fitted (best: our reader, 32 of 53;
+  first acquired 25, last acquired 27). The conformance test therefore judges conversion on
+  PI-CAI's series, identified as the one repeat whose voxels equal the MHA exactly, and
+  reports the reader's scan choice apart (`summary.selection`); it is never a pass condition.
+  `10655_1000671`, whose public ADC copy lacks a slice, is reported as an input defect outside
+  the pass count while it fails exactly that way.
 - An unverified map is usable but every study read with it gets `SEQUENCE_MAP_UNVERIFIED`.
 
 ## b-values

@@ -72,13 +72,46 @@ def test_matched_studies_conform_and_the_unmatched_one_is_left_alone(
     assert "P0" not in str(rep["studies"]) and "P0" not in str(s)
 
 
+def test_reference_series_needs_exact_equality(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repeat that differs from the MHA by less than the pass tolerance is not PI-CAI's
+    series (ADR-0012 identifies it by exact equality), so a small conversion error cannot pick
+    the reference: the exact repeat is the reference and the reader's pick is a disagreement.
+    """
+    key = "999995_1999995"
+    # integer phantoms: an offset of 1 is ~0.4% of the range, so widen the tolerance to 1%
+    monkeypatch.setattr(conf, "VOXEL_REL_TOL", 1e-2)
+    ph = make_phantom(PhantomSpec(key=key, seed=5, t2w_spacing_xyz=(0.5, 0.5, 3.0)))
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    study = write_dicom_study(ph, tmp_path / "dcm" / "P5" / "s")  # T2W = series 1
+    near = sitk.Cast(sitk.Cast(ph.t2w, sitk.sitkFloat32) + 1.0, ph.t2w.GetPixelID())
+    near.CopyInformation(ph.t2w)
+    write_dicom_series(
+        [(None, near)],
+        study / "near",
+        series_description="t2_tse_tra",
+        study_uid=scan_dicom_dir(study)[0].metadata["studyinstanceuid"],
+        series_number=9,  # acquired last, so the reader selects it
+    )
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    sel, exact = r["t2w_repeats"]
+    assert sel["selected"] and sel["within_tolerance"] and not sel["matches_mha"]
+    assert exact["matches_mha"] and exact["within_tolerance"]
+    assert r["selection_agrees"] is False and r["judged_on"] == "picai_series"
+    assert r["raw"]["t2w"]["max_abs_diff"] == 0.0 and r["ok"]
+
+
 @pytest.mark.parametrize(("earlier_number", "conforms"), [(0, True), (9, False)])
 def test_repeated_t2w_reads_the_last_acquisition(
     tmp_path: Path, earlier_number: int, conforms: bool
 ) -> None:
     """A second T2W series on the same grid with other voxel values (a repeat). The reader
-    takes the one acquired last; when that is not the one the MHA was made from, the study
-    fails on voxel values (grid identical) and the summary says repeats were involved."""
+    takes the one acquired last. When that is not the one the MHA was made from, the reader's
+    own comparison fails on voxel values (kept under ``selected_series``), and the study is
+    judged on PI-CAI's series instead (ADR-0012), which conforms; selection is reported apart.
+    """
     key = "999992_1999992"
     spec = PhantomSpec(
         key=key, seed=2, t2w_spacing_xyz=(0.5, 0.5, 3.0), gland_center_mm=(3.3, -2.1, 1.0)
@@ -99,9 +132,20 @@ def test_repeated_t2w_reads_the_last_acquisition(
     (r,) = rep["studies"]
     s = rep["summary"]
     assert r["series_candidates"]["t2w"] == 2 and s["n_with_repeated_series"] == 1
-    assert r["ok"] is conforms and r["raw"]["t2w"]["same_grid"]
-    assert s["n_failed_with_repeated_series"] == (0 if conforms else 1)
+    assert r["ok"] and r["raw"]["t2w"]["same_grid"] and s["checks"]["no_failed_study"]
+    assert s["n_failed_with_repeated_series"] == 0
     assert r["raw"]["adc"]["ok"] and r["raw"]["hbv"]["ok"]
+    assert r["selection_agrees"] is conforms
+    assert r["judged_on"] == ("selected_series" if conforms else "picai_series")
+    if not conforms:
+        sel = r["selected_series"]
+        assert not sel["ok"] and sel["raw_t2w"]["why"] == "voxel values differ"
+        assert not sel["preprocessed"]["ok"]
+    assert s["selection"] == {
+        "n_with_identified_picai_series": 1,
+        "n_reader_selected_picai_series": 1 if conforms else 0,
+        "n_judged_on_picai_series": 0 if conforms else 1,
+    }
     # the diagnostic shows which repeat the MHA was made from, whatever the reader selected
     first, second = r["t2w_repeats"]
     assert first["selected"] and not second["selected"]
@@ -113,9 +157,7 @@ def test_repeated_t2w_reads_the_last_acquisition(
     assert rs["n_reader_selected_the_mha_series"] == (1 if conforms else 0)
     # the MHA's series is number 1; the other one is number 0 (earlier) or 9 (later)
     assert rs["mha_series_position"] == ({"last": 1} if conforms else {"first": 1})
-    assert s["worst_tensor_abs_diff_failed"]["t2w"] == (
-        None if conforms else pytest.approx(r["preprocessed"]["max_abs_diff"]["t2w"])
-    )
+    assert s["worst_tensor_abs_diff_failed"]["t2w"] is None
     assert "dcm" not in str(r["t2w_repeats"])  # no paths or identifiers
 
 
@@ -206,8 +248,9 @@ def test_repeats_without_a_series_number_have_no_order(
 
 
 def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path) -> None:
-    """The later repeat sits on a shifted grid, so the study matches nothing; the report says
-    that one of its other T2W series does match a development-fold study."""
+    """The later repeat sits on a shifted grid, so the reader's pick matches nothing. Without
+    the ID map the study stays unmatched; with the map confirming the study, it is compared on
+    PI-CAI's repeat (ADR-0012) and counted as a selection disagreement."""
     moved = make_phantom(
         PhantomSpec(key="x", seed=3, t2w_spacing_xyz=(0.5, 0.5, 3.0), t2w_rotation_z_deg=7.0)
     ).t2w
@@ -215,20 +258,70 @@ def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path
     args = (tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key])
     # without the ID map confirming the study, its voxels are not compared
     (r0,) = conf.run(*args, limit=0)["studies"]
-    assert "t2w_repeats" not in r0 and r0["other_t2w_repeats_matching_a_dev_study"] == 1
+    assert r0["status"] == "unmatched" and "t2w_repeats" not in r0
+    assert r0["other_t2w_repeats_matching_a_dev_study"] == 1
+    rep0 = conf.run(*args, limit=0)
+    assert rep0["summary"]["n_unmatched_with_another_repeat_matching"] == 1
     rep = conf.run(*args, limit=0, id_map={conf.id_map_key(study): key})
     (r,) = rep["studies"]
-    assert r["status"] == "unmatched" and "raw" not in r
-    assert r["other_t2w_repeats_matching_a_dev_study"] == 1
-    assert rep["summary"]["n_unmatched_with_another_repeat_matching"] == 1
-    # the repeats are compared with that study's MHA, and the pick rules score the study
+    s = rep["summary"]
+    assert r["status"] == "compared" and r["ok"] and r["judged_on"] == "picai_series"
+    assert r["selection_agrees"] is False and not r["selected_series"]["ok"]
+    assert r["picai_key"] == key and r["id_map_agrees"] is True
+    assert s["selection"]["n_judged_on_picai_series"] == 1
+    assert s["selection"]["n_reader_selected_picai_series"] == 0
+    assert s["n_unmatched_with_another_repeat_matching"] == 0  # it was compared
+    # the repeats were compared with that study's MHA, and the pick rules score the study
     sel, other = r["t2w_repeats"]
     assert sel["selected"] and not sel["matches_mha"] and other["matches_mha"]
-    rules = rep["summary"]["t2w_repeats"]["pick_rules"]
-    assert rep["summary"]["t2w_repeats"]["n_scored_unmatched"] == 1
+    rules = s["t2w_repeats"]["pick_rules"]
     assert rules["n_decidable"] == 1
     assert rules["rules"]["first_acquired"] == {"agree": 1, "n": 1}
     assert rules["rules"]["picai_tiebreaks_then_last"] == {"agree": 0, "n": 1}
+
+
+def test_reference_series_redoes_the_reader_checks(tmp_path: Path) -> None:
+    """Swapping in PI-CAI's repeat copies the reader's meta (never shares it), names the
+    reference's series token, and flags MIXED_STUDIES when the reference comes from another
+    study than the other selected series."""
+    ph = make_phantom(PhantomSpec(key="x", seed=6, t2w_spacing_xyz=(0.5, 0.5, 3.0)))
+    study = write_dicom_study(ph, tmp_path / "dcm" / "P6" / "s")
+    write_dicom_series(
+        [(None, ph.t2w)],
+        study / "other",
+        series_description="t2_tse_tra",
+        study_uid="1.2.826.0.1.3680043.8.498.99",  # another study
+        series_number=0,  # acquired first, so ranked second
+    )
+    raw = conf.load_dicom_study(study, SEQ_MAP)
+    before = {**raw.meta, "series_tokens": dict(raw.meta["series_tokens"])}
+    ref = conf._with_reference_t2w(raw, study, SEQ_MAP, 1)
+    assert "MIXED_STUDIES" not in raw.meta["io_issues"] and raw.meta == before
+    assert "MIXED_STUDIES" in ref.meta["io_issues"]
+    assert ref.meta["series_tokens"]["t2w"] != raw.meta["series_tokens"]["t2w"]
+    assert ref.meta["series_tokens"]["adc"] == raw.meta["series_tokens"]["adc"]
+    same = conf._with_reference_t2w(raw, study, SEQ_MAP, 0)
+    assert same.meta["io_issues"] == raw.meta["io_issues"]
+    # the reader's own pick mixed the studies: the flag goes once the reference is from one
+    mixed = conf._with_reference_t2w(raw, study, SEQ_MAP, 1)
+    back = conf._with_reference_t2w(mixed, study, SEQ_MAP, 0)
+    assert "MIXED_STUDIES" not in back.meta["io_issues"]
+
+
+def test_reference_rejudging_fault_keeps_the_reader_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = sitk.Image(1, 1, 1, sitk.sitkInt16)
+    key, _ = _study_with_repeat(tmp_path, other, number=9)  # the later repeat is identical
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise RuntimeError("cannot re-read /x/y")
+
+    monkeypatch.setattr(conf, "_judge_on_reference_series", boom)
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    assert r["status"] == "compared" and "RuntimeError" in r["t2w_reference_error"]
+    assert "/x/y" not in r["t2w_reference_error"] and rep["summary"]["checks"]["no_errors"]
 
 
 def _row(order: int, number: int, hit: bool, n: int = 20, area: float = 0.25) -> dict[str, object]:
@@ -363,6 +456,61 @@ def test_id_map_key_ignores_unmapped_series(world: dict[str, Path], tmp_path: Pa
     ds.save_as(extra / "x.dcm")
     assert conf.id_map_key(d) is None
     assert conf.id_map_key(d, SEQ_MAP) == "SYNTHETIC_01-01-2000"
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_named_input_defect_is_reported_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    """A DICOM ADC series missing one slice is rejected by the reader (NON_UNIFORM_SLICES).
+    Named in KNOWN_INPUT_DEFECTS with that exact signature, the study is reported as an input
+    defect outside the pass count; unnamed, the same study is an ordinary failure."""
+    key = "999994_1999994"
+    spec = PhantomSpec(
+        key=key, seed=4, t2w_spacing_xyz=(0.5, 0.5, 3.0), gland_center_mm=(3.3, -2.1, 1.0)
+    )
+    ph = make_phantom(spec)
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    study = write_dicom_study(ph, tmp_path / "dcm" / "P4" / "s")
+    adc = sorted((study / "s2").iterdir())
+    adc[len(adc) // 2].unlink()  # a gap in the middle of the ADC stack
+    if named:
+        monkeypatch.setitem(conf.KNOWN_INPUT_DEFECTS, key, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    s = rep["summary"]
+    assert "NON_UNIFORM_SLICES" in r["io_issues"]
+    if named:
+        assert r["status"] == "input_defect" and s["n_input_defect"] == 1
+        assert s["input_defects"] == ["gap"] and s["n_failed"] == 0
+    else:
+        assert r["status"] == "compared" and s["n_failed"] == 1 and not s["passed"]
+
+
+def test_named_input_defect_with_another_failure_still_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    res = {
+        "io_issues": ["NON_UNIFORM_SLICES"],
+        "raw": {
+            "t2w": {"ok": False, "why": "voxel values differ"},
+            "adc": {"ok": False, "why": "missing in dicom"},
+            "hbv": {"ok": True},
+        },
+    }
+    assert not conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    res["raw"]["t2w"] = {"ok": True}
+    assert conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    res["io_issues"] = ["DUPLICATE_SLICES"]
+    assert not conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    res["io_issues"] = ["NON_UNIFORM_SLICES"]
+    res["id_map_agrees"] = False  # an ID-map conflict is never hidden as a defect
+    assert not conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    res["id_map_agrees"] = True
+    res["preprocessed"] = {"mha_qc_errors": [], "dicom_qc_errors": ["MISSING_ADC", "NOT_AXIAL"]}
+    assert not conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
+    res["preprocessed"]["dicom_qc_errors"] = ["NON_UNIFORM_SLICES", "MISSING_ADC"]
+    assert conf._is_known_defect(res, ("adc", "NON_UNIFORM_SLICES", "gap"))
 
 
 def test_dicom_time_differences() -> None:

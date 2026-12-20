@@ -54,7 +54,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +105,19 @@ MAX_UNREADABLE_SHARE = 0.05
 #: PI-CAI); far more means the DICOM reader's geometry is wrong, which also shows as "no
 #: match", so it must fail the run rather than pass unnoticed.
 MAX_UNMATCHED_SHARE = 0.40
+
+# ADR-0012 (20 Dec 2026): studies whose public DICOM copy is itself defective, named one by
+# one after the run that found them. Excluded from the pass count only while the observed
+# failure is exactly the recorded one (the reader rejects the defective series with this code
+# and that sequence is missing on the DICOM side); any other failure still fails.
+KNOWN_INPUT_DEFECTS: dict[str, tuple[str, str, str]] = {
+    # study key: (sequence, reader issue code, what is wrong with the public copy)
+    "10655_1000671": (
+        "adc",
+        "NON_UNIFORM_SLICES",
+        "IDC v26 ADC series has 18 of 19 slices (one 6 mm gap); checked 20 Dec 2026",
+    ),
+}
 #: Default number of ProstateX studies to try (sorted by folder name; 0 = all).
 DEFAULT_LIMIT = 40
 
@@ -397,12 +410,27 @@ def check_study(
                     # studies where the reader's pick shares PI-CAI's grid (diagnostic only)
                     _diagnose(
                         res,
-                        "t2w_repeats",
+                        "other_grid",
                         lambda: _repeats_vs_other_grid(
                             dicom_dir, seq_map, index, images_dir, mapped
                         ),
                     )
-            return {**res, "status": "unmatched" if not matches else "ambiguous"}
+                    other = res.pop("other_grid", None)
+                    if other is not None:
+                        res["t2w_repeats"], res["other_grid_key"] = other["rows"], other["key"]
+                    elif "other_grid_error" in res:
+                        res["t2w_repeats_error"] = res.pop("other_grid_error")
+            takeover = None
+            if not matches:
+                try:
+                    takeover = _other_grid_takeover(res, dicom_dir, seq_map, raw)
+                except TestSetLockedError:
+                    raise
+                except Exception as e:  # the study stays unmatched; the fault is recorded
+                    res["t2w_reference_error"] = _scrub(f"{type(e).__name__}: {e}")
+            if takeover is None:
+                return {**res, "status": "unmatched" if not matches else "ambiguous"}
+            raw, matches = takeover
         key = refuse_locked(matches)[0]
         mha = read_picai_study(images_dir, key)  # the reader's own fold-4 guard applies too
         gland = read_gland_mask(gland_dir, key) if gland_dir is not None else None
@@ -425,9 +453,18 @@ def check_study(
             and res["preprocessed"].get("explained", False)
         )
         res["status"] = "compared"
-        if res["series_candidates"].get("t2w", 0) > 1:
+        if res["series_candidates"].get("t2w", 0) > 1 and "judged_on" not in res:
             mha_t2w = mha.t2w
             _diagnose(res, "t2w_repeats", lambda: compare_t2w_repeats(dicom_dir, seq_map, mha_t2w))
+            try:
+                _judge_on_reference_series(res, dicom_dir, seq_map, raw, mha, gland, cfg)
+            except TestSetLockedError:
+                raise
+            except Exception as e:  # the study keeps the reader's verdict; the fault is recorded
+                res["t2w_reference_error"] = _scrub(f"{type(e).__name__}: {e}")
+        defect = KNOWN_INPUT_DEFECTS.get(key)
+        if defect is not None and not res["ok"] and _is_known_defect(res, defect):
+            res.update(status="input_defect", input_defect=defect[2])
     except TestSetLockedError:
         raise  # never swallow a lock violation
     except Exception as e:  # one unreadable study must not hide the others
@@ -569,9 +606,10 @@ def _repeats_vs_other_grid(
     index: dict[str, Geometry],
     images_dir: Path,
     mapped: str | None,
-) -> list[dict[str, Any]] | None:
-    """:func:`compare_t2w_repeats` for an unmatched study, against the one development-fold
-    study that one of its other T2W series matches. Only if the published ID map names that
+) -> dict[str, Any] | None:
+    """:func:`compare_t2w_repeats` for an unmatched study (``rows``, with the study ``key``),
+    against the one development-fold study that one of its other T2W series matches. Only if
+    the published ID map names that
     same study (``mapped``), so a study's voxels are never compared on a grid match alone;
     None otherwise."""
     keys: set[str] = set()
@@ -583,7 +621,7 @@ def _repeats_vs_other_grid(
     if len(keys) != 1 or mapped not in keys:
         return None
     mha = read_picai_study(images_dir, refuse_locked(sorted(keys))[0])
-    return compare_t2w_repeats(dicom_dir, seq_map, mha.t2w)
+    return {"key": mapped, "rows": compare_t2w_repeats(dicom_dir, seq_map, mha.t2w)}
 
 
 def compare_t2w_repeats(
@@ -597,7 +635,11 @@ def compare_t2w_repeats(
     None when a SeriesNumber is absent or two series tie, so the order is unknown),
     ``seconds_after_first`` (a difference of series times, never a time of day),
     ``image_type`` (e.g. whether a scanner filter such as NORM was applied), the slice count,
-    and ``matches_mha`` with the voxel statistics of :func:`compare_images`. No identifiers.
+    and the voxel statistics of :func:`compare_images`. ``matches_mha`` means *exactly* equal
+    (same grid, maximum absolute difference 0), which is how PI-CAI's series is identified
+    (ADR-0012); ``within_tolerance`` is the looser pass criterion and is shown for
+    information only, so a conversion error inside the tolerance cannot pick the reference
+    series. No identifiers.
     """
     ranked = rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])
     by_time = sorted(ranked, key=lambda c: c.acquisition_order)
@@ -626,12 +668,125 @@ def compare_t2w_repeats(
         except Exception as e:  # one unreadable repeat must not hide the others
             row.update(matches_mha=False, why=_scrub(f"unreadable: {type(e).__name__}: {e}"))
         else:
-            row["matches_mha"] = bool(cmp["ok"])
+            row["matches_mha"] = bool(cmp["same_grid"] and cmp.get("max_abs_diff") == 0.0)
+            row["within_tolerance"] = bool(cmp["ok"])
             for k in ("same_grid", "rel_diff", "correlation", "dicom_over_mha_slope", "why"):
                 if k in cmp:
                     row[k] = cmp[k]
         out.append(row)
     return out
+
+
+def _is_known_defect(res: Mapping[str, Any], defect: tuple[str, str, str]) -> bool:
+    """True only if the study fails exactly as recorded in KNOWN_INPUT_DEFECTS: the reader
+    rejects that sequence with that code, every other sequence conforms, the ID map does not
+    disagree, and the only QC difference is the DICOM side's rejection of that sequence."""
+    seq, code, _ = defect
+    raw = res["raw"]
+    pre = res.get("preprocessed", {})
+    return (
+        code in res.get("io_issues", [])
+        and raw[seq].get("why") == "missing in dicom"
+        and all(c["ok"] for s, c in raw.items() if s != seq)
+        and res.get("id_map_agrees", True) is not False
+        and not pre.get("mha_qc_errors")
+        and set(pre.get("dicom_qc_errors", [])) <= {code, f"MISSING_{seq.upper()}"}
+    )
+
+
+def _with_reference_t2w(raw: RawStudy, dicom_dir: Path, seq_map: SequenceMap, i: int) -> RawStudy:
+    """The DICOM study with the reader's T2W replaced by the i-th ranked T2W repeat (PI-CAI's
+    series, ADR-0012). The reader's other checks are redone for that series: ``meta`` is a
+    copy whose T2W series token names the reference, and MIXED_STUDIES is added if the
+    reference comes from another study or patient than the other selected series (compared in
+    memory only, never logged), so the QC gate rejects it as the reader would have; a flag
+    that came only from the reader's own pick is dropped."""
+    ranked = rank_series(scan_dicom_dir(dicom_dir), seq_map)
+    ref = ranked["t2w"][i]
+    chosen = {**{k: v[0] for k, v in ranked.items() if v}, "t2w": ref}
+    meta = dict(raw.meta)
+    meta["series_tokens"] = {**raw.meta.get("series_tokens", {}), "t2w": ref.uid_token}
+    # recomputed for the new set of series: the reader's flag may have come from its own pick
+    issues = [c for c in raw.meta.get("io_issues", []) if c != "MIXED_STUDIES"]
+    if any(
+        len({c.metadata.get(tag, "") for c in chosen.values()}) > 1
+        for tag in ("studyinstanceuid", "patientid")
+    ):
+        issues.append("MIXED_STUDIES")
+    meta["io_issues"] = issues
+    return replace(raw, t2w=read_volume(ref.files, "t2w"), meta=meta)
+
+
+def _other_grid_takeover(
+    res: dict[str, Any], dicom_dir: Path, seq_map: SequenceMap, raw: RawStudy
+) -> tuple[RawStudy, list[str]] | None:
+    """ADR-0012 for a study left unmatched because the reader's T2W repeat sits on another
+    grid than PI-CAI's: if the repeat diagnostic (run only when the ID map confirms the study)
+    found exactly one repeat equal to the MHA, the study is compared on that repeat. The
+    reader's own selection is recorded as a selection disagreement."""
+    rows = res.get("t2w_repeats") or []
+    hits = [i for i, c in enumerate(rows) if c["matches_mha"]]
+    key = res.get("other_grid_key")
+    if len(hits) != 1 or rows[hits[0]]["selected"] or key is None:
+        return None
+    ref_raw = _with_reference_t2w(raw, dicom_dir, seq_map, hits[0])
+    res.update(
+        io_issues=list(ref_raw.meta["io_issues"]),
+        selection_agrees=False,
+        judged_on="picai_series",
+        selected_series={"ok": False, "why": "the reader's series is on another grid than the MHA"},
+    )
+    return ref_raw, [key]
+
+
+def _judge_on_reference_series(
+    res: dict[str, Any],
+    dicom_dir: Path,
+    seq_map: SequenceMap,
+    raw: RawStudy,
+    mha: RawStudy,
+    gland: sitk.Image | None,
+    cfg: PreprocessConfig | None,
+) -> None:
+    """ADR-0012: with repeated T2W series, conversion is judged on PI-CAI's series.
+
+    PI-CAI's series is the one repeat whose voxels equal the MHA T2W exactly (``t2w_repeats``);
+    an exact match on the wrong series cannot happen by chance. If the reader selected it,
+    nothing changes (``selection_agrees``). If the reader selected another repeat, the study
+    is re-compared with PI-CAI's series in place of the reader's: ``raw``, ``preprocessed``
+    and ``ok`` then describe that comparison (``judged_on: "picai_series"``), and the
+    reader's own comparison is kept under ``selected_series``. Selection agreement is
+    reported apart and is never a pass condition. If no single repeat matches, nothing
+    changes and the study is judged on the reader's selection.
+    """
+    rows = res.get("t2w_repeats") or []
+    hits = [i for i, c in enumerate(rows) if c["matches_mha"]]
+    if len(hits) != 1:
+        return
+    if rows[hits[0]]["selected"]:
+        res.update(selection_agrees=True, judged_on="selected_series")
+        return
+    # everything is computed first and applied in one update, so a fault leaves res untouched
+    ref_raw = _with_reference_t2w(raw, dicom_dir, seq_map, hits[0])
+    new_raw = {seq: compare_images(ref_raw.images()[seq], mha.images()[seq]) for seq in SEQUENCES}
+    new_pre = compare_preprocessed(ref_raw, mha, gland, cfg or PreprocessConfig())
+    raw_ok = all(r["ok"] for r in new_raw.values())
+    agrees = res.get("id_map_agrees", True) is not False
+    ok = bool(raw_ok and new_pre["ok"] and agrees)
+    res.update(
+        selected_series={
+            "raw_t2w": res["raw"]["t2w"],
+            "preprocessed": res["preprocessed"],
+            "ok": res["ok"],
+        },
+        io_issues=list(ref_raw.meta["io_issues"]),
+        raw=new_raw,
+        preprocessed=new_pre,
+        ok=ok,
+        explained=bool(not ok and raw_ok and agrees and new_pre.get("explained", False)),
+        selection_agrees=False,
+        judged_on="picai_series",
+    )
 
 
 def _scrub(text: str) -> str:
@@ -710,9 +865,9 @@ def _repeat_summary(
     series that matches the MHA sits in acquisition order: ``first``, ``last``, ``middle``,
     ``unknown_order``, or ``none`` (no series matches) / ``several`` (more than one does).
     ``n_without_diagnostic`` counts studies (compared or unmatched) whose repeat diagnostic
-    itself failed. Positions
-    cover compared studies only; ``pick_rules`` also scores unmatched studies whose other T2W
-    series matches a development-fold study.
+    itself failed. Positions cover compared studies, which since ADR-0012 include studies
+    compared on PI-CAI's repeat on another grid; ``pick_rules`` also scores any remaining
+    unmatched study with confirmed repeats.
     """
     pos: Counter[str] = Counter()
     selected = 0
@@ -733,8 +888,9 @@ def _repeat_summary(
         else:
             pos["middle"] += 1
     return {
-        # same-grid repeats only; a repeat on another grid leaves the study unmatched, see
-        # n_unmatched_with_another_repeat_matching in the summary
+        # compared studies, including (ADR-0012) those compared on PI-CAI's repeat because the
+        # reader's repeat sits on another grid; a study whose other-grid repeat the ID map
+        # can't confirm stays unmatched (n_unmatched_with_another_repeat_matching)
         "n_compared_with_t2w_repeats": len(rows) + lost,
         "n_without_diagnostic": lost,
         "n_reader_selected_the_mha_series": selected,
@@ -754,7 +910,9 @@ def summarize(
     The run passes only if every one of these holds (all fixed before the first real run):
     no study raised; at most ``MAX_UNREADABLE_SHARE`` of the studies tried had no readable T2W
     or an ambiguous match; at most ``MAX_UNMATCHED_SHARE`` of the readable ones found no
-    development-fold match; no compared study failed; at least ``MIN_COMPARED`` studies had
+    development-fold match; no compared study failed (for repeated T2W series, judged on
+    PI-CAI's series, ADR-0012; studies named in ``KNOWN_INPUT_DEFECTS`` that fail exactly as
+    recorded are reported apart); at least ``MIN_COMPARED`` studies had
     their preprocessed tensors compared; and, when gland masks were supplied
     (``expect_gland``), every compared study used the gland-centred crop (a missing mask folder
     would otherwise fall back to the centre crop without exercising the centroid logic).
@@ -810,6 +968,20 @@ def summarize(
         "n_explained_crop_shift": len(explained),
         "n_both_rejected_by_qc": len(rejected),
         "n_failed": len(failed),
+        "n_input_defect": status.get("input_defect", 0),
+        "input_defects": sorted(
+            {r["input_defect"] for r in results if r["status"] == "input_defect"}
+        ),
+        # ADR-0012: scan choice among repeated T2W series, reported apart (never a pass check)
+        "selection": {
+            "n_with_identified_picai_series": sum(1 for r in compared if "judged_on" in r),
+            "n_reader_selected_picai_series": sum(
+                1 for r in compared if r.get("selection_agrees") is True
+            ),
+            "n_judged_on_picai_series": sum(
+                1 for r in compared if r.get("judged_on") == "picai_series"
+            ),
+        },
         "n_with_io_issues": sum(1 for r in results if r.get("io_issues")),
         "n_with_repeated_series": sum(1 for r in results if _has_repeats(r)),
         "n_failed_with_repeated_series": sum(1 for r in failed if _has_repeats(r)),
@@ -836,8 +1008,11 @@ def summarize(
         "n_refused_fold4_by_id_map": sum(1 for r in results if r.get("refused_fold4")),
         "n_refused_id_map_unresolved": sum(1 for r in results if r.get("id_map_unresolved")),
         "n_id_map_disagrees": sum(1 for r in results if r.get("id_map_agrees") is False),
+        # studies still unmatched; those the ADR-0012 takeover compared are in "selection"
         "n_unmatched_with_another_repeat_matching": sum(
-            1 for r in results if r.get("other_t2w_repeats_matching_a_dev_study", 0) > 0
+            1
+            for r in results
+            if r["status"] == "unmatched" and r.get("other_t2w_repeats_matching_a_dev_study", 0) > 0
         ),
         "n_diagnostic_errors": sum(1 for r in results if any(k.endswith("_error") for k in r)),
         "worst_tensor_abs_diff_on_mha_grid_explained": {
