@@ -58,10 +58,12 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   83.9 % of the gland vs the 85 % cutoff; rule unchanged). Fold 4: 296/296 passed (QC count
   only, label-blind). Warnings: `SLICE_THICKER_THAN_PIRADS` 524, `CROP_TRUNCATES_GLAND` 110,
   `PARTIAL_DWI_COVERAGE` 62, `OBLIQUE_T2W` 18 (report results by these strata). GATE 2 entry
-  proposed below, awaiting B's sign-off and the real conformance test. Open: ProstateX real
-  DICOM↔MHA conformance test (`tests/conformance/` is still empty); gland-mask QC. Visual
-  spot-check tool built (`make qc-spotcheck`, 20 Dec; synthetic-tested): dev-fold figures, HTML
-  report and `review.csv`; B's review of the v1.2.0 sample is still open.
+  proposed below, awaiting B's sign-off and the real conformance test. The real ProstateX
+  DICOM↔MHA conformance test is built (`prostatedx.io.conformance`, `make test-conformance`;
+  dev-fold matching only, tolerances fixed before the first real run) and tested on synthetic
+  pairs; not yet run on real data. Visual spot-check tool built (`make qc-spotcheck`, 20 Dec;
+  synthetic-tested): dev-fold figures, HTML report and `review.csv`. Open: run the conformance
+  test on the Mac; B's review of the spot-check sample; gland-mask QC.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
 - **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI
@@ -131,7 +133,7 @@ Fold-4 and Prostate158 results are published once, after `sap-v1`.
 |---|---|---|---|
 | 2026-12-17 | GATE 0 (WS0) | **passed** | Data complete and verified: PI-CAI Zenodo 6624726 (5 fold zips + LICENSE/README) md5-pinned in `data_manifests/zenodo/6624726.json`, each file md5-verified by `fetch.download` before extraction; T2W/ADC/HBV present for all 1,500 studies (`docs/DATA.md` image inventory); `picai_labels` @ `ce4a4723`. Plan §1 facts reproduced in DATA.md (fold sizes 300/298/302/304/296, patient-disjoint, centers, lesion/gland annotation coverage 1,500/1,500, T2W spacing order 3.0×0.5×0.5 > 3.6×0.3×0.3 > 3.0×0.342×0.342). Leakage guard and test locks unit-tested in CI. Prostate158: 158 cases (139 + 19); license field null on both Zenodo records (no data license, `docs/LICENSES.md`); label derivation per ADR-0007; non-empty reader-1 tumor masks 83 + 19 = 102 = the article's PCa count, so the secondary case-level analysis is eligible (56 mask-free controls); DWI is one 3-D volume per case (b = 1000 per the data article; NIfTI headers carry no b-value). |
 | 2026-12-17 | GATE 1 (WS1) | **passed** | `docs/RESULTS.md` R1: `make clinical-baseline` at `96955d8` (clean tree; outputs sha256-cited). Pooled OOF AUROC `lr_psa` 0.629, `lr_age_psa` 0.671, `lr_report` 0.765. Like-for-like vs plan §1.2: `lr_psa` 0.629 vs raw PSA 0.633 (plan 0.63); `lr_report` 0.801 vs raw PSAD 0.767 on the 850 studies with PSAD (plan 0.77); all three pre-specified `gate1_sanity` checks pass. Independently recomputed from `oof.csv` (AUROCs, per-fold, rule operating points match; no fold-4 key; folds match the manifest). Study flow (`docs/LABELS.md` §4) adds up to the marksheet (425 positives = 335 dev + 90 fold 4). |
-| 2026-12-20 | GATE 2 (WS2) | **proposed, not passed** (needs B's sign-off; criterion 2 open) | Criterion 1 (≥ 98 % pass QC) met: v1.2.0 run, `$DATA/preprocessed/v1.2.0/qc_table.csv`, 1499/1500 = 99.93 % (dev 1203/1204, fold 4 296/296); only failure `10715_1000731` `FOV_MISMATCH`. QC cutoffs: ADR-0011 + amendment 1 (oblique-axial T2W, set from dev-fold geometry only, before looking). Criterion 2 (parity and conformance): synthetic DICOM↔MHA parity and the golden hash pass in CI; the real ProstateX DICOM↔MHA conformance test is not built yet. |
+| 2026-12-20 | GATE 2 (WS2) | **proposed, not passed** (needs B's sign-off; criterion 2 open) | Criterion 1 (≥ 98 % pass QC) met: v1.2.0 run, `$DATA/preprocessed/v1.2.0/qc_table.csv`, 1499/1500 = 99.93 % (dev 1203/1204, fold 4 296/296); only failure `10715_1000731` `FOV_MISMATCH`. `make preprocess-verify` on the Mac (20 Dec, 01:22 UTC): 1500/1500 studies complete in `/data/preprocessed/v1.2.0` (every output matches its sidecar's size and sha256; a QC-failed study counts as complete). QC cutoffs: ADR-0011 + amendment 1 (oblique-axial T2W, set from dev-fold geometry only, before looking). Criterion 2 (parity and conformance): synthetic DICOM↔MHA parity and the golden hash pass in CI; the real ProstateX DICOM↔MHA conformance test is built (`make test-conformance`) but not yet run on real data. |
 
 ## Rework / sunk-cost log
 
