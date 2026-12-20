@@ -42,19 +42,20 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             echo "image=true" >> "$GITHUB_OUTPUT"; echo "not a PR: full run"; exit 0
           fi
-          # Generous on purpose: the build files and lockfile, everything run at build or
-          # startup (Makefile, compose, scripts, infra, configs), CI itself, and all code and
-          # tests (the image copies them, and differs from the runner: no .git, no docs/,
-          # IN_CONTAINER=1). So only docs-, manifest- or results-only PRs skip. Anything
-          # missed is still caught on master.
-          pattern='^(docker/|\.dockerignore$|pyproject\.toml$|uv\.lock$|\.python-version$|Makefile$|compose\.ya?ml$|scripts/|infra/|configs/|\.github/|src/|tests/)'
+          # Allowlist of what may skip: only files the image never builds or runs (docs/ is
+          # excluded by .dockerignore). Any other changed file, code, tests, manifests, the
+          # lockfile, README.md (the Dockerfile COPYs it and pyproject reads it), a new
+          # top-level file, runs the full build. Anything missed is still caught on master.
+          safe='^(docs/|notebooks/|CLAUDE\.md$|LICENSE$|\.gitignore$|\.pre-commit-config\.yaml$|\.env\.example$)'
           changed=$(git diff --name-only "$BASE...$HEAD")
           echo "changed files:"; echo "$changed"
-          if echo "$changed" | grep -Eq "$pattern"; then
+          # here-strings, not pipes: under pipefail an early-exiting grep could SIGPIPE echo
+          unsafe=$(grep -Ev "$safe" <<<"$changed" || true)
+          if [ -n "$unsafe" ]; then
             echo "image=true" >> "$GITHUB_OUTPUT"; echo "image inputs changed: full run"
           else
             echo "image=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=docker-dev skipped::no image inputs changed in this PR; the full build runs on master"
+            echo "::notice title=docker-dev skipped::only docs-type files changed in this PR; the full build runs on master"
           fi
       - name: free runner disk (the dev image carries torch + CUDA wheels, ~6 GB)
         if: steps.changes.outputs.image == 'true'
