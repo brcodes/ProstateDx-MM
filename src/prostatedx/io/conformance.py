@@ -45,7 +45,7 @@ import json
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -347,6 +347,12 @@ def check_study(
             return {**res, "status": "no_t2w"}
         matches = find_matches(raw.t2w, index)
         if len(matches) != 1:
+            if not matches and res["series_candidates"].get("t2w", 0) > 1:
+                _diagnose(
+                    res,
+                    "other_t2w_repeats_matching_a_dev_study",
+                    lambda: count_other_repeats_matching(dicom_dir, seq_map, index),
+                )
             return {**res, "status": "unmatched" if not matches else "ambiguous"}
         key = refuse_locked(matches)[0]
         mha = read_picai_study(images_dir, key)  # the reader's own fold-4 guard applies too
@@ -363,7 +369,8 @@ def check_study(
         )
         res["status"] = "compared"
         if res["series_candidates"].get("t2w", 0) > 1:
-            res["t2w_repeats"] = compare_t2w_repeats(dicom_dir, seq_map, mha.t2w)
+            mha_t2w = mha.t2w
+            _diagnose(res, "t2w_repeats", lambda: compare_t2w_repeats(dicom_dir, seq_map, mha_t2w))
     except TestSetLockedError:
         raise  # never swallow a lock violation
     except Exception as e:  # one unreadable study must not hide the others
@@ -382,6 +389,35 @@ def _seconds(dicom_time: str) -> float | None:
         return None
     h, mi, sec, frac = m.groups()
     return int(h) * 3600 + int(mi or 0) * 60 + int(sec or 0) + float(frac or 0.0)
+
+
+def _diagnose(res: dict[str, Any], name: str, fn: Callable[[], Any]) -> None:
+    """Store a diagnostic under ``name``; a fault in it is recorded as ``<name>_error`` and
+    never changes the study's status or verdict (diagnostics decide nothing)."""
+    try:
+        res[name] = fn()
+    except TestSetLockedError:
+        raise
+    except Exception as e:
+        res[f"{name}_error"] = _scrub(f"{type(e).__name__}: {e}")
+
+
+def count_other_repeats_matching(
+    dicom_dir: Path, seq_map: SequenceMap, index: dict[str, Geometry]
+) -> int:
+    """For a study whose selected T2W matched no development-fold grid: how many of its other
+    T2W series do match one (geometry only; ``index`` holds development folds only).
+
+    Above zero means the study is unmatched only because the reader selected a repeat on a
+    different grid from the one the MHA was made from; nothing else is computed on it.
+    """
+    n = 0
+    for cand in rank_series(scan_dicom_dir(dicom_dir), seq_map).get("t2w", [])[1:]:
+        try:
+            n += bool(find_matches(read_volume(cand.files, "t2w"), index))
+        except DicomReadError:
+            continue
+    return n
 
 
 def compare_t2w_repeats(
@@ -463,6 +499,8 @@ def _repeat_summary(compared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         else:
             pos["middle"] += 1
     return {
+        # same-grid repeats only; a repeat on another grid leaves the study unmatched, see
+        # n_unmatched_with_another_repeat_matching in the summary
         "n_compared_with_t2w_repeats": len(rows),
         "n_reader_selected_the_mha_series": selected,
         "mha_series_position": dict(pos),
@@ -551,6 +589,10 @@ def summarize(
             s: worst(failed, "preprocessed", "max_abs_diff", s) for s in SEQUENCES
         },
         "t2w_repeats": _repeat_summary(compared),
+        "n_unmatched_with_another_repeat_matching": sum(
+            1 for r in results if r.get("other_t2w_repeats_matching_a_dev_study", 0) > 0
+        ),
+        "n_diagnostic_errors": sum(1 for r in results if any(k.endswith("_error") for k in r)),
         "worst_tensor_abs_diff_on_mha_grid_explained": {
             s: worst(explained, "preprocessed", "max_abs_diff_on_mha_grid", s) for s in SEQUENCES
         },

@@ -33,7 +33,9 @@ mappings:
   clinical convention, after the first real conformance run failed on repeated T2W series and
   before knowing which repeat the PI-CAI MHA files were made from; the pass criteria were not
   changed. The full run (20 Dec) showed PI-CAI did not follow it: in 32 of 53 compared
-  studies with repeats the last series is the one the MHA was made from. The rule stays as the
+  studies with repeats the last series is the one the MHA was made from (repeats on the same
+  grid only; a repeat on another grid leaves the study unmatched, which the report counts as
+  `n_unmatched_with_another_repeat_matching`). The rule stays as the
   serving convention; it is not claimed to reproduce PI-CAI's selection. The conformance
   report lists every repeated T2W series against the MHA (`t2w_repeats`: acquisition order,
   seconds after the first, ImageType, match), as a diagnostic that decides nothing.

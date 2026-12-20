@@ -119,6 +119,55 @@ def test_repeated_t2w_reads_the_last_acquisition(
     assert "dcm" not in str(r["t2w_repeats"])  # no paths or identifiers
 
 
+def _study_with_repeat(tmp_path: Path, repeat: sitk.Image, number: int) -> tuple[str, Path]:
+    key = "999993_1999993"
+    spec = PhantomSpec(
+        key=key, seed=3, t2w_spacing_xyz=(0.5, 0.5, 3.0), gland_center_mm=(3.3, -2.1, 1.0)
+    )
+    ph = make_phantom(spec)
+    write_picai_layout(ph, tmp_path / "img", tmp_path / "gl")
+    study = write_dicom_study(ph, tmp_path / "dcm" / "P3" / "s")
+    img = repeat if repeat.GetSize() != (1, 1, 1) else ph.t2w
+    write_dicom_series(
+        [(None, img)],
+        study / "other",
+        series_description="t2_tse_tra",
+        study_uid=scan_dicom_dir(study)[0].metadata["studyinstanceuid"],
+        series_number=number,
+    )
+    return key, study
+
+
+def test_a_fault_in_the_repeat_diagnostic_does_not_change_the_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, _ = _study_with_repeat(tmp_path, sitk.Image(1, 1, 1, sitk.sitkInt16), number=0)
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise RuntimeError("bad series /secret/path/1.2.3.4.5.6")
+
+    monkeypatch.setattr(conf, "compare_t2w_repeats", boom)
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    assert r["status"] == "compared" and r["ok"] and "t2w_repeats" not in r
+    assert "secret" not in r["t2w_repeats_error"] and "RuntimeError" in r["t2w_repeats_error"]
+    assert rep["summary"]["n_diagnostic_errors"] == 1 and rep["summary"]["checks"]["no_errors"]
+
+
+def test_unmatched_because_the_selected_repeat_is_on_another_grid(tmp_path: Path) -> None:
+    """The later repeat sits on a shifted grid, so the study matches nothing; the report says
+    that one of its other T2W series does match a development-fold study."""
+    moved = make_phantom(
+        PhantomSpec(key="x", seed=3, t2w_spacing_xyz=(0.5, 0.5, 3.0), t2w_rotation_z_deg=7.0)
+    ).t2w
+    key, _ = _study_with_repeat(tmp_path, moved, number=9)
+    rep = conf.run(tmp_path / "dcm", tmp_path / "img", tmp_path / "gl", SEQ_MAP, [key], limit=0)
+    (r,) = rep["studies"]
+    assert r["status"] == "unmatched" and "raw" not in r
+    assert r["other_t2w_repeats_matching_a_dev_study"] == 1
+    assert rep["summary"]["n_unmatched_with_another_repeat_matching"] == 1
+
+
 def test_dicom_time_differences() -> None:
     assert conf._seconds("101502.5") == pytest.approx(36902.5)
     assert conf._seconds("1015") == 36900 and conf._seconds("") is None
