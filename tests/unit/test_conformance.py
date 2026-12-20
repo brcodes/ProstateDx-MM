@@ -289,12 +289,20 @@ def test_id_map_refuses_fold4_before_reading_voxels_and_confirms_matches(
         "dicom_token": by["P1"]["dicom_token"],
         "status": "unmatched",
         "refused_fold4": True,
+        "in_id_map": True,
     }
-    assert by["P0"]["id_map_agrees"] is True and by["P2"]["id_map_agrees"] is False
+    assert by["P0"]["id_map_agrees"] is True and by["P0"]["ok"]
+    assert by["P2"]["id_map_agrees"] is False and not by["P2"]["ok"]  # conflict fails it
+    assert s_ok_reason(rep)
     assert by["P3"]["id_map_agrees"] is None  # not in the map
     s = rep["summary"]
     assert s["n_refused_fold4_by_id_map"] == 1 and s["n_id_map_disagrees"] == 1
     assert fold4 not in str(rep)
+
+
+def s_ok_reason(rep: dict[str, object]) -> bool:
+    reasons = rep["summary"]["failure_reasons"]  # type: ignore[index]
+    return "ID map names another study than the grid match" in reasons  # type: ignore[operator]
 
 
 def test_unresolved_map_key_fails_closed(
@@ -309,6 +317,12 @@ def test_unresolved_map_key_fails_closed(
     rep = conf.run(world["dicom"], world["img"], world["gland"], SEQ_MAP, KEYS, limit=0, id_map={})
     assert all(r["status"] == "unmatched" and r["id_map_unresolved"] for r in rep["studies"])
     assert rep["summary"]["n_refused_id_map_unresolved"] == len(rep["studies"])
+
+
+def test_id_map_coverage_guard() -> None:
+    dirs = [Path(f"/nope/P{i}/s") for i in range(20)]
+    with pytest.raises(RuntimeError, match="0 of 20"):
+        conf.check_id_map_coverage(dirs, SEQ_MAP, {"x": "y"})
 
 
 def test_id_map_file_is_pinned(tmp_path: Path) -> None:

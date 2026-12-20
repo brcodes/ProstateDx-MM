@@ -359,8 +359,14 @@ def check_study(
     try:
         mapped = None
         if id_map is not None:
+            if "t2w" not in rank_series(scan_dicom_dir(dicom_dir), seq_map):
+                # no T2W series at all (headers only): the same bucket as without the map
+                res["status"] = "no_t2w"
+                log.info("conformance study", extra=log_fields(study=token, status="no_t2w"))
+                return res
             map_key = id_map_key(dicom_dir, seq_map)
-            mapped = id_map.get(map_key or "")
+            res["in_id_map"] = mapped_in = map_key is not None and map_key in id_map
+            mapped = id_map[map_key] if mapped_in and map_key is not None else None
             # fail closed: a study whose map key can't be read could be a fold-4 study
             if map_key is None or (mapped is not None and mapped in locked_study_keys()):
                 if map_key is None:
@@ -407,9 +413,15 @@ def check_study(
         }
         res["preprocessed"] = compare_preprocessed(raw, mha, gland, cfg or PreprocessConfig())
         raw_ok = all(r["ok"] for r in res["raw"].values())
-        res["ok"] = bool(raw_ok and res["preprocessed"]["ok"])
+        # the published map naming another study than the grid match is a failure in itself
+        res["ok"] = bool(
+            raw_ok and res["preprocessed"]["ok"] and res.get("id_map_agrees", True) is not False
+        )
         res["explained"] = bool(
-            not res["ok"] and raw_ok and res["preprocessed"].get("explained", False)
+            not res["ok"]
+            and raw_ok
+            and res.get("id_map_agrees", True) is not False
+            and res["preprocessed"].get("explained", False)
         )
         res["status"] = "compared"
         if res["series_candidates"].get("t2w", 0) > 1:
@@ -499,13 +511,13 @@ def id_map_key(dicom_dir: Path, seq_map: SequenceMap | None = None) -> str | Non
     """The study's key in the ProstateX -> PI-CAI map, from DICOM headers only (in memory;
     never logged): ``<PatientID>_<MM-DD-YYYY of StudyDate>``.
 
-    Taken from the series the reader would use (every series fitting ``seq_map``; all
-    series if None), so an unrelated extra series without these tags doesn't matter. None if
+    Taken from the series the reader selects (one per mapping of ``seq_map``; all series if
+    None), so an extra or repeated series without these tags doesn't matter. None if
     those series lack the tags or disagree.
     """
     series = scan_dicom_dir(dicom_dir)
     if seq_map is not None:
-        series = [s for hits in rank_series(series, seq_map).values() for s in hits]
+        series = [hits[0] for hits in rank_series(series, seq_map).values()]
     keys = set()
     for s in series:
         pid = s.metadata.get("patientid", "").strip()
@@ -514,6 +526,26 @@ def id_map_key(dicom_dir: Path, seq_map: SequenceMap | None = None) -> str | Non
             return None
         keys.add(f"{pid}_{date[4:6]}-{date[6:8]}-{date[:4]}")
     return keys.pop() if len(keys) == 1 else None
+
+
+MIN_ID_MAP_COVERAGE = 0.5  # ProstateX: 328 of 349 studies are in the map
+
+
+def check_id_map_coverage(
+    dirs: Sequence[Path], seq_map: SequenceMap, id_map: Mapping[str, str]
+) -> None:
+    """Stop before any voxel is read if the header-derived keys mostly miss the map.
+
+    The fold-4 refusal depends on the keys matching; if their format or the dates disagreed
+    with the map, every fold-4 study would slip through unnoticed. Headers only.
+    """
+    keys = [id_map_key(d, seq_map) for d in dirs]
+    hits = sum(1 for k in keys if k is not None and k in id_map)
+    if len(dirs) >= 20 and hits < MIN_ID_MAP_COVERAGE * len(dirs):
+        raise RuntimeError(
+            f"only {hits} of {len(dirs)} ProstateX studies are in the ID map; "
+            "refusing to run (fold-4 studies could not be recognized)"
+        )
 
 
 def _repeats_vs_other_grid(
@@ -724,6 +756,8 @@ def summarize(
                 why[f"raw {seq}: {c.get('why', '')}"] += 1
         if not r["preprocessed"]["ok"]:
             why[f"preprocessed: {r['preprocessed'].get('why', '')}"] += 1
+        if r.get("id_map_agrees") is False:
+            why["ID map names another study than the grid match"] += 1
 
     def worst(rows: Sequence[dict[str, Any]], *path: str) -> float | None:
         vals = []
@@ -782,6 +816,7 @@ def summarize(
         "t2w_repeats": _repeat_summary(
             compared, [r for r in results if r["status"] == "unmatched"]
         ),
+        "n_in_id_map": sum(1 for r in results if r.get("in_id_map")),
         "n_refused_fold4_by_id_map": sum(1 for r in results if r.get("refused_fold4")),
         "n_refused_id_map_unresolved": sum(1 for r in results if r.get("id_map_unresolved")),
         "n_id_map_disagrees": sum(1 for r in results if r.get("id_map_agrees") is False),
@@ -822,6 +857,8 @@ def run(
     if limit > 0:
         dirs = dirs[:limit]
     log.info("conformance start", extra=log_fields(studies=len(dirs), candidates=len(index)))
+    if id_map is not None:
+        check_id_map_coverage(dirs, seq_map, id_map)
     results = [check_study(d, seq_map, index, images_dir, gland_dir, id_map=id_map) for d in dirs]
     return {
         "summary": summarize(results, limit, expect_gland=gland_dir is not None),
