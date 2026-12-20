@@ -10,7 +10,9 @@ What is compared, per ProstateX study (``python -m prostatedx.io.conformance``, 
 
 1. **Read** the DICOM study through the site sequence map (:func:`load_dicom_study`), exactly
    as the service does.
-2. **Match** it to a PI-CAI study by T2W geometry (size, spacing, origin, direction). There is
+2. **Match** it to a PI-CAI study by T2W geometry (size, spacing, origin within 0.05 mm,
+   direction; deliberately looser than the conformance tolerance in step 3, so a reader that
+   is slightly off is compared and fails, not silently dropped as "no match"). There is
    no public ProstateX -> PI-CAI ID map. The candidates are **development-fold (0-3) studies
    only**: fold-4 keys are refused outright, whatever the unlock state, and only their T2W
    file *headers* of development studies are read to build the index. A ProstateX study with
@@ -25,7 +27,7 @@ What is compared, per ProstateX study (``python -m prostatedx.io.conformance``, 
 
 A study **conforms** when all of that agrees. One kind of difference is classified separately
 as **explained** rather than conforming: the two readers give grids that agree only to within
-the matching tolerance (DICOM text vs MHA binary geometry differ in the last digits), and
+the tight grid tolerance (DICOM text vs MHA binary geometry differ in the last digits), and
 nearest-neighbour resampling of the gland mask has exact ties when the spacing ratio is
 rational (e.g. 3.6 -> 3.0 mm), so a 1e-7 mm difference can move the mask centroid by a
 fraction of a voxel and the crop by one voxel. It counts as explained only if the crop moved by
@@ -68,6 +70,12 @@ log = get_logger(__name__)
 MATCH_SPACING_ATOL_MM = 1e-3
 MATCH_ORIGIN_ATOL_MM = 0.05
 MATCH_DIRECTION_ATOL = 1e-3
+#: Conforming (as opposed to merely matching): the two readers' grids must agree this closely.
+#: DICOM carries geometry as decimal text and MHA as doubles, so differences of ~1e-6 are
+#: expected; anything near the matching tolerance would be a reader error and must fail.
+GRID_ORIGIN_ATOL_MM = 1e-3
+GRID_SPACING_ATOL_MM = 1e-5
+GRID_DIRECTION_ATOL = 1e-5
 #: Raw voxel values: largest absolute difference, as a fraction of the MHA image's robust
 #: intensity range (0.5-99.5 percentile). Both come from the same DICOM, so this should be 0;
 #: the tolerance only allows for float rounding in rescale slopes.
@@ -115,13 +123,31 @@ class Geometry:
         return cls(r.GetSize(), r.GetSpacing(), r.GetOrigin(), r.GetDirection())
 
     def close_to(self, other: Geometry) -> bool:
-        """Same grid within the matching tolerances."""
-        return (
-            self.size == other.size
-            and len(self.direction) == len(other.direction)
-            and np.allclose(self.spacing, other.spacing, atol=MATCH_SPACING_ATOL_MM, rtol=0)
-            and np.allclose(self.origin, other.origin, atol=MATCH_ORIGIN_ATOL_MM, rtol=0)
-            and np.allclose(self.direction, other.direction, atol=MATCH_DIRECTION_ATOL, rtol=0)
+        """Same grid within the (loose) matching tolerances."""
+        d = self.deltas(other)
+        return d is not None and (
+            d["spacing_mm"] <= MATCH_SPACING_ATOL_MM
+            and d["origin_mm"] <= MATCH_ORIGIN_ATOL_MM
+            and d["direction"] <= MATCH_DIRECTION_ATOL
+        )
+
+    def deltas(self, other: Geometry) -> dict[str, float] | None:
+        """Largest absolute difference in origin, spacing and direction; None if sizes differ."""
+        if self.size != other.size or len(self.direction) != len(other.direction):
+            return None
+        return {
+            "origin_mm": float(np.max(np.abs(np.subtract(self.origin, other.origin)))),
+            "spacing_mm": float(np.max(np.abs(np.subtract(self.spacing, other.spacing)))),
+            "direction": float(np.max(np.abs(np.subtract(self.direction, other.direction)))),
+        }
+
+    def conforms_to(self, other: Geometry) -> bool:
+        """Same grid within the (tight) conformance tolerances."""
+        d = self.deltas(other)
+        return d is not None and (
+            d["origin_mm"] <= GRID_ORIGIN_ATOL_MM
+            and d["spacing_mm"] <= GRID_SPACING_ATOL_MM
+            and d["direction"] <= GRID_DIRECTION_ATOL
         )
 
 
@@ -164,14 +190,15 @@ def find_matches(t2w: sitk.Image, index: dict[str, Geometry]) -> list[str]:
 def compare_images(dicom: sitk.Image | None, mha: sitk.Image | None) -> dict[str, Any]:
     """Geometry and voxel agreement of one sequence read both ways.
 
-    Returns a JSON-ready dict; ``ok`` is True when the grids match and the largest absolute
-    voxel difference is within ``VOXEL_REL_TOL`` of the MHA image's robust range.
+    Returns a JSON-ready dict; ``ok`` is True when the grids agree within the tight
+    ``GRID_*`` tolerances and the largest absolute voxel difference is within
+    ``VOXEL_REL_TOL`` of the MHA image's robust range.
     """
     if dicom is None or mha is None:
         return {"ok": False, "why": "missing in " + ("dicom" if dicom is None else "mha")}
     gd, gm = Geometry.of(dicom), Geometry.of(mha)
-    out: dict[str, Any] = {"same_grid": gd.close_to(gm)}
-    if not out["same_grid"]:
+    out: dict[str, Any] = {"same_grid": gd.conforms_to(gm), "grid_delta": gd.deltas(gm)}
+    if not gd.close_to(gm):
         out.update(
             ok=False,
             why="grid differs",
@@ -197,9 +224,11 @@ def compare_images(dicom: sitk.Image | None, mha: sitk.Image | None) -> dict[str
         rel_diff=max_abs / rng,
         correlation=round(corr, 6),
         dicom_over_mha_slope=round(slope, 6),
-        ok=bool(max_abs / rng <= VOXEL_REL_TOL),
+        ok=bool(out["same_grid"] and max_abs / rng <= VOXEL_REL_TOL),
     )
-    if not out["ok"]:
+    if not out["same_grid"]:
+        out["why"] = "grid differs beyond the conformance tolerance"
+    elif not out["ok"]:
         out["why"] = "voxel values differ"
     return out
 
@@ -270,13 +299,13 @@ def _tensor_diffs(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
 def _on_grid_of(dicom: RawStudy, mha: RawStudy) -> RawStudy | None:
     """``dicom`` with each image's geometry replaced by the MHA image's.
 
-    Only valid (and only done) when every sequence's two grids already agree within the
-    matching tolerance; returns None otherwise.
+    Only valid (and only done) when every sequence's two grids already agree within the tight
+    conformance tolerance; returns None otherwise.
     """
     imgs: dict[str, sitk.Image] = {}
     for seq in SEQUENCES:
         d, m = dicom.images()[seq], mha.images()[seq]
-        if d is None or m is None or not Geometry.of(d).close_to(Geometry.of(m)):
+        if d is None or m is None or not Geometry.of(d).conforms_to(Geometry.of(m)):
             return None
         img = sitk.Image(d)  # copy: the caller's image keeps its own geometry
         img.CopyInformation(m)
@@ -355,14 +384,18 @@ def study_dirs(dicom_root: Path) -> list[Path]:
     return sorted(p for p in dicom_root.glob("*/*") if p.is_dir())
 
 
-def summarize(results: Sequence[dict[str, Any]], limit: int | None = None) -> dict[str, Any]:
+def summarize(
+    results: Sequence[dict[str, Any]], limit: int | None = None, expect_gland: bool = False
+) -> dict[str, Any]:
     """Aggregate, identifier-free summary with the pass/fail verdict.
 
     The run passes only if every one of these holds (all fixed before the first real run):
     no study raised; at most ``MAX_UNREADABLE_SHARE`` of the studies tried had no readable T2W
     or an ambiguous match; at most ``MAX_UNMATCHED_SHARE`` of the readable ones found no
-    development-fold match; no compared study failed; and at least ``MIN_COMPARED`` studies
-    had their preprocessed tensors compared.
+    development-fold match; no compared study failed; at least ``MIN_COMPARED`` studies had
+    their preprocessed tensors compared; and, when gland masks were supplied
+    (``expect_gland``), every compared study used the gland-centred crop (a missing mask folder
+    would otherwise fall back to the centre crop without exercising the centroid logic).
     """
     status = Counter(r["status"] for r in results)
     compared = [r for r in results if r["status"] == "compared"]
@@ -388,6 +421,7 @@ def summarize(results: Sequence[dict[str, Any]], limit: int | None = None) -> di
                 vals.append(float(v))
         return max(vals) if vals else None
 
+    crops = Counter(r["preprocessed"].get("crop", "") for r in compared)
     n_tried = len(results)
     n_unreadable = status.get("no_t2w", 0) + status.get("ambiguous", 0)
     n_readable = n_tried - n_unreadable - status.get("error", 0)
@@ -399,6 +433,7 @@ def summarize(results: Sequence[dict[str, Any]], limit: int | None = None) -> di
         "unmatched_share_ok": n_unmatched <= MAX_UNMATCHED_SHARE * n_readable,
         "no_failed_study": not failed,
         "enough_compared": n_evidence >= MIN_COMPARED,
+        "gland_crop_used": not expect_gland or set(crops) <= {"gland"},
     }
     return {
         "passed": all(checks.values()),
@@ -412,6 +447,11 @@ def summarize(results: Sequence[dict[str, Any]], limit: int | None = None) -> di
         "n_both_rejected_by_qc": len(rejected),
         "n_failed": len(failed),
         "n_with_io_issues": sum(1 for r in results if r.get("io_issues")),
+        "crop_counts": dict(crops),
+        "worst_grid_delta": {
+            k: worst(compared, "raw", "t2w", "grid_delta", k)
+            for k in ("origin_mm", "spacing_mm", "direction")
+        },
         "failure_reasons": dict(why),
         "worst_raw_rel_diff": {s: worst(compared, "raw", s, "rel_diff") for s in SEQUENCES},
         # same-crop studies only: a tensor difference across two crop positions is not a bound
@@ -429,6 +469,9 @@ def summarize(results: Sequence[dict[str, Any]], limit: int | None = None) -> di
             "max_unreadable_share": MAX_UNREADABLE_SHARE,
             "max_unmatched_share": MAX_UNMATCHED_SHARE,
             "match_origin_atol_mm": MATCH_ORIGIN_ATOL_MM,
+            "grid_origin_atol_mm": GRID_ORIGIN_ATOL_MM,
+            "grid_spacing_atol_mm": GRID_SPACING_ATOL_MM,
+            "grid_direction_atol": GRID_DIRECTION_ATOL,
         },
     }
 
@@ -449,7 +492,7 @@ def run(
     log.info("conformance start", extra=log_fields(studies=len(dirs), candidates=len(index)))
     results = [check_study(d, seq_map, index, images_dir, gland_dir) for d in dirs]
     return {
-        "summary": summarize(results, limit),
+        "summary": summarize(results, limit, expect_gland=gland_dir is not None),
         "code": code_version(),
         "preprocess_config": PreprocessConfig().to_dict(),
         "sequence_map": {"site": seq_map.site, "verified": seq_map.verified},

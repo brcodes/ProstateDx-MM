@@ -132,6 +132,7 @@ def test_too_few_compared_studies_is_not_a_pass(world: dict[str, Path]) -> None:
         "unmatched_share_ok": False,
         "no_failed_study": True,
         "enough_compared": False,
+        "gland_crop_used": True,
     }
 
 
@@ -188,6 +189,36 @@ def test_summary_bounds_come_from_same_crop_studies_and_record_the_limit() -> No
     assert s["worst_tensor_abs_diff_on_mha_grid_explained"]["adc"] == 3e-5
     assert (s["n_conform"], s["n_explained_crop_shift"]) == (5, 1)
     assert not conf.summarize([*rows, {"status": "error"}])["passed"]
+
+
+def test_a_small_origin_error_matches_but_does_not_conform(
+    world: dict[str, Path], tmp_path: Path
+) -> None:
+    """0.03 mm off: close enough to be matched, so it is compared and fails (not 'no match'),
+    and it cannot be 'explained' either."""
+    key = KEYS[2]
+    dst = tmp_path / "img" / key.split("_")[0]
+    dst.mkdir(parents=True)
+    for p in (world["img"] / key.split("_")[0]).iterdir():
+        img = sitk.ReadImage(str(p))
+        img.SetOrigin([v + 0.03 for v in img.GetOrigin()])
+        sitk.WriteImage(img, str(dst / p.name))
+    rep = conf.run(world["dicom"], tmp_path / "img", world["gland"], SEQ_MAP, [key], limit=0)
+    row = next(r for r in rep["studies"] if r["status"] == "compared")
+    assert not row["ok"] and not row["explained"]
+    assert row["raw"]["t2w"]["grid_delta"]["origin_mm"] == pytest.approx(0.03, abs=1e-4)
+    assert rep["summary"]["worst_grid_delta"]["origin_mm"] == pytest.approx(0.03, abs=1e-4)
+    assert (
+        "raw t2w: grid differs beyond the conformance tolerance"
+        in (rep["summary"]["failure_reasons"])
+    )
+
+
+def test_missing_gland_masks_fail_the_run(world: dict[str, Path], tmp_path: Path) -> None:
+    rep = conf.run(world["dicom"], world["img"], tmp_path / "nowhere", SEQ_MAP, KEYS, limit=0)
+    s = rep["summary"]
+    assert s["crop_counts"] == {"center": 6} and not s["checks"]["gland_crop_used"]
+    assert not s["passed"]
 
 
 def test_error_messages_carry_no_paths_or_uids() -> None:
