@@ -249,7 +249,7 @@ def test_dicom_path_matches_mha_path(tmp_path: Path) -> None:
     a = preprocess_study(mha, crop="two_pass", gland_predictor=_oracle(ph.gland))
     b = preprocess_study(dcm, crop="two_pass", gland_predictor=_oracle(ph.gland))
     assert a.image is not None and b.image is not None
-    assert b.qc.warnings == ["SEQUENCE_MAP_UNVERIFIED"]
+    assert b.qc.warnings == []  # the ProstateX map is verified
     assert a.sidecar["crop"]["start_index_xyz"] == b.sidecar["crop"]["start_index_xyz"]
     np.testing.assert_allclose(a.image, b.image, atol=1e-3)
 
@@ -307,3 +307,16 @@ def test_repeated_t2w_is_a_warning_on_dicom_only(source: str, n_t2w: int, flagge
     res = preprocess_study(replace(raw, source=source, meta=meta), gland_mask=ph.gland)  # type: ignore[arg-type]
     assert res.passed, res.qc.errors
     assert ("REPEATED_T2W" in res.qc.warnings) is flagged
+
+
+def test_unverified_site_map_is_a_warning(tmp_path: Path) -> None:
+    """A DICOM study read with a map that has not passed conformance is flagged, not rejected."""
+    from dataclasses import replace
+
+    ph = make_phantom(PhantomSpec(seed=12))
+    write_dicom_study(ph, tmp_path / "dcm")
+    seq_map = replace(
+        load_sequence_map(REPO / "configs/sequence_maps/prostatex.yaml"), verified=False
+    )
+    res = preprocess_study(load_dicom_study(tmp_path / "dcm", seq_map), gland_mask=ph.gland)
+    assert res.passed and "SEQUENCE_MAP_UNVERIFIED" in res.qc.warnings

@@ -61,7 +61,7 @@ def test_dicom_study_runs_through_the_shared_pipeline(
     res = analyze_study(raw, bundle, age=66.0, psa_ng_ml=6.5)
     assert res.lesion_labels.shape == res.gland_mask.shape == bundle.preprocess.crop_zyx
     assert res.reference.GetSpacing() == pytest.approx(bundle.preprocess.spacing_zyx[::-1])
-    assert "SEQUENCE_MAP_UNVERIFIED" in res.qc_warnings  # ProstateX map is not verified yet
+    assert "SEQUENCE_MAP_UNVERIFIED" not in res.qc_warnings  # the ProstateX map is verified
     assert res.psad == pytest.approx(6.5 / max(res.gland_volume_ml, 1.0), rel=1e-4)
     assert res.probability == pytest.approx(res.uncalibrated_score)  # test bundle: a=1, b=0
 

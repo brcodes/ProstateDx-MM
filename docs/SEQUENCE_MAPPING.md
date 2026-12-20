@@ -60,6 +60,10 @@ mappings:
   reports the reader's scan choice apart (`summary.selection`); it is never a pass condition.
   `10655_1000671`, whose public ADC copy lacks a slice, is reported as an input defect outside
   the pass count while it fails exactly that way.
+- **Clean official run (20 Dec 2026, code `a90a9bc`): passed.** 245 of 246 compared studies
+  conform exactly, 1 is rejected identically by QC on both paths, none fail. The reader picked
+  PI-CAI's repeat in 32 of 54 studies with repeated T2W series (ADR-0012, Result). The
+  ProstateX map is now `verified: true`.
 - An unverified map is usable but every study read with it gets `SEQUENCE_MAP_UNVERIFIED`.
 
 ## b-values
