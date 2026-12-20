@@ -12,7 +12,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 |---|---|---|---|---|---|---|---|
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
-| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-3po477` (v1.2.0 QC run recorded; GATE 2 proposed) | 2026-12-20 |
+| WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-jl3s3z` (`make qc-spotcheck` visual review tool) | 2026-12-20 |
 | WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
@@ -61,7 +61,9 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   proposed below, awaiting B's sign-off and the real conformance test. The real ProstateX
   DICOM↔MHA conformance test is built (`prostatedx.io.conformance`, `make test-conformance`;
   dev-fold matching only, tolerances fixed before the first real run) and tested on synthetic
-  pairs; not yet run on real data. Open: run it on the Mac; QC montages; gland-mask QC.
+  pairs; not yet run on real data. Visual spot-check tool built (`make qc-spotcheck`, 20 Dec;
+  synthetic-tested): dev-fold figures, HTML report and `review.csv`. Open: run the conformance
+  test on the Mac; B's review of the spot-check sample; gland-mask QC.
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
 - **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI

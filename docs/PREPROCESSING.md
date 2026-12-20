@@ -102,8 +102,76 @@ This is the label-blind generic QC run (hard rule 2 exception): every study, fol
 goes through the same pipeline; no csPCa labels or lesion annotations are read. Training code
 must still drop fold 4 (`utils.test_lock.drop_locked`).
 
+## Visual spot-check (`make qc-spotcheck`)
+The QC table says which studies were flagged; this tool shows what they look like, so a person
+can confirm the pipeline did what the numbers claim. `prostatedx.preprocess.spotcheck` draws a
+documented sample of **development-fold** studies and writes, under
+`$DATA/qc_review/v<version>/<run_id>/` (derived image data, never committed):
+
+| File | What it is |
+|---|---|
+| `index.html` | the report: sampling rule, summary table, one figure per study (static, no scripts) |
+| `studies/<key>.png` | upper row: full resampled T2W (axial, sagittal, coronal) with the gland mask and the crop box; below: 4 crop slices × T2W, ADC, HBV, T2W + HBV overlay |
+| `review.csv` | the template the reviewer fills in (the audit trail) |
+| `manifest.json` | rule, seed, `qc_table.csv` sha256, code SHA, per-study figure and output hashes, automated checks |
+| `review_summary.json` | written by `--check-review`: completeness, counts, hashes of the review and manifest |
+
+**Sample rule** (`SampleRule`; QC-passed development studies only; a study taken by an earlier
+group is skipped by later ones):
+
+| Group | Default | Rule |
+|---|---|---|
+| `requested` | – | `--keys <key>...` (add `--only-keys` to draw nothing else) |
+| `truncated` | 12 | `CROP_TRUNCATES_GLAND`, largest `gland_fraction_outside` first |
+| `partial_dwi` | 8 | `PARTIAL_DWI_COVERAGE`, lowest ADC/HBV gland coverage first |
+| `oblique` | 6 | `OBLIQUE_T2W`, random |
+| `other` | 12 | none of the three warnings above, random (thick-slice-only, converted-ADC-unit and low-b studies are in this pool, so every QC-passed study can be drawn) |
+
+Random draws use `numpy.random.default_rng([seed, group number])` over the sorted keys still
+available to the group, without replacement (default seed 20261220; `--seed`, `--n-truncated`,
+`--n-partial-dwi`, `--n-oblique`, `--n-other`). The worst-first groups do not depend on the
+seed. The same QC table, seed, counts and requested keys always give the same sample; all four
+are recorded in `manifest.json`.
+
+**What the reviewer checks** (columns of `review.csv`; `pass`, `fail` or `na`):
+
+| Column | Question | Where to look |
+|---|---|---|
+| `mask_on_gland` | Is the yellow outline on the prostate? | T2W column |
+| `gland_in_crop` | Is the gland (dashed = silhouette of the whole mask) inside the cyan crop box? | upper row, all three views |
+| `adc_hbv_aligned` | Does the same outline fit the gland on ADC and HBV? | ADC, HBV and overlay columns |
+| `fill_neutral` | Does magenta (outside the DWI field of view, set to 0) cover only where there is no DWI signal, and not the gland? `na` if nothing is magenta | ADC and HBV columns |
+
+Then `overall` (`pass`/`fail`), `notes` (required for a fail), `reviewer` and `reviewed_on`
+(YYYY-MM-DD). `make qc-spotcheck ARGS="--check-review <path>/review.csv"` validates the filled
+file (every study present, every figure unchanged by sha256, valid values) and exits 0 = complete
+and all pass, 1 = complete with a failed study (marked by the reviewer, or an automated check
+failed, or a selected study could not be drawn), 2 = incomplete. It reads the file as a
+spreadsheet saves it (byte-order mark, `;` delimiter, capitals, `N/A`); keep `reviewed_on` as
+text so the date stays YYYY-MM-DD.
+
+**Automated checks.** The upper row is re-derived from the raw MHA with the pipeline's own
+functions (hard rule 8), which gives five consistency checks per study, shown in the report and
+stored in the manifest: `crop_grid` (the crop box on the re-derived grid has the stored image's
+geometry), `crop_centre` (a box centred on the re-derived gland centroid starts where the sidecar
+says), `gland_mask` (stored crop mask = re-derived mask), `gland_fraction_outside`
+(recomputed = sidecar) and `neutral_fill` (every ADC/HBV voxel outside the DWI field of view is
+exactly 0; filled share = sidecar). Outputs are also re-verified against their sidecar hashes
+before drawing. The command exits 1 if any automated check fails or a selected study could not
+be drawn (it is listed under `not_drawn`; the others are still drawn). The checks support the
+visual review; they do not replace it. `--crop-only` skips the raw images (no upper row, no
+checks). Every report goes to a new, empty folder, and a folder inside the repository is
+refused (hard rule 1).
+
+**Guards.** Only keys in the committed development folds are accepted. Fold-4 keys are refused
+outright, even after the unlock (post-unlock figures are an SAP matter, not this tool), and so
+is anything that is not a PI-CAI development key (Prostate158). Fold-4 rows of `qc_table.csv`
+are dropped as the table is read. The tool is label-blind: it opens the images, the whole-gland
+mask and the sidecar only; no marksheet, label or lesion annotation (a unit test checks the
+module's imports). The figures contain no burned-in identifiers beyond the PI-CAI study key.
+
 ## Tests
-`tests/unit/test_{geometry,hbv,intensity,dicom_io,preprocess_pipeline,mha_and_cli,golden_hash}.py`:
+`tests/unit/test_{geometry,hbv,intensity,dicom_io,preprocess_pipeline,mha_and_cli,golden_hash,spotcheck}.py`:
 hypothesis geometry properties (crop placement, picai_prep crop parity, centroid, resampling
 extent, crop centring), synthetic fixtures for multi-b DWI, missing HBV, vendor ADC units,
 mis-ordered slices, mismatched FOV, oblique slices and off-centre glands, a DICOM↔MHA parity
@@ -117,7 +185,8 @@ when outputs change on purpose).
   oblique-axial; fixed in v1.2.0), 1 `FOV_MISMATCH`.
   Done: 3 and 30 studies with v1.0.0 (18 Dec 2026; 28/30 passed, both failures motivated
   ADR-0011).
-- QC montages per study; gland-mask QC (AI vs human Dice, volume vs reported volume).
+- Review the `make qc-spotcheck` sample and record it (`review.csv`); gland-mask QC (AI vs human
+  Dice, volume vs reported volume).
 - Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
   SEQUENCE_MAPPING.md); run it on the Mac, then verify `prostatex.yaml`.
 

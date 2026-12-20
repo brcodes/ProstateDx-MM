@@ -144,7 +144,7 @@ def test_parallel_run_via_python_m_uses_importable_workers(
 def test_dwi_fov_edge_band_is_filled_not_blended() -> None:
     """Target voxels whose ADC is interpolated with the zero fill count as uncovered."""
     from prostatedx.preprocess import geometry as geo
-    from prostatedx.preprocess.pipeline import _outside_fov
+    from prostatedx.preprocess.pipeline import outside_dwi_fov
 
     # 3.6 mm T2W slices: the second resampling (to 3.0 mm) blends covered and zero-filled slices
     ph = make_phantom(
@@ -158,7 +158,7 @@ def test_dwi_fov_edge_band_is_filled_not_blended() -> None:
     )
     t2w = sitk.Cast(ph.t2w, sitk.sitkFloat32)
     grid = geo.resample_to_spacing(t2w, (3.0, 0.5, 0.5), geo.LINEAR)
-    mask = sitk.GetArrayFromImage(_outside_fov(ph.adc, t2w, grid)).astype(bool)
+    mask = sitk.GetArrayFromImage(outside_dwi_fov(ph.adc, t2w, grid)).astype(bool)
     strict = geo.inside_fov(t2w, grid) & ~geo.inside_fov(ph.adc, grid)
     assert mask[strict].all()  # everything outside the FOV is filled...
     assert mask.sum() > strict.sum()  # ...plus the blended boundary band
