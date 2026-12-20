@@ -2,7 +2,9 @@
 (``make qc-spotcheck-expert``; ``make qc-spotcheck`` is the old name).
 
 This is the **expert** review (tier 3 of ADR-0013): two of its questions need a radiologist.
-The review a non-radiologist can do is :mod:`prostatedx.preprocess.spotcheck_nonexpert`.
+It is kept built and documented but is recorded as **not performed**: nobody on the project is
+a radiologist, and the gland masks are therefore not radiologist-verified. The review a
+non-radiologist can do is :mod:`prostatedx.preprocess.spotcheck_nonexpert`.
 
 Draws, for a documented sample of **development-fold** studies, what a reviewer needs to answer
 four questions about the preprocessing output:
@@ -767,9 +769,9 @@ def write_html(
     cls = {"pass": "ok", "fail": "bad", "na": "na"}
     parts = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
-        f"<title>Preprocessing spot-check {_e(manifest['run_id'])}</title>",
+        f"<title>Expert spot-check {_e(manifest['run_id'])}</title>",
         f"<style>{_CSS}</style></head><body>",
-        "<h1>Preprocessing spot-check</h1>",
+        "<h1>Expert spot-check (tier 3, for a radiologist)</h1>",
         f"<p class='meta'>Run <code>{_e(manifest['run_id'])}</code> &middot; preprocessing "
         f"v{_e(manifest['preprocess_version'])} &middot; code "
         f"<code>{_e(str(manifest['code'].get('git_sha'))[:12])}</code>"
@@ -779,6 +781,11 @@ def write_html(
         "only: fold 4 and Prostate158 are locked and never drawn. Label-blind: no csPCa label "
         "or lesion annotation is read or shown. Contains derived image data: do not commit or "
         "share.</p>",
+        "<p class='notice'><b>For a radiologist.</b> Two of the four checks (is the outline on "
+        "the prostate, is the gland inside the crop) need a radiologist's reading (ADR-0013). "
+        "This review has not been performed by one and is recorded as not performed. A "
+        "reviewer who is not a radiologist should use <code>make qc-spotcheck-nonexpert</code> "
+        "instead.</p>",
         "<h2>What to check</h2><ol>",
         *(f"<li><code>{_e(n)}</code>: {_e(q)}</li>" for n, q in CHECKS),
         "</ol><p class='small'>Record <code>pass</code>, <code>fail</code> or <code>na</code> per "
@@ -1065,6 +1072,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     summary = {
         "schema": SCHEMA,
         "tier": "expert",
+        "reviewer_must_be": "radiologist",
         "run_id": manifest["run_id"],
         "checked_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "review_sha256": file_sha256(review_csv),
@@ -1088,10 +1096,17 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
 # --------------------------------------------------------------------------- CLI
 
 
-def _review_tier(review_csv: Path) -> str:
-    """``"nonexpert"`` or ``"expert"``: which report the folder of ``review_csv`` holds."""
-    manifest = json.loads((review_csv.parent / "manifest.json").read_text())
-    return str(manifest.get("tier", "expert"))
+def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
+    """Write the outcome of :func:`check_review` to stdout."""
+    for p in summary["problems"]:
+        sys.stdout.write(f"PROBLEM  {p}\n")
+    sys.stdout.write(
+        f"{summary['n_studies']} studies, complete: {summary['complete']}, "
+        f"failed by reviewer: {summary['n_failed']} {summary['failed']}, "
+        f"failed automated checks: {summary['automated_failed']}, "
+        f"not drawn: {summary['not_drawn']}\n"
+        f"summary: {review_csv.parent / 'review_summary.json'}\n"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1132,27 +1147,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check_review is not None:
         try:
-            if _review_tier(args.check_review) == "nonexpert":
-                # one check command for both review files (ADR-0013)
-                from prostatedx.preprocess import spotcheck_nonexpert as ne
+            # one check command for both review files, told apart by the manifest (ADR-0013)
+            from prostatedx.preprocess.spotcheck_nonexpert import check_any_review
 
-                code, summary = ne.check_review(args.check_review)
-                ne.print_review_summary(summary, args.check_review)
-                return code
-            code, summary = check_review(args.check_review)
+            return check_any_review(args.check_review)
         except (OSError, ValueError, KeyError) as e:  # TestSetLockedError is an OSError
             sys.stderr.write(f"review not checked: {type(e).__name__}: {e}\n")
             return EXIT_INCOMPLETE
-        for p in summary["problems"]:
-            sys.stdout.write(f"PROBLEM  {p}\n")
-        sys.stdout.write(
-            f"{summary['n_studies']} studies, complete: {summary['complete']}, "
-            f"failed by reviewer: {summary['n_failed']} {summary['failed']}, "
-            f"failed automated checks: {summary['automated_failed']}, "
-            f"not drawn: {summary['not_drawn']}\n"
-            f"summary: {args.check_review.parent / 'review_summary.json'}\n"
-        )
-        return code
     if args.only_keys and not args.keys:
         ap.error("--only-keys needs --keys")
     cfg = PreprocessConfig()

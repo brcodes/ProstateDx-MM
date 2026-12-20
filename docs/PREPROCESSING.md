@@ -157,20 +157,38 @@ repository.
 ## Non-expert visual review (`make qc-spotcheck-nonexpert`, tier 2 of ADR-0013)
 For a reviewer who is not a radiologist. Run it after `make qc-auto`.
 `prostatedx.preprocess.spotcheck_nonexpert` draws the expert tool's seeded sample (same rule and
-seed) plus the studies tier 1 flagged, most flags first, up to 60 studies, and writes under
+seed, so both tiers look at the same studies) plus the QC-passed studies tier 1 flagged, most
+flags first, up to 60 studies (`--max-studies`; how many flagged studies the cap left out is in
+the manifest, the report and the review summary). It writes under
 `$DATA/qc_review_nonexpert/v<version>/<run_id>/`: `index.html` (self-contained: instructions,
-the questions, a drawn example, every figure), `studies/<key>.png`, `review.csv`,
-`manifest.json`.
+every question with a drawn yes/no example, the situations met on real data, every figure),
+`studies/<key>.png`, `review.csv`, `manifest.json`. The tier 1 table must come from the same
+preprocessing version.
 
-Each figure has one row per crop slice (head end at the top): T2W, ADC and HBV with the yellow
-whole-gland outline (magenta = no diffusion data, neutrally filled), a T2W/ADC checkerboard
-without outline, and the outlined area of every crop slice as bars. The header lists the
-study's tier 1 flags in plain words.
+Each figure: the full T2W in three planes with the outline and the cyan crop box; then detail
+rows (6 by default, `--slices`; always including the first and the last outlined slice, head
+end at the top when the geometry says which end that is) with T2W, ADC and HBV with the
+yellow whole-gland outline (magenta = no diffusion data, neutrally filled) and a T2W/ADC
+checkerboard without outline; on the right the outlined area of every crop slice (bars) and
+the tier 1 fluid share per slice (blue dots, from the `make qc-auto` cache, shown only when the
+cache was made from the same sidecar). The header lists the study's tier 1 flags in plain words
+and states that organ identity is not judged.
 
-`review.csv` has five questions, answered `yes`, `no` or `unsure` (yes = fine): `images_complete`,
-`sequences_overlay`, `outline_one_smooth_shape`, `outline_free_of_fluid`,
-`fill_outside_outline`. None asks where an organ is. `unsure` is a proper answer and marks the
-study as needing an expert; a `no` needs a note.
+`review.csv` has seven questions, answered `yes`, `no` or `unsure` (yes = fine):
+
+| Column | Question |
+|---|---|
+| `images_complete` | Do T2W, ADC and HBV each show a picture on every row? |
+| `outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? |
+| `outline_in_box` | Top row: are the yellow lines inside the cyan box in all three views? |
+| `outline_changes_gradually` | Does the outline change gradually from row to row, and do the bars rise and fall once? |
+| `sequences_overlay` | In the checkerboard, do edges run on across the tile borders? |
+| `outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? |
+| `fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? |
+
+None asks where an organ is (unit-tested). `unsure` is a proper answer and marks the study as
+needing an expert; a `no` needs a note. A `no` on `outline_in_box` for a study with
+`CROP_TRUNCATES_GLAND` is the expected confirmation of that warning.
 
 ```bash
 # inside `make shell`
@@ -183,13 +201,17 @@ The check writes `review_summary.json` and exits 0 when the review is complete w
 check or a study that could not be drawn, 2 when incomplete. **This review does not establish
 that the outline is on the prostate or that the whole gland is in the crop**; the summary says
 so and records the expert review as not performed. Guards as below: development folds only,
-label-blind, output outside the repository. `ARGS="--no-qc-auto"` runs without the tier 1
-table (seeded sample only).
+label-blind (it reads the images, the mask, the sidecar and the tier 1 flags and per-slice
+cache, never the marksheet), output outside the repository. `ARGS="--no-qc-auto"` runs without
+the tier 1 table (seeded sample only). Either command's `--check-review` accepts either tier's
+`review.csv` and tells them apart by the manifest.
 
 ## Expert visual spot-check (`make qc-spotcheck-expert`, tier 3 of ADR-0013)
 Two of this report's four questions (is the mask on the gland, is the gland inside the crop)
-need a radiologist. It has not been performed by one. `make qc-spotcheck` is the old name and
-still works for one release.
+need a radiologist. It has not been performed by one and is recorded as not performed; the
+report and its review summary (`reviewer_must_be: radiologist`) say so. The gland masks are
+therefore not radiologist-verified (`MODEL_CARD.md` §9, `REGULATORY_NOTES.md` H3).
+`make qc-spotcheck` is the old name and still works for one release.
 
 The QC table says which studies were flagged; this tool shows what they look like, so a person
 can confirm the pipeline did what the numbers claim. `prostatedx.preprocess.spotcheck` draws a
