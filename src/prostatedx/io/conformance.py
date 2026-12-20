@@ -48,6 +48,7 @@ stays under ``$PROSTATEDX_DATA``; logs and the summary carry no patient identifi
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -341,7 +342,9 @@ def check_study(
     With ``id_map`` (picai_labels' ProstateX -> PI-CAI map), a study the map names as a fold-4
     study is refused from its headers alone, before any voxel is read: it is reported as
     ``unmatched`` with ``refused_fold4`` (so the pass checks keep their meaning), and nothing
-    is computed on it. For a compared study, ``id_map_agrees`` cross-checks the grid match.
+    is computed on it. A study whose map key can't be read from its headers is refused the
+    same way (``id_map_unresolved``): it might be a fold-4 study. For a compared study,
+    ``id_map_agrees`` cross-checks the grid match.
 
     ``status``: ``no_t2w`` (the map found no readable T2W), ``unmatched`` (no development-fold
     study has this T2W grid; nothing more is computed), ``ambiguous`` (more than one does),
@@ -353,9 +356,15 @@ def check_study(
     try:
         mapped = None
         if id_map is not None:
-            mapped = id_map.get(id_map_key(dicom_dir) or "")
-            if mapped is not None and mapped in locked_study_keys():
-                res.update(status="unmatched", refused_fold4=True)
+            map_key = id_map_key(dicom_dir)
+            mapped = id_map.get(map_key or "")
+            # fail closed: a study whose map key can't be read could be a fold-4 study
+            if map_key is None or (mapped is not None and mapped in locked_study_keys()):
+                if map_key is None:
+                    res["id_map_unresolved"] = True
+                else:
+                    res["refused_fold4"] = True
+                res["status"] = "unmatched"
                 log.info("conformance study", extra=log_fields(study=token, status="unmatched"))
                 return res
         raw = load_dicom_study(dicom_dir, seq_map)
@@ -458,9 +467,26 @@ def count_other_repeats_matching(
 ID_MAP_RELPATH = Path("additional_resources") / "ProstateX-mapping.json"
 
 
-def load_id_map(path: Path) -> dict[str, str]:
-    """picai_labels' ProstateX -> PI-CAI map: ``ProstateX-NNNN_MM-DD-YYYY`` -> study key."""
-    doc = json.loads(path.read_text())
+# sha256 of additional_resources/ProstateX-mapping.json at the pinned picai_labels commit
+# (ce4a4723, checked 20 Dec 2026); a different file stops the run
+ID_MAP_SHA256 = "91bfc8b020f3c75999eca63a0ac92e79f15330f1bb13c94e493f0b5cebf3f4a5"
+
+
+def load_id_map(path: Path, sha256: str | None = ID_MAP_SHA256) -> dict[str, str]:
+    """picai_labels' ProstateX -> PI-CAI map: ``ProstateX-NNNN_MM-DD-YYYY`` -> study key.
+
+    Raises if the file is missing (an incomplete picai_labels checkout) or differs from the
+    pinned version (``sha256``; None skips the check, for synthetic tests).
+    """
+    if not path.is_file():
+        raise FileNotFoundError(
+            "ProstateX-mapping.json not found in the picai_labels checkout; "
+            're-run `make data-fetch ARGS="--only picai_labels"`'
+        )
+    data = path.read_bytes()
+    if sha256 is not None and hashlib.sha256(data).hexdigest() != sha256:
+        raise ValueError("ProstateX-mapping.json differs from the pinned picai_labels version")
+    doc = json.loads(data)
     if not isinstance(doc, dict) or not all(isinstance(v, str) for v in doc.values()):
         raise ValueError("unexpected ProstateX-mapping.json format")
     return dict(doc)
@@ -747,6 +773,7 @@ def summarize(
             compared, [r for r in results if r["status"] == "unmatched"]
         ),
         "n_refused_fold4_by_id_map": sum(1 for r in results if r.get("refused_fold4")),
+        "n_refused_id_map_unresolved": sum(1 for r in results if r.get("id_map_unresolved")),
         "n_id_map_disagrees": sum(1 for r in results if r.get("id_map_agrees") is False),
         "n_unmatched_with_another_repeat_matching": sum(
             1 for r in results if r.get("other_t2w_repeats_matching_a_dev_study", 0) > 0

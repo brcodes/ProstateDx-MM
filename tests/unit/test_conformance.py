@@ -297,6 +297,30 @@ def test_id_map_refuses_fold4_before_reading_voxels_and_confirms_matches(
     assert fold4 not in str(rep)
 
 
+def test_unresolved_map_key_fails_closed(
+    world: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(conf, "id_map_key", lambda _d: None)
+
+    def never(*_a: object, **_k: object) -> None:
+        raise AssertionError("voxels read for a study whose map key is unknown")
+
+    monkeypatch.setattr(conf, "load_dicom_study", never)
+    rep = conf.run(world["dicom"], world["img"], world["gland"], SEQ_MAP, KEYS, limit=0, id_map={})
+    assert all(r["status"] == "unmatched" and r["id_map_unresolved"] for r in rep["studies"])
+    assert rep["summary"]["n_refused_id_map_unresolved"] == len(rep["studies"])
+
+
+def test_id_map_file_is_pinned(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="picai_labels"):
+        conf.load_id_map(tmp_path / "missing.json")
+    f = tmp_path / "m.json"
+    f.write_text('{"ProstateX-0000_07-07-2011": "10000_1000000"}')
+    with pytest.raises(ValueError, match="pinned"):
+        conf.load_id_map(f)
+    assert conf.load_id_map(f, sha256=None) == {"ProstateX-0000_07-07-2011": "10000_1000000"}
+
+
 def test_id_map_key_from_headers(world: dict[str, Path]) -> None:
     d = conf.study_dirs(world["dicom"])[0]
     assert conf.id_map_key(d) == "SYNTHETIC_01-01-2000"  # PatientID_MM-DD-YYYY of StudyDate
