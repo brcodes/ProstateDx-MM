@@ -872,7 +872,9 @@ def run_nonexpert(
         raise ValueError("the sample is empty (no QC-passed development studies match)")
     run_id = run_id or f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    fluid_limit = Thresholds().max_slice_fluid_share
+    # drawn only while tier 1 has a per-slice fluid limit (a measurement, not a flag, otherwise)
+    limit = getattr(Thresholds(), "max_slice_fluid_share", None)
+    fluid_limit = None if limit is None else float(limit)
     review: list[dict[str, str]] = []
     studies: list[dict[str, Any]] = []
     not_drawn: list[dict[str, str]] = []
