@@ -42,10 +42,12 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             echo "image=true" >> "$GITHUB_OUTPUT"; echo "not a PR: full run"; exit 0
           fi
-          # Generous on purpose: the build files, the lockfile, everything run at build or
-          # startup (Makefile, compose, scripts, infra, configs), CI itself, and the test
-          # harness. A change here we failed to list is still caught on master.
-          pattern='^(docker/|\.dockerignore$|pyproject\.toml$|uv\.lock$|\.python-version$|Makefile$|compose\.ya?ml$|scripts/|infra/|configs/|\.github/|tests/conftest\.py$|src/prostatedx/__init__\.py$)'
+          # Generous on purpose: the build files and lockfile, everything run at build or
+          # startup (Makefile, compose, scripts, infra, configs), CI itself, and all code and
+          # tests (the image copies them, and differs from the runner: no .git, no docs/,
+          # IN_CONTAINER=1). So only docs-, manifest- or results-only PRs skip. Anything
+          # missed is still caught on master.
+          pattern='^(docker/|\.dockerignore$|pyproject\.toml$|uv\.lock$|\.python-version$|Makefile$|compose\.ya?ml$|scripts/|infra/|configs/|\.github/|src/|tests/)'
           changed=$(git diff --name-only "$BASE...$HEAD")
           echo "changed files:"; echo "$changed"
           if echo "$changed" | grep -Eq "$pattern"; then
