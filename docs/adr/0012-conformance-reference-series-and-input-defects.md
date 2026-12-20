@@ -94,7 +94,8 @@
 
 ## Result (clean official run)
 Run 4 (20 Dec 2026, Mac, all of ProstateX; code `a90a9bc` = PR #28 merge, `git_dirty: false`;
-`$DATA/conformance/prostatex/report.json`, sha256 `fe672c2b…4fddb`) **passed** every
+`$DATA/conformance/prostatex/report.json`, sha256
+`fe672c2b949398d0192694f7c0b6c6ac097bff48f30496f9863f3c4ee4b7fddb`) **passed** every
 pre-specified check with tolerances unchanged:
 - 347 study folders: 246 compared with a development-fold study, 98 unmatched, 2 without
   `t2_tse_tra`, 1 named input defect (`10655_1000671`, failing exactly as recorded). 61 studies
@@ -106,8 +107,12 @@ pre-specified check with tolerances unchanged:
   match; the reader selected PI-CAI's series in **32 of 54**, and 22 were judged on PI-CAI's
   series. PI-CAI's pick was the first acquired in 26, the last in 27, in between in 1. The
   denominator is 54, not run 3's 53, because the study whose reader-selected repeat sits on
-  another grid is now compared (decision 2). Rule scores out of 54: first 26, last 27,
-  SeriesNumber as text 30 (tie-breakers first), our reader 32.
+  another grid is now compared (decision 2). Rule scores out of 54, from the report's
+  `summary.t2w_repeats.pick_rules` (the in-code variants, all applying picai_prep's
+  tie-breakers before the order rule except the first two): first acquired 26, last acquired
+  27, tie-breakers then SeriesNumber as text 30, tie-breakers then first acquired 32, our reader
+  (tie-breakers then last acquired) 32. Run 3's table above was scored offline on plain
+  variants (no tie-breakers), so its SeriesNumber-as-text 23 is not the same rule.
 
 ## Consequences
 - The test now answers the question GATE 2 asks. Scan choice is a separately reported number,
