@@ -73,7 +73,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `qc-spotcheck-expert`; seven yes/no/unsure questions, crop-box overview, checkerboard, area
   and fluid share per slice); tier 3 (expert review) not performed, B is not a radiologist,
   recorded in the model card and hazard table H3. Open:
-  rerun the conformance test on the Mac (all studies); full `make qc-auto` run (v2.0.0); B's tier 2 review.
+  B's tier 2 review. Full `make qc-auto` run (v2.0.0, 20 Dec, code `149aabd`, `$DATA/qc_auto/v1.2.0/summary.json`): 1,203 measured, 0 not measured, 122 flagged (edge contact 101, fill 28, ADC range 13, volume vs report 5, volume 1). **The known bad mask `11050_1001070` is not flagged** (well-formed, normal volume, wrong shape): recorded as a tier 1 limitation, no threshold tuned (ADR-0013).
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
 - **WS3** — done (provisional on GATE 2; synthetic data only): `models/prostatedx_mm.py` (MONAI
