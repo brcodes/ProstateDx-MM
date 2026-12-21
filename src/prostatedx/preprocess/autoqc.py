@@ -29,7 +29,7 @@ the size cross-check only, the report's ``prostate_volume`` column.
 
 Outputs under ``$PROSTATEDX_DATA/qc_auto/v<version>/`` (per-study content: never committed):
 ``studies/<key>.json`` (resume cache), ``qc_auto.csv``, ``summary.json`` (aggregate counts and
-the thresholds: the only file meant for git) and ``index.html``.
+the thresholds, no study key: the docs cite it by path and sha256) and ``index.html``.
 """
 
 from __future__ import annotations

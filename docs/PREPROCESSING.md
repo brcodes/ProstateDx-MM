@@ -140,8 +140,7 @@ make qc-auto ARGS="--limit 30"
 make qc-auto ARGS="--workers 4"
 ```
 
-Outputs under `$DATA/qc_auto/v<version>/` (per-study content, never committed, except the
-summary): `index.html` (flag counts, histograms, the flagged
+Outputs under `$DATA/qc_auto/v<version>/` (never committed): `index.html` (flag counts, histograms, the flagged
 studies), `qc_auto.csv` (one row per study: every number and its flags), `summary.json`
 (aggregate counts, thresholds and code version, no study key; the docs cite its numbers with its sha256) and
 `studies/<key>.json` (resume cache, reused only for the same tool version, preprocessing
