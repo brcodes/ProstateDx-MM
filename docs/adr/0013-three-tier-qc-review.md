@@ -323,14 +323,16 @@ drawn report, from its `manifest.json` alone (`spotcheck_nonexpert.choose_review
 - **Targeted:** every study requested by key or flagged by tier 1, whatever group drew it.
 - **7 extra** (`--subset-extra`) from the other studies: first one from each expert-sample group
   present (truncated, partial DWI, oblique, other), so each warning type is seen, then the rest
-  at random; `numpy.random.default_rng([20261221, i])` over sorted keys.
+  at random. "At random" is a ranking by `sha256("20261221:<stage>:<key>")`, which does not
+  change with library versions, so the check can recompute it on any machine.
 - The rule was committed before the subset of any real report was computed. It reads only
   groups, flags and keys (label-blind), and it is deterministic: the check recomputes it and
   refuses a subset file that does not follow it or was made for another manifest.
 
 It writes `review_subset.json`, `review_subset.csv` (the subset's rows) and `index_subset.html`
-(the subset's figures). The check then needs answers for the subset only: a study outside it
-that is left blank is listed as `not_reviewed`. The figures, the sample and the outcome rules
+(the subset's figures). The check then checks and counts the subset only: a study outside it
+is listed as `not_reviewed`, or as `reviewed_outside_subset` if it was answered anyway, and
+never enters the counts. The figures, the sample and the outcome rules
 are unchanged.
 
 **Notes.** `review.csv` has one `notes` column for all seven questions. A `no` still needs a

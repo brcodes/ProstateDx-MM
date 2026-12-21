@@ -218,10 +218,10 @@ make qc-spotcheck-nonexpert ARGS="--check-review /data/qc_review_nonexpert/v1.2.
 
 **The official review is a subset** (ADR-0013 amendment 2): every study requested by key or
 flagged by tier 1, plus 7 others (one at random from each sample group, then the rest at
-random, seed 20261221). `--review-subset` reads the drawn report's manifest, draws nothing new,
+random; seed 20261221, ranked by sha256 so it is the same on every machine). `--review-subset` reads the drawn report's manifest, draws nothing new,
 and writes `review_subset.json`, `review_subset.csv` and `index_subset.html` next to it. Answer
-`review_subset.csv`; the check lists the studies outside the subset as not reviewed (either
-CSV can be checked). `--subset-extra N` changes the 7 before a subset exists; once written, a
+`review_subset.csv`; the check counts only the subset and lists the other studies as not
+reviewed (either CSV can be checked). `--subset-extra N` changes the 7 before a subset exists; once written, a
 subset is not replaced.
 
 **Notes.** One `notes` column serves all seven questions. A `no` needs a note, an `unsure`

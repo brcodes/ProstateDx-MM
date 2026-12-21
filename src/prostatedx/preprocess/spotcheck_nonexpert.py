@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import hashlib
 import io
 import json
 import re
@@ -1008,6 +1009,12 @@ def _targeted(study: Mapping[str, Any]) -> bool:
     return study["group"] == "requested" or bool(study.get("tier1_flags"))
 
 
+def _ranked(keys: Sequence[str], seed: int, stage: int) -> list[str]:
+    """Keys in a seeded random order that never changes with library versions: sorted by
+    ``sha256(f"{seed}:{stage}:{key}")``."""
+    return sorted(keys, key=lambda k: hashlib.sha256(f"{seed}:{stage}:{k}".encode()).hexdigest())
+
+
 def choose_review_subset(
     manifest: Mapping[str, Any], n_extra: int = SUBSET_EXTRA, seed: int = SUBSET_SEED
 ) -> dict[str, Any]:
@@ -1015,12 +1022,12 @@ def choose_review_subset(
 
     Targeted = every study requested by key or flagged by tier 1, whatever group drew it.
     Extra = ``n_extra`` of the other drawn studies: first one from each expert-sample group
-    present (``SEEDED_GROUPS`` order, then any other group by name), each by
-    ``numpy.random.default_rng([seed, i])`` over that group's sorted keys (``i`` = position
-    in that order); then the rest without replacement by ``default_rng([seed, n_groups])``
-    over the sorted keys left. Uses only the manifest's groups, flags and keys, so it is
-    deterministic for a given report and can be rerun to verify. Returns study keys in
-    manifest order.
+    present (``SEEDED_GROUPS`` order, then any other group by name): the first key of that
+    group ranked by :func:`_ranked` with stage ``i`` (its position in that order); then the
+    first of the keys left, ranked with stage ``n_groups``. Uses only the manifest's groups,
+    flags and keys (label-blind) and a hash, not a random generator, so it is the same on every
+    machine and library version and the check can recompute it. Returns keys in manifest
+    order.
     """
     if n_extra < 0:
         raise ValueError("n_extra must be >= 0")
@@ -1033,14 +1040,10 @@ def choose_review_subset(
     for i, g in enumerate(groups):
         if len(extra) >= n_extra:
             break
-        keys = sorted(s["study_key"] for s in rest if s["group"] == g)
-        rng = np.random.default_rng([seed, i])
-        extra.append(str(rng.choice(np.asarray(keys))))
-    pool = sorted({s["study_key"] for s in rest} - set(extra))
-    k = min(n_extra - len(extra), len(pool))
-    if k > 0:
-        rng = np.random.default_rng([seed, len(groups)])
-        extra += [str(x) for x in rng.choice(np.asarray(pool), size=k, replace=False)]
+        keys = [s["study_key"] for s in rest if s["group"] == g]
+        extra.append(_ranked(keys, seed, i)[0])
+    pool = [s["study_key"] for s in rest if s["study_key"] not in set(extra)]
+    extra += _ranked(pool, seed, len(groups))[: max(0, n_extra - len(extra))]
     chosen = set(targeted) | set(extra)
     group_of = {s["study_key"]: s["group"] for s in studies}
     return {
@@ -1050,7 +1053,7 @@ def choose_review_subset(
         "rule": (
             "every study requested by key or flagged by tier 1, plus "
             f"{n_extra} of the others: one at random from each sample group, then the rest at "
-            f"random (seed {seed}), fixed before any review."
+            f"random (seed {seed}, ranked by sha256), fixed before any review."
         ),
         "n_extra": n_extra,
         "seed": seed,
@@ -1067,7 +1070,7 @@ def write_review_subset(
     folder: Path, n_extra: int = SUBSET_EXTRA, seed: int = SUBSET_SEED
 ) -> dict[str, Any]:
     """Write the official subset next to a drawn report: ``review_subset.json``,
-    ``review_subset.csv`` (the subset's rows of ``review.csv``, as they stand) and
+    ``review_subset.csv`` (facts from the manifest, any answers already in ``review.csv``) and
     ``index_subset.html``. Nothing is redrawn; figures are reused by their sha256.
 
     Refuses when a subset with another rule already exists, and never overwrites
@@ -1080,10 +1083,33 @@ def write_review_subset(
     require_dev_keys([s["study_key"] for s in manifest["studies"]])
     subset = choose_review_subset(manifest, n_extra, seed)
     subset["manifest_sha256"] = file_sha256(manifest_path)
+    by_key = {r.get("study_key", ""): r for r in read_review_csv(folder / "review.csv")}
+    studies = {s["study_key"]: s for s in manifest["studies"]}
+    answers = (*QUESTION_NAMES, "notes", "reviewer", "reviewed_on")
+    rows = []
+    for k in subset["official"]:
+        st = studies[k]
+        checks = st.get("checks") or {}
+        ok = all(c["ok"] for c in checks.values()) if checks else None
+        flags = st.get("tier1_flags")
+        row = dict.fromkeys(REVIEW_COLUMNS, "")
+        row.update(
+            study_key=k,
+            group=st["group"],
+            selection_reason=st["selection_reason"],
+            warnings=";".join(st.get("warnings", [])),
+            tier1_flags=NOT_MEASURED if flags is None else ";".join(flags),
+            automated_checks={None: "na", True: "pass", False: "fail"}[ok],
+            image_file=st["image_file"],
+            image_sha256=st["image_sha256"],
+        )
+        row.update({c: by_key.get(k, {}).get(c, "") for c in answers})  # answers so far
+        rows.append(row)
     target = folder / SUBSET_JSON
     if target.exists():
         old = json.loads(target.read_text())
-        same = all(old.get(k) == subset[k] for k in ("official", "manifest_sha256", "seed"))
+        keys = ("official", "manifest_sha256", "seed", "n_extra")
+        same = all(old.get(k) == subset[k] for k in keys)
         if not same:
             raise FileExistsError(
                 f"{target} already holds another subset; the official subset is chosen once"
@@ -1093,10 +1119,6 @@ def write_review_subset(
         subset["created_utc"] = datetime.now(UTC).isoformat(timespec="seconds")
         write_json_atomic(target, subset)
     official = set(subset["official"])
-    by_key = {r["study_key"]: r for r in read_review_csv(folder / "review.csv")}
-    rows = [
-        {c: by_key[k].get(c, "") for c in REVIEW_COLUMNS} for k in subset["official"] if k in by_key
-    ]
     out_csv = folder / SUBSET_CSV
     if not out_csv.exists():
         with out_csv.open("w", newline="") as f:
@@ -1137,10 +1159,10 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     inconsistent.
 
     When the folder holds ``review_subset.json`` (:func:`write_review_subset`), only the official
-    subset must be answered: a study outside it that is absent or left blank is listed as
-    ``not_reviewed``; one that is filled in is checked like the others. A row with two or more
-    ``no`` whose note does not name each of them (``Q4`` or the column name) gets a warning,
-    which does not make the review incomplete.
+    subset is checked and counted: a study outside it is listed as ``not_reviewed``, or as
+    ``reviewed_outside_subset`` when it has answers, and never enters the counts. A row with
+    two or more ``no`` whose note does not name each of them (``Q4`` or the column name) gets a
+    warning, which does not make the review incomplete.
     """
     folder = review_csv.parent
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -1165,15 +1187,12 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         ):
             problems.append(f"{SUBSET_JSON} does not follow its own rule")
     official = set(subset["official"]) if subset else set(expected)
-    review_cols = (*names, "notes", "reviewer", "reviewed_on")
-    blank = {
-        r.get("study_key", "") for r in rows if not any(r.get(c, "").strip() for c in review_cols)
+    answered = {
+        r.get("study_key", "") for r in rows if any(r.get(c, "").strip() for c in (*names, "notes"))
     }
-    not_reviewed = {
-        k
-        for k in set(expected) - official
-        if k in blank or k not in {r.get("study_key") for r in rows}
-    }
+    outside = set(expected) - official
+    reviewed_outside = outside & answered
+    not_reviewed = outside - answered
     seen = Counter(r.get("study_key", "") for r in rows)
     for label, keys in (
         ("missing from the review", sorted(official - set(seen))),
@@ -1190,8 +1209,8 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     counts: dict[str, Counter[str]] = {name: Counter() for name in names}
     for r in rows:
         key = r.get("study_key", "")
-        if key not in expected or key in not_reviewed:
-            continue
+        if key not in official:
+            continue  # outside the subset: listed, never counted
         vals = {name: _answer(r.get(name, "")) for name in names}
         for name, v in vals.items():
             if v not in ANSWERS:
@@ -1260,6 +1279,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "n_official": len(official),
         "n_not_reviewed": len(not_reviewed),
         "not_reviewed": sorted(not_reviewed),
+        "reviewed_outside_subset": sorted(reviewed_outside),
         "complete": complete,
         "n_all_yes": len(all_yes),
         "n_no": len(said_no),
@@ -1413,6 +1433,7 @@ def main(argv: list[str] | None = None) -> int:
         review_path = Path(manifest["container_review_path"]).with_name(SUBSET_CSV)
         sys.stdout.write(
             f"page:    {folder / SUBSET_HTML}\nreview:  {folder / SUBSET_CSV}\n"
+            "(/data is $PROSTATEDX_DATA on the host)\n"
             f'check:   make qc-spotcheck-nonexpert ARGS="--check-review {review_path}"\n'
         )
         return EXIT_OK

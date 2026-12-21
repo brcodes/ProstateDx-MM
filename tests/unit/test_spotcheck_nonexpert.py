@@ -354,7 +354,12 @@ def test_subset_on_a_drawn_report_and_the_check_skips_the_rest(
     assert page.count("data:image/png;base64,") == 7 + 1
     # the subset sheet: one row; filled, the check passes and lists the rest as not reviewed
     sheet = out / ne.SUBSET_CSV
-    assert [r["study_key"] for r in csv.DictReader(sheet.open())] == [DEV[0]]
+    got = list(csv.DictReader(sheet.open()))
+    want = next(r for r in csv.DictReader((out / "review.csv").open()) if r["study_key"] == DEV[0])
+    assert [r["study_key"] for r in got] == [DEV[0]]
+    assert {k: got[0][k] for k in ("tier1_flags", "automated_checks", "image_sha256")} == {
+        k: want[k] for k in ("tier1_flags", "automated_checks", "image_sha256")
+    }  # facts rebuilt from the manifest match the drawn sheet
     _fill(sheet, {})
     code, summary = ne.check_review(sheet)
     assert code == 0 and summary["not_reviewed"] == [DEV[1]] and summary["n_official"] == 1
@@ -362,14 +367,19 @@ def test_subset_on_a_drawn_report_and_the_check_skips_the_rest(
     full = out / "review.csv"
     _fill(full, {})
     rows = list(csv.DictReader(full.open()))
-    for c in (*ne.QUESTION_NAMES, "reviewer", "reviewed_on"):
-        rows[1][c] = ""
+    for c in ne.QUESTION_NAMES:
+        rows[1][c] = ""  # reviewer and date filled down: still not reviewed
     with full.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=ne.REVIEW_COLUMNS)
         w.writeheader()
         w.writerows(rows)
     code, summary = ne.check_review(full)
     assert code == 0 and summary["not_reviewed"] == [DEV[1]]
+    # answers outside the subset are listed and never counted, even a 'no' without a note
+    _fill(full, {DEV[1]: {"images_complete": "no"}})
+    code, summary = ne.check_review(full)
+    assert code == 0 and summary["reviewed_outside_subset"] == [DEV[1]]
+    assert summary["answered_no"] == [] and summary["n_all_yes"] == 1
     # ... but a blank row inside the subset is still incomplete
     _fill(sheet, {DEV[0]: {"images_complete": ""}})
     assert ne.check_review(sheet)[0] == 2
