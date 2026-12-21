@@ -814,7 +814,7 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         ]
     parts += [
         "<h2>When you are done</h2>",
-        "<p>Inside <code>make shell</code>:</p>",
+        "<p>From the repository folder on the host (not inside <code>make shell</code>):</p>",
         '<pre><code>make qc-spotcheck-nonexpert ARGS="--check-review '
         f'{_e(manifest["container_review_path"])}"</code></pre>',
         "</body></html>\n",

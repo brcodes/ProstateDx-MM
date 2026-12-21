@@ -134,7 +134,7 @@ The mask and the ADC are re-derived on the full resampled T2W grid with the pipe
 functions, so a gland cut by the crop is measured whole; the shift uses the stored crop.
 
 ```bash
-# inside `make shell`: 3 studies, then 30, then all (about 1,200; resumable)
+# from the repo on the host (each make target starts its own container): 3, 30, then all
 make qc-auto ARGS="--limit 3"
 make qc-auto ARGS="--limit 30"
 make qc-auto ARGS="--workers 4"
@@ -203,7 +203,7 @@ shape (`outline_one_shape`, `outline_changes_gradually`, `outline_free_of_fluid`
 `pipeline_findings`.
 
 ```bash
-# inside `make shell`
+# from the repo on the host (each make target starts its own container)
 make qc-spotcheck-nonexpert ARGS="--keys 11050_1001070"   # adds the known failed mask
 make qc-spotcheck-nonexpert ARGS="--check-review /data/qc_review_nonexpert/v1.2.0/<run_id>/review.csv"
 ```
