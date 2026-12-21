@@ -1050,7 +1050,7 @@ def run_nonexpert(
     # the review template is written last: its presence means the report is complete
     write_json_atomic(out_dir / "manifest.json", manifest)
     write_html(out_dir / "index.html", manifest, review)
-    with (out_dir / "review.csv").open("w", newline="") as f:
+    with (out_dir / "review.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=REVIEW_COLUMNS)
         w.writeheader()
         w.writerows(review)
@@ -1223,7 +1223,7 @@ def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
     )
 
 
-def merge_answers(old_csv: Path, new_csv: Path) -> dict[str, Any]:
+def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) -> dict[str, Any]:
     """Copy a reviewer's answers from an earlier non-expert ``review.csv`` into a new one, for
     studies in both; ``new_csv`` is rewritten in place (same name), the rest is left alone.
 
@@ -1233,8 +1233,14 @@ def merge_answers(old_csv: Path, new_csv: Path) -> dict[str, Any]:
     was answered (another sha256) is still copied and listed under ``figure_differs``, so the
     record shows which answers were given on an earlier drawing. Writes
     ``merged_answers.json`` next to ``new_csv`` and returns it.
+
+    A row counts as answered when a question or ``notes`` is filled (``reviewer`` and
+    ``reviewed_on`` alone do not count). ``old_report`` is the earlier report's folder when
+    ``old_csv`` was saved elsewhere (default: the folder of ``old_csv``). New-report studies that
+    the earlier report did not draw are listed under ``not_in_old_report``: if the inputs (QC
+    table, tier 1 table, keys) are the same, that list is empty.
     """
-    old_m = json.loads((old_csv.parent / "manifest.json").read_text())
+    old_m = json.loads(((old_report or old_csv.parent) / "manifest.json").read_text())
     new_m = json.loads((new_csv.parent / "manifest.json").read_text())
     for m in (old_m, new_m):
         if m.get("tier") != TIER:
@@ -1243,6 +1249,11 @@ def merge_answers(old_csv: Path, new_csv: Path) -> dict[str, Any]:
         raise ValueError("the two reports are from different preprocessing versions")
     require_dev_keys([s["study_key"] for s in old_m["studies"] + new_m["studies"]])
     cols = (*QUESTION_NAMES, *ANSWER_COLUMNS_EXTRA)
+    answer_cols = (*QUESTION_NAMES, "notes")
+
+    def answered(row: Mapping[str, str]) -> bool:
+        return any(row.get(c, "").strip() for c in answer_cols)
+
     old_rows = {r.get("study_key", ""): r for r in read_review_csv(old_csv)}
     new_rows = read_review_csv(new_csv)
     old_sha = {s["study_key"]: s["image_sha256"] for s in old_m["studies"]}
@@ -1253,22 +1264,25 @@ def merge_answers(old_csv: Path, new_csv: Path) -> dict[str, Any]:
     for r in new_rows:
         key = r.get("study_key", "")
         old = old_rows.get(key)
-        if old is None or not any(old.get(c, "").strip() for c in cols):
+        if old is None or not answered(old):
             continue
-        if any(r.get(c, "").strip() for c in cols):
+        if answered(r):
             skipped.append(key)  # already answered in the new sheet
             continue
         if old_sha.get(key) != new_sha.get(key):
             changed.append(key)
-        r.update({c: old.get(c, "") for c in cols})
+        r.update({c: old.get(c, "") for c in cols if old.get(c, "").strip() or c in answer_cols})
         merged.append(key)
     tmp = new_csv.with_suffix(".csv.tmp")
-    with tmp.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=REVIEW_COLUMNS, extrasaction="ignore")
+    added = [c for r in new_rows for c in r if c not in REVIEW_COLUMNS]
+    fields = [*REVIEW_COLUMNS, *dict.fromkeys(added)]  # columns the reviewer added are kept
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
-        w.writerows({c: r.get(c, "") for c in REVIEW_COLUMNS} for r in new_rows)
+        w.writerows({c: r.get(c, "") for c in fields} for r in new_rows)
     tmp.replace(new_csv)
-    answered_old = {k for k, r in old_rows.items() if any(r.get(c, "").strip() for c in cols)}
+    answered_old = {k for k, r in old_rows.items() if answered(r)}
+    old_keys = {s["study_key"] for s in old_m["studies"]}
     result = {
         "schema": SCHEMA,
         "merged_utc": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -1281,6 +1295,7 @@ def merge_answers(old_csv: Path, new_csv: Path) -> dict[str, Any]:
         "answered_but_not_in_new_report": sorted(
             answered_old - {r.get("study_key") for r in new_rows}
         ),
+        "not_in_old_report": sorted(set(new_sha) - old_keys),
     }
     write_json_atomic(new_csv.parent / "merged_answers.json", result)
     return result
@@ -1373,13 +1388,19 @@ def main(argv: list[str] | None = None) -> int:
         help="copy answers from an earlier review.csv into --into (same studies only) and exit",
     )
     ap.add_argument("--into", type=Path, default=None, help="the new review.csv to fill")
+    ap.add_argument(
+        "--old-report",
+        type=Path,
+        default=None,
+        help="the earlier report's folder, if OLD_REVIEW_CSV was saved elsewhere",
+    )
     args = ap.parse_args(argv)
 
     if args.merge_answers is not None:
         if args.into is None:
             ap.error("--merge-answers needs --into <new review.csv>")
         try:
-            res = merge_answers(args.merge_answers, args.into)
+            res = merge_answers(args.merge_answers, args.into, args.old_report)
         except (OSError, ValueError, KeyError) as e:
             sys.stderr.write(f"answers not merged: {type(e).__name__}: {e}\n")
             return EXIT_INCOMPLETE
@@ -1389,6 +1410,7 @@ def main(argv: list[str] | None = None) -> int:
             f"  figure differs from the one answered (copied, recorded): {res['figure_differs']}\n"
             f"  answered before but not in the new report: "
             f"{len(res['answered_but_not_in_new_report'])}\n"
+            f"  in the new report but not drawn in the old one: {res['not_in_old_report']}\n"
         )
         return EXIT_OK
     if args.check_review is not None:

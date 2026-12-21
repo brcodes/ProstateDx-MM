@@ -223,8 +223,10 @@ one at random from each sample group, then the rest at random (seed 20261221, ra
 sha256, so it is the same on every machine). The files are the usual ones, with fewer rows.
 `manifest.json` lists the candidates under `review_sample`, and `--all-candidates` draws them
 all. `--merge-answers` copies answers from an earlier report's `review.csv` into a new one. It
-copies only for studies in both and only into empty rows, and it records what it did in
-`merged_answers.json`.
+copies only for studies in both and only into rows with no answer yet (a reviewer and date alone
+don't count), keeps added columns, and records what it did in `merged_answers.json`, including any
+new study the earlier report did not draw (none, when the inputs are the same).
+`--old-report <folder>` names the earlier report when its CSV was saved elsewhere.
 
 **Notes.** One `notes` column serves all seven questions. A `no` needs a note, an `unsure`
 should have one, a `yes` needs none. Start each part with its question number:

@@ -140,7 +140,7 @@ def _fill(review: Path, answers: dict[str, dict[str, str]]) -> None:
         r.update(reviewer="tester", reviewed_on="2026-12-20")
         r.update(answers.get(r["study_key"], {}))
     with review.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=ne.REVIEW_COLUMNS)
+        w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ne.REVIEW_COLUMNS)
         w.writeheader()
         w.writerows(rows)
 
@@ -367,9 +367,19 @@ def test_merge_answers_from_the_earlier_report(archive: dict[str, Path], tmp_pat
     _draw(archive, tmp_path / "new", "--extra", "0")
     old, new = tmp_path / "old" / "review.csv", tmp_path / "new" / "review.csv"
     _fill(old, {DEV[0]: {"images_complete": "no", "notes": "Q1: ADC blank"}})
+    # the new sheet: reviewer and date filled down and an added column; neither blocks the merge
+    rows = list(csv.DictReader(new.open()))
+    for r in rows:
+        r.update(reviewer="tester", reviewed_on="2026-12-21", my_col="x")
+    with new.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=[*ne.REVIEW_COLUMNS, "my_col"])
+        w.writeheader()
+        w.writerows(rows)
     assert ne.main(["--merge-answers", str(old), "--into", str(new)]) == 0
     res = json.loads((tmp_path / "new" / "merged_answers.json").read_text())
     assert res["merged"] == [DEV[0]] and res["answered_but_not_in_new_report"] == [DEV[1]]
+    assert res["not_in_old_report"] == [] and res["figure_differs"] == []
+    assert next(csv.DictReader(new.open()))["my_col"] == "x"
     row = next(csv.DictReader(new.open()))
     assert row["images_complete"] == "no" and row["notes"] == "Q1: ADC blank"
     assert row["reviewer"] == "tester" and row["image_file"]  # facts kept
