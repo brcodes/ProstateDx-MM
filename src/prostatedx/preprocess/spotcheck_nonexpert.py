@@ -11,7 +11,7 @@ the no-diffusion-data area stay outside it. Answers are ``yes``, ``no`` or ``uns
 the whole gland is in the crop, is **not** asked here and is not established by this review.
 
 The sample is the expert tool's seeded sample (same rule and seed, so both tiers look at the
-same studies) plus the studies that ``make qc-auto`` flagged, most flags first, up to
+same studies) plus the studies that ``make qc-auto`` flagged, rarest flag first, up to
 ``--max-studies``. Each figure shows the full T2W with the crop box in three planes, crop
 slices (always including the first and the last outlined slice) as T2W, ADC and HBV with the
 outline and a T2W/ADC checkerboard, and the outlined area and the tier 1 fluid share per slice.
@@ -227,7 +227,7 @@ def read_tier1(path: Path, dev_keys: frozenset[str] | None = None) -> dict[str, 
         for row in csv.DictReader(f):
             key = (row.get("study_key") or "").strip()
             if key in dev:
-                out[key] = [x for x in (row.get("flags") or "").split(";") if x]
+                out[key] = list(dict.fromkeys(x for x in (row.get("flags") or "").split(";") if x))
     return out
 
 
@@ -294,8 +294,6 @@ def tier1_fluid_by_crop_slice(
 
 def flag_words(flag: str) -> str:
     """A tier 1 flag in plain words."""
-    if flag.startswith("OUTLIER:"):
-        return f"unusual compared with the other studies: {flag.split(':', 1)[1]}"
     return FLAG_HELP.get(flag, flag)
 
 
@@ -312,9 +310,12 @@ def select_nonexpert(
 ) -> tuple[list[Selection], dict[str, int]]:
     """The expert tool's sample, then tier 1 flagged studies up to ``max_studies`` in total.
 
-    Flagged studies are added most flags first (ties by study key), skipping studies already
-    chosen and studies that are not QC-passed development rows of ``qc_rows`` (a stale tier 1
-    table can name a study that no longer passes). Explicit keys and the seeded sample are
+    Flagged studies are added **rarest flag first**: a study is ranked by how many flagged
+    studies share its rarest flag (fewest first), then by its number of flags (most first), then
+    by study key. So studies with a flag that few studies raise are seen first, before a
+    common flag fills the cap. Skipped: studies already chosen and studies that are not QC-passed
+    development rows of ``qc_rows`` (a stale tier 1 table can name a study that no longer
+    passes). Explicit keys and the seeded sample are
     never dropped, even above ``max_studies``. Deterministic for a given QC table, tier 1
     table, rule and seed.
 
@@ -330,7 +331,11 @@ def select_nonexpert(
     passed = {r["study_key"]: r for r in qc_rows if _passed(r)}
     flagged_all = {k for k, flags in tier1.items() if flags and k in passed}
     taken = {s.key for s in chosen}
-    flagged = sorted(flagged_all - taken, key=lambda k: (-len(tier1[k]), k))
+    freq = Counter(f for k in flagged_all for f in set(tier1[k]))
+    flagged = sorted(
+        flagged_all - taken,
+        key=lambda k: (min(freq[f] for f in tier1[k]), -len(tier1[k]), k),
+    )
     for key in flagged[: max(0, max_studies - len(chosen))]:
         reason = f"flagged by the automated checks ({len(tier1[key])}): " + ";".join(tier1[key])
         chosen.append(Selection(key, "auto_flagged", reason, passed[key]))
@@ -767,8 +772,8 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         f"{_e(manifest['rule']['seed'])}: {_e(manifest['rule']['n_truncated'])} truncated, "
         f"{_e(manifest['rule']['n_partial_dwi'])} partial DWI, "
         f"{_e(manifest['rule']['n_oblique'])} oblique, {_e(manifest['rule']['n_other'])} other), "
-        "plus requested keys, then the studies tier 1 flagged, most flags first (ties by study "
-        f"key). {tier1_note}</p>",
+        "plus requested keys, then the studies tier 1 flagged, rarest flag first (then most flags, "
+        f"then study key). {tier1_note}</p>",
         "<h2>Studies</h2><table><tr><th>#</th><th>Study</th><th>Group</th>"
         "<th>Tier 1 flags</th><th>Automated grid checks</th></tr>",
     ]
@@ -809,7 +814,7 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         ]
     parts += [
         "<h2>When you are done</h2>",
-        "<p>Inside <code>make shell</code>:</p>",
+        "<p>From the repository folder on the host (not inside <code>make shell</code>):</p>",
         '<pre><code>make qc-spotcheck-nonexpert ARGS="--check-review '
         f'{_e(manifest["container_review_path"])}"</code></pre>',
         "</body></html>\n",
