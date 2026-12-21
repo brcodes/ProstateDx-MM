@@ -130,8 +130,8 @@ are judgments of drawn shapes, colours and overlaps.
 These are the six questions of the approved design plus the fluid question, which reads a
 number tier 1 already measures. **Sample:** the expert tool's seeded sample (same rule and
 seed, so both tiers look at the same studies), then the QC-passed studies tier 1 flagged, rarest
-flag first (then most flags, then key; so a flag few studies raise is seen before a common one
-fills the cap), up to 60 in total; the counts of flagged studies drawn and left out
+flag first (then most flags, then key; so studies with a flag few studies raise are seen first, before
+a common flag fills the cap), up to 60 in total; the counts of flagged studies drawn and left out
 by the cap are in the manifest, the report and the review summary. **Figure:** the full T2W in
 three planes with the crop box; detail rows that always include the first and the last
 outlined slice (where outline errors are most likely); the area per slice and the tier 1

@@ -208,8 +208,8 @@ make qc-spotcheck-nonexpert ARGS="--keys 11050_1001070"   # adds the known faile
 make qc-spotcheck-nonexpert ARGS="--check-review /data/qc_review_nonexpert/v1.2.0/<run_id>/review.csv"
 ```
 
-`11050_1001070` is the mask the dataset maintainers call completely off. Tier 1 does not flag it
-(ADR-0013, first run), so it is added by key: a known failure in the sample shows whether the
+`11050_1001070` is the mask the dataset maintainers call completely off. It is added by key,
+whether or not tier 1 flags it: a known failure in the sample shows whether the
 non-expert questions catch it at all. It is listed in the report as `requested`, so the
 reviewer knows it was added on purpose; record what the questions show, as for any other
 study.

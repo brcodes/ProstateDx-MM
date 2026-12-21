@@ -227,7 +227,7 @@ def read_tier1(path: Path, dev_keys: frozenset[str] | None = None) -> dict[str, 
         for row in csv.DictReader(f):
             key = (row.get("study_key") or "").strip()
             if key in dev:
-                out[key] = [x for x in (row.get("flags") or "").split(";") if x]
+                out[key] = list(dict.fromkeys(x for x in (row.get("flags") or "").split(";") if x))
     return out
 
 
@@ -312,8 +312,8 @@ def select_nonexpert(
 
     Flagged studies are added **rarest flag first**: a study is ranked by how many flagged
     studies share its rarest flag (fewest first), then by its number of flags (most first), then
-    by study key. So a flag that few studies raise is always looked at before a common one
-    fills the cap. Skipped: studies already chosen and studies that are not QC-passed
+    by study key. So studies with a flag that few studies raise are seen first, before a
+    common flag fills the cap. Skipped: studies already chosen and studies that are not QC-passed
     development rows of ``qc_rows`` (a stale tier 1 table can name a study that no longer
     passes). Explicit keys and the seeded sample are
     never dropped, even above ``max_studies``. Deterministic for a given QC table, tier 1
