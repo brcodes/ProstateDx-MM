@@ -166,7 +166,8 @@ tier 1 shows less than this section assumes.)
 
 `11050_1001070`, the failure named by the maintainers, is the acceptance case for the first
 real run: tier 1 is expected to flag it. If it does not, that is recorded as a limitation of
-tier 1 and not fixed by tuning a threshold on that case.
+tier 1 and not fixed by tuning a threshold on that case. Outcome (20 Dec 2026, version 2.0.0): not flagged;
+see "First full run of version 2.0.0, and the acceptance case" below.
 
 ## Alternatives considered
 
@@ -259,6 +260,52 @@ that the estimate is not validated.
 is measured but not flagged. `11050_1001070` remains the acceptance case; if no kept flag
 raises it, that is recorded as a limitation. Whether training should use misalignment
 augmentation is a question for the training recipe (ADR-0010), not decided here.
+
+### First full run of version 2.0.0, and the acceptance case
+
+Run: B's Mac, 20 Dec 2026 20:59 UTC, `make qc-auto ARGS="--workers 4"`, code `149aabd`
+(clean tree), preprocessing v1.2.0. Numbers from `$DATA/qc_auto/v1.2.0/summary.json`
+(sha256 `63ecc62de4258ee648e2169cf23c2cb362274ad1264bcfed3b0a0f078435e0e2`) and, where a
+per-study number is given, from `qc_auto.csv` of the same run (not committed).
+
+1,203 studies measured (every QC-passed development study), 0 not measured, 122 flagged
+(10.1 %): `MASK_TOUCHES_VOLUME_EDGE` 101, `FILL_IN_GLAND` 28, `GLAND_ADC_IMPLAUSIBLE` 13,
+`VOLUME_VS_REPORT` 5, `VOLUME_IMPLAUSIBLE` 1. No mask is empty, in pieces, holed or gapped.
+Described, not flagged (5th percentile, median, 95th percentile): in-plane ADC-to-T2W shift
+0.54, 1.97, 6.50 mm; volume 25.0, 50.2, 116.0 mL.
+
+What the flags are, as far as the numbers show (no image was looked at):
+
+- All 101 edge contacts are in the slice direction: the outline reaches the first or last
+  slice of the scan. That says the scan may not cover the whole gland, or the mask runs on
+  past it; the numbers cannot tell which.
+- 27 of the 28 fill flags are on studies that preprocessing already warned about
+  (`PARTIAL_DWI_COVERAGE`).
+- The 13 ADC flags have a median ADC of 2,550 to 3,050 inside the outline, about twice the
+  cohort median of 1,418. Either the ADC values of these studies are on another scale or the
+  outline sits in fluid. Not resolved here. The model input is unaffected by a pure scale
+  factor (ADC is normalized per study), but these studies go to the tier 2 review.
+
+**The acceptance case is not flagged.** `11050_1001070`, the mask the maintainers call
+"completely off", raises no kept flag: one piece, no hole, no gap, away from the scan edge,
+49.2 mL (report 28 mL, ratio 1.76, inside 0.5 to 2.0), median ADC 1,193. Its shape is the
+most unusual of the 1,203: 86.5 mm left to right (the widest; 95th percentile 66.5), 76 mm
+front to back (95th percentile 61), and only 27 mm top to bottom over 9 slices (5th
+percentile 36), so the widest in-plane extent is 3.2 times the height, where the next
+highest study has 1.9. A flat, wide slab with a normal volume passes every integrity and size
+check.
+
+Version 1's `SLICE_CENTROID_STEP` (> 10 mm) would have raised it (17.8 mm), together with 45
+other studies of this run. That flag was withdrawn in amendment 1 as an unvalidated rule of
+this project, before this result was known, and it is not brought back because of this one
+case.
+
+As decided beforehand, this is **recorded as a limitation of tier 1 and no threshold is
+tuned on this case**: tier 1 finds broken or implausibly sized masks; it does not find a
+well-formed mask of the wrong shape or in the wrong place. The study stays in the cohort
+(tier 1 excludes nothing) and is added by key to the tier 2 review. A gland mask that is wrong
+in this way gives a wrong crop centre, gland target and PSAD for that study; the model card
+(§9) and hazard H3 already state that the masks are not radiologist-verified.
 
 ## Sources
 

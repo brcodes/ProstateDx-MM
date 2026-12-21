@@ -134,7 +134,7 @@ The mask and the ADC are re-derived on the full resampled T2W grid with the pipe
 functions, so a gland cut by the crop is measured whole; the shift uses the stored crop.
 
 ```bash
-# inside `make shell`: 3 studies, then 30, then all (about 1,200; resumable)
+# in the host terminal, in the repo: 3 studies, then 30, then all (about 1,200; resumable)
 make qc-auto ARGS="--limit 3"
 make qc-auto ARGS="--limit 30"
 make qc-auto ARGS="--workers 4"
@@ -143,7 +143,7 @@ make qc-auto ARGS="--workers 4"
 Outputs under `$DATA/qc_auto/v<version>/` (per-study content, never committed, except the
 summary): `index.html` (flag counts, histograms, the flagged
 studies), `qc_auto.csv` (one row per study: every number and its flags), `summary.json`
-(aggregate counts, thresholds and code version, no study key: the file meant for git) and
+(aggregate counts, thresholds and code version, no study key; the docs cite its numbers with its sha256) and
 `studies/<key>.json` (resume cache, reused only for the same tool version, preprocessing
 version, thresholds and sidecar; the report volume is joined on every run, not cached).
 If a study raises, it becomes a `NOT_MEASURED` row and the run goes on; it is tried again on
@@ -154,6 +154,14 @@ the next run. `ARGS="--keys <key>..."` measures named studies;
 that it is right at the apex and base. A flag is not an error either: cysts, a catheter or a
 very large gland can raise one on a correct mask. The expert review (tier 3) has not been
 performed; see ADR-0013.
+
+**First full run** (version 2.0.0, 20 Dec 2026, code `149aabd`,
+`$DATA/qc_auto/v1.2.0/summary.json`): 1,203 studies measured, 0 not measured, 122 flagged
+(`MASK_TOUCHES_VOLUME_EDGE` 101, all in the slice direction; `FILL_IN_GLAND` 28;
+`GLAND_ADC_IMPLAUSIBLE` 13; `VOLUME_VS_REPORT` 5; `VOLUME_IMPLAUSIBLE` 1). The known bad mask
+`11050_1001070` is **not** flagged: it is one piece of normal volume, only flat and wide.
+Tier 1 finds broken or implausibly sized masks, not a well-formed mask of the wrong shape or
+in the wrong place. Recorded as a limitation; no threshold was tuned on that case (ADR-0013).
 
 **Guards.** Development folds only (fold-4 keys refused outright, Prostate158 never read).
 Label-blind: images, the whole-gland mask, the sidecar and, for `VOLUME_VS_REPORT` only, the
@@ -309,8 +317,8 @@ when outputs change on purpose).
   Done: 3 and 30 studies with v1.0.0 (18 Dec 2026; 28/30 passed, both failures motivated
   ADR-0011).
 - Gland-mask QC in three tiers (ADR-0013). Tier 1 `make qc-auto` is built (synthetic data
-  only); open: the first real run (acceptance case `11050_1001070` should be flagged) and its
-  `summary.json` in git. Tier 2 (`make qc-spotcheck-nonexpert`) is built; open: B's review
+  only before); the first full run is done (20 Dec 2026: 122 of 1,203 flagged; the acceptance
+  case `11050_1001070` is not flagged, a recorded limitation). Tier 2 (`make qc-spotcheck-nonexpert`) is built; open: B's review
   and its summary. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
   radiologist.
 - Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
