@@ -131,7 +131,8 @@ These are the six questions of the approved design plus the fluid question, whic
 number tier 1 already measures. **Sample:** the expert tool's seeded sample (same rule and
 seed, so both tiers look at the same studies), then the QC-passed studies tier 1 flagged, rarest
 flag first (then most flags, then key; so studies with a flag few studies raise are seen first, before
-a common flag fills the cap), up to 60 in total; the counts of flagged studies drawn and left out
+a common flag fills the cap), up to 60 candidates in total (reduced to the review sample by
+amendment 2); the counts of flagged studies drawn and left out
 by the cap are in the manifest, the report and the review summary. **Figure:** the full T2W in
 three planes with the crop box; detail rows that always include the first and the last
 outlined slice (where outline errors are most likely); the area per slice and the tier 1
@@ -310,6 +311,46 @@ well-formed mask of the wrong shape or in the wrong place. The study stays in th
 (tier 1 excludes nothing) and should be added by key to the tier 2 review. A gland mask that is wrong
 in this way gives a wrong crop centre, gland target and PSAD for that study; the model card
 (§9) and hazard H3 already state that the masks are not radiologist-verified.
+
+## Amendment 2 (21 Dec 2026): the review sample is the targeted studies plus 7; notes name their question
+
+**Context.** A report of up to 60 studies with 7 questions each is a long review for one
+person. B decided that the official review is the targeted studies plus 7
+others.
+
+**Decision.** `make qc-spotcheck-nonexpert` first selects the candidates exactly as before
+(the expert tool's seeded sample, requested keys, then flagged studies rarest flag first, up
+to `--max-studies` 60). It then draws only the review sample
+(`spotcheck_nonexpert.reduce_to_review`):
+
+- **Targeted:** every candidate requested by key or flagged by tier 1, whatever group drew it.
+- **7 others** (`--extra`): first one from each expert-sample group present (truncated,
+  partial DWI, oblique, other), so each warning type is seen, then the rest at random.
+  "At random" is a ranking by `sha256("20261221:<stage>:<key>")`, which does not change with
+  library versions.
+- The rule was committed before it was applied to any real report. It reads only groups,
+  flags and keys, so it is label-blind. The review sample is always a subset of the candidates,
+  so it is a subset of an earlier full report from the same inputs.
+
+The report has the same files as before (`index.html`, `review.csv`, `manifest.json`,
+`studies/`), only fewer rows. `manifest.json` records the candidates and the rule under
+`review_sample`. `--all-candidates` draws every candidate. The check and the outcome rules are
+unchanged. `--merge-answers <old review.csv> --into <new review.csv>` copies answers already
+given in an earlier report into the new sheet:
+
+- It copies only for studies in both, and only into rows not yet answered.
+- It lists any study whose figure differs from the one that was answered.
+- It writes `merged_answers.json`.
+
+**Notes.** `review.csv` has one `notes` column for all seven questions. A `no` still needs a
+note. On `unsure` a note helps the expert, and on `yes` none is needed. Each part starts with
+its question number (`Q4: outline jumps at slice 12; Q6: ...`). When a row has two or more
+`no` and the note does not name each, the check warns. The warning does not make the review
+incomplete.
+
+**Alternatives.** Choosing the 7 by eye (not pre-stated). `--max-studies 40` (it would change
+which flagged studies are drawn, because the seeded sample is never dropped). One notes column
+per question (seven more columns in a spreadsheet that is already wide).
 
 ## Sources
 

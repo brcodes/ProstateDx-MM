@@ -10,9 +10,11 @@ the no-diffusion-data area stay outside it. Answers are ``yes``, ``no`` or ``uns
 :mod:`prostatedx.preprocess.spotcheck`). Whether the outline is on the prostate, and whether
 the whole gland is in the crop, is **not** asked here and is not established by this review.
 
-The sample is the expert tool's seeded sample (same rule and seed, so both tiers look at the
-same studies) plus the studies that ``make qc-auto`` flagged, rarest flag first, up to
-``--max-studies``. Each figure shows the full T2W with the crop box in three planes, crop
+The candidates are the expert tool's seeded sample (same rule and seed, so both tiers look at
+the same studies) plus the studies that ``make qc-auto`` flagged, rarest flag first, up to
+``--max-studies``. The report draws every requested or flagged candidate plus ``--extra`` (7)
+others chosen by a fixed rule (ADR-0013 amendment 2); ``--all-candidates`` draws them all.
+Each figure shows the full T2W with the crop box in three planes, crop
 slices (always including the first and the last outlined slice) as T2W, ADC and HBV with the
 outline and a T2W/ADC checkerboard, and the outlined area and the tier 1 fluid share per slice.
 
@@ -21,7 +23,8 @@ label-blind (images, whole-gland mask, sidecar, and the tier 1 table and per-stu
 marksheet, label or lesion annotation), outputs outside the repository. Outputs under
 ``$PROSTATEDX_DATA/qc_review_nonexpert/v<version>/<run_id>/``: ``index.html``
 (self-contained), ``studies/<key>.png``, ``review.csv``, ``manifest.json``.
-``--check-review <review.csv>`` validates a filled review and writes ``review_summary.json``.
+``--check-review <review.csv>`` validates a filled review and writes ``review_summary.json``;
+``--merge-answers <old review.csv> --into <new review.csv>`` carries answers over.
 """
 
 from __future__ import annotations
@@ -29,8 +32,10 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import hashlib
 import io
 import json
+import re
 import secrets
 import sys
 import textwrap
@@ -89,7 +94,20 @@ log = get_logger(__name__)
 
 SCHEMA = 1
 TIER = "nonexpert"
-DEFAULT_MAX_STUDIES = 60
+DEFAULT_MAX_STUDIES = 60  # candidates: the seeded sample + flagged studies, before the reduction
+#: The review sample (ADR-0013 amendment 2): of the candidates, every targeted study (requested
+#: by key or flagged by tier 1, whatever group drew it) plus ``DEFAULT_EXTRA`` others, chosen by
+#: :func:`reduce_to_review` with ``EXTRA_SEED``. Fixed before any review.
+DEFAULT_EXTRA = 7
+EXTRA_SEED = 20261221
+#: The expert sample's groups, in the order the extra studies take one from each.
+SEEDED_GROUPS = ("truncated", "partial_dwi", "oblique", "other")
+#: Answer columns, copied by --merge-answers.
+ANSWER_COLUMNS_EXTRA = ("notes", "reviewer", "reviewed_on")
+NOTE_RULE = (
+    "There is one notes column for all questions: start each part with its question number, "
+    "for example 'Q4: outline jumps at slice 12; Q6: bright blob top left'."
+)
 DEFAULT_SLICES = 6
 TILE = 32  # checkerboard tile edge in voxels (16 mm at 0.5 mm)
 #: The questions, in review order: (review.csv column, question, answer "no" when, where to
@@ -347,6 +365,49 @@ def select_nonexpert(
         n_flagged_left_out=len(flagged_all) - in_sample,
     )
     return chosen, counts
+
+
+def _ranked(keys: Sequence[str], seed: int, stage: int) -> list[str]:
+    """Keys in a seeded random order that never changes with library versions: sorted by
+    ``sha256(f"{seed}:{stage}:{key}")``."""
+    return sorted(keys, key=lambda k: hashlib.sha256(f"{seed}:{stage}:{k}".encode()).hexdigest())
+
+
+def reduce_to_review(
+    candidates: Sequence[Selection],
+    tier1: Mapping[str, Sequence[str]] | None,
+    n_extra: int = DEFAULT_EXTRA,
+    seed: int = EXTRA_SEED,
+) -> list[Selection]:
+    """The review sample (ADR-0013 amendment 2): every targeted candidate plus ``n_extra``
+    others, label-blind, in candidate order.
+
+    Targeted = requested by key (group ``requested``) or flagged by tier 1, whatever group drew
+    it. The others: first one from each group present (``SEEDED_GROUPS`` order, then any other
+    group by name), the first key of that group ranked by :func:`_ranked` with stage ``i``
+    (its position in that order); then the first of the keys left, ranked with stage
+    ``n_groups``. A hash, not a random generator, so the draw is the same on every machine and
+    library version. The candidates are drawn as before, so the review sample is always a
+    subset of the full candidate report.
+    """
+    if n_extra < 0:
+        raise ValueError("n_extra must be >= 0")
+
+    def targeted(sel: Selection) -> bool:
+        return sel.group == "requested" or bool(tier1 and tier1.get(sel.key))
+
+    rest = [c for c in candidates if not targeted(c)]
+    groups = [g for g in SEEDED_GROUPS if any(c.group == g for c in rest)]
+    groups += sorted({c.group for c in rest} - set(groups))
+    extra: list[str] = []
+    for i, g in enumerate(groups):
+        if len(extra) >= n_extra:
+            break
+        extra.append(_ranked([c.key for c in rest if c.group == g], seed, i)[0])
+    pool = [c.key for c in rest if c.key not in set(extra)]
+    extra += _ranked(pool, seed, len(groups))[: max(0, n_extra - len(extra))]
+    keep = set(extra)
+    return [c for c in candidates if targeted(c) or c.key in keep]
 
 
 # --------------------------------------------------------------------------- drawing
@@ -713,6 +774,17 @@ def review_row(
     return row
 
 
+def _review_note(manifest: Mapping[str, Any]) -> str:
+    red = manifest.get("review_sample")
+    if not red:
+        return "All candidates are shown."
+    return (
+        f"Of the {red['n_candidates']} candidates, this report shows every requested or flagged "
+        f"one ({red['n_targeted']}) and {red['n_extra']} others: one at random from each sample "
+        f"group, then the rest at random (seed {red['seed']}, ADR-0013 amendment 2)."
+    )
+
+
 def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[str, str]]) -> None:
     """Self-contained report: instructions, the questions with drawn examples, every figure.
     Static: no scripts, no external resources, figures embedded as data URIs."""
@@ -732,7 +804,7 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         if fl is None
         else f"Tier 1 flagged {_e(fl['n_flagged_total'])} QC-passed development studies; "
         f"{_e(fl['n_flagged_in_sample'])} are in this report and {_e(fl['n_flagged_left_out'])} "
-        f"are not (the cap of {_e(manifest['max_studies'])} studies, <code>--only-keys</code>, "
+        f"are not (the cap of {_e(manifest['max_studies'])} candidates, <code>--only-keys</code>, "
         "or a study that could not be drawn)."
     )
     parts = [
@@ -755,7 +827,8 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         "<li>For every study below, answer each question with <code>yes</code>, <code>no</code> "
         "or <code>unsure</code>. <code>unsure</code> is a proper answer: it sends the study to "
         "an expert. When in doubt, answer <code>unsure</code>.</li>"
-        "<li>A <code>no</code> needs a short note saying what you saw.</li>"
+        "<li>A <code>no</code> needs a short note saying what you saw; on <code>unsure</code> "
+        f"a note helps the expert; on <code>yes</code> none is needed. {_e(NOTE_RULE)}</li>"
         "<li>Fill in <code>reviewer</code> and <code>reviewed_on</code> (YYYY-MM-DD) on every "
         "row, save as CSV, then run the check command at the end of this page.</li></ol>",
         "<table><tr><th>#</th><th>Column</th><th>Question (yes = fine)</th>"
@@ -773,7 +846,8 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         f"{_e(manifest['rule']['n_partial_dwi'])} partial DWI, "
         f"{_e(manifest['rule']['n_oblique'])} oblique, {_e(manifest['rule']['n_other'])} other), "
         "plus requested keys, then the studies tier 1 flagged, rarest flag first (then most flags, "
-        f"then study key). {tier1_note}</p>",
+        f"then study key), up to {_e(manifest['max_studies'])} candidates. {tier1_note} "
+        f"{_e(_review_note(manifest))}</p>",
         "<h2>Studies</h2><table><tr><th>#</th><th>Study</th><th>Group</th>"
         "<th>Tier 1 flags</th><th>Automated grid checks</th></tr>",
     ]
@@ -835,12 +909,15 @@ def run_nonexpert(
     max_studies: int = DEFAULT_MAX_STUDIES,
     n_slices: int = DEFAULT_SLICES,
     run_id: str | None = None,
+    n_extra: int | None = DEFAULT_EXTRA,
 ) -> dict[str, Any]:
     """Select, draw and write the non-expert report into ``out_dir`` (new or empty folder).
 
     ``tier1_csv`` = None runs without the automated flags (the sample is then the seeded one
     only, and the figures say so). The tier 1 table must come from the same preprocessing
-    version. Returns the manifest (also ``manifest.json``).
+    version. ``n_extra`` reduces the candidates to the review sample (:func:`reduce_to_review`;
+    None keeps every candidate; never applied with ``only_requested``). Returns the manifest
+    (also ``manifest.json``).
     """
     cfg = PreprocessConfig()
     rule = rule or SampleRule()
@@ -875,6 +952,20 @@ def run_nonexpert(
     )
     if not chosen:
         raise ValueError("the sample is empty (no QC-passed development studies match)")
+    review_sample = None
+    if n_extra is not None and not only_requested:
+        candidates = chosen
+        chosen = reduce_to_review(candidates, tier1, n_extra)
+        n_targeted = sum(1 for c in chosen if c.group == "requested" or (tier1 or {}).get(c.key))
+        review_sample = {
+            "rule": "every requested or flagged candidate, plus n_extra others: one from each "
+            "sample group, then the rest, ranked by sha256(seed:stage:key) (ADR-0013 amendment 2)",
+            "n_candidates": len(candidates),
+            "n_targeted": n_targeted,
+            "n_extra": len(chosen) - n_targeted,
+            "seed": EXTRA_SEED,
+            "candidates": [{"study_key": c.key, "group": c.group} for c in candidates],
+        }
     run_id = run_id or f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
     out_dir.mkdir(parents=True, exist_ok=True)
     # drawn only while tier 1 has a per-slice fluid limit (a measurement, not a flag, otherwise)
@@ -936,6 +1027,7 @@ def run_nonexpert(
         "code": code_version(),
         "rule": asdict(rule),
         "max_studies": max_studies,
+        "review_sample": review_sample,
         "requested_keys": list(explicit_keys),
         "label_blind": True,
         "cohort": "PI-CAI development folds 0-3 (fold 4 and Prostate158 never drawn)",
@@ -958,7 +1050,7 @@ def run_nonexpert(
     # the review template is written last: its presence means the report is complete
     write_json_atomic(out_dir / "manifest.json", manifest)
     write_html(out_dir / "index.html", manifest, review)
-    with (out_dir / "review.csv").open("w", newline="") as f:
+    with (out_dir / "review.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=REVIEW_COLUMNS)
         w.writeheader()
         w.writerows(review)
@@ -991,6 +1083,9 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     complete without a pipeline finding, 1 = complete with findings recorded (a pipeline
     finding, a failed automated grid check or a study that was not drawn), 2 = incomplete or
     inconsistent.
+
+    A row with two or more ``no`` whose note does not name each of them (``Q4`` or the column
+    name) gets a warning, which does not make the review incomplete.
     """
     folder = review_csv.parent
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -1001,6 +1096,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     names = [q["name"] for q in manifest.get("questions", [])] or list(QUESTION_NAMES)
     rows = read_review_csv(review_csv)
     problems: list[str] = []
+    warnings: list[str] = []
     seen = Counter(r.get("study_key", "") for r in rows)
     for label, keys in (
         ("missing from the review", sorted(set(expected) - set(seen))),
@@ -1039,8 +1135,20 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
             )
         if "no" in vals.values():
             said_no.add(key)
-            if not r.get("notes", ""):
+            note = r.get("notes", "")
+            if not note:
                 problems.append(f"{key}: a 'no' needs a note")
+            no_qs = [(i, n) for i, n in enumerate(names, 1) if vals[n] == "no"]
+            unnamed = [
+                f"Q{i}"
+                for i, n in no_qs
+                if not re.search(rf"\bq{i}\b", note, re.I) and n not in note.lower()
+            ]
+            if note and len(no_qs) > 1 and unnamed:
+                warnings.append(
+                    f"{key}: the note does not say which part is about {', '.join(unnamed)} "
+                    "(start each part with its question number, e.g. 'Q4: ...')"
+                )
         known = set(expected[key].get("warnings", [])) | set(expected[key].get("tier1_flags") or [])
         for name, v in vals.items():
             if v != "no":
@@ -1087,6 +1195,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "expert_review": "not performed",
         "not_established": NOT_ESTABLISHED,
         "problems": problems,
+        "warnings": warnings,
     }
     write_json_atomic(folder / "review_summary.json", summary)
     any_failed = bool(findings or auto_failed or not_drawn)
@@ -1098,6 +1207,8 @@ def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
     """Write the outcome of :func:`check_review` to stdout."""
     for p in summary["problems"]:
         sys.stdout.write(f"PROBLEM  {p}\n")
+    for w in summary.get("warnings", []):
+        sys.stdout.write(f"WARNING  {w}\n")
     sys.stdout.write(
         f"{summary['n_studies']} studies, complete: {summary['complete']}\n"
         f"  all yes:        {summary['n_all_yes']}\n"
@@ -1110,6 +1221,84 @@ def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
         f"{NOT_ESTABLISHED}\n"
         f"summary: {review_csv.parent / 'review_summary.json'}\n"
     )
+
+
+def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) -> dict[str, Any]:
+    """Copy a reviewer's answers from an earlier non-expert ``review.csv`` into a new one, for
+    studies in both; ``new_csv`` is rewritten in place (same name), the rest is left alone.
+
+    Copied: the seven questions, ``notes``, ``reviewer`` and ``reviewed_on``, and only into a
+    new row that has no answer yet (nothing is overwritten). Both folders must be non-expert
+    reports of the same preprocessing version. A study whose figure differs from the one that
+    was answered (another sha256) is still copied and listed under ``figure_differs``, so the
+    record shows which answers were given on an earlier drawing. Writes
+    ``merged_answers.json`` next to ``new_csv`` and returns it.
+
+    A row counts as answered when a question or ``notes`` is filled (``reviewer`` and
+    ``reviewed_on`` alone do not count). ``old_report`` is the earlier report's folder when
+    ``old_csv`` was saved elsewhere (default: the folder of ``old_csv``). New-report studies that
+    the earlier report did not draw are listed under ``not_in_old_report``: if the inputs (QC
+    table, tier 1 table, keys) are the same, that list is empty.
+    """
+    old_m = json.loads(((old_report or old_csv.parent) / "manifest.json").read_text())
+    new_m = json.loads((new_csv.parent / "manifest.json").read_text())
+    for m in (old_m, new_m):
+        if m.get("tier") != TIER:
+            raise ValueError("both reviews must come from the non-expert report")
+    if old_m["preprocess_version"] != new_m["preprocess_version"]:
+        raise ValueError("the two reports are from different preprocessing versions")
+    require_dev_keys([s["study_key"] for s in old_m["studies"] + new_m["studies"]])
+    cols = (*QUESTION_NAMES, *ANSWER_COLUMNS_EXTRA)
+    answer_cols = (*QUESTION_NAMES, "notes")
+
+    def answered(row: Mapping[str, str]) -> bool:
+        return any(row.get(c, "").strip() for c in answer_cols)
+
+    old_rows = {r.get("study_key", ""): r for r in read_review_csv(old_csv)}
+    new_rows = read_review_csv(new_csv)
+    old_sha = {s["study_key"]: s["image_sha256"] for s in old_m["studies"]}
+    new_sha = {s["study_key"]: s["image_sha256"] for s in new_m["studies"]}
+    merged: list[str] = []
+    changed: list[str] = []
+    skipped: list[str] = []
+    for r in new_rows:
+        key = r.get("study_key", "")
+        old = old_rows.get(key)
+        if old is None or not answered(old):
+            continue
+        if answered(r):
+            skipped.append(key)  # already answered in the new sheet
+            continue
+        if old_sha.get(key) != new_sha.get(key):
+            changed.append(key)
+        r.update({c: old.get(c, "") for c in cols if old.get(c, "").strip() or c in answer_cols})
+        merged.append(key)
+    tmp = new_csv.with_suffix(".csv.tmp")
+    added = [c for r in new_rows for c in r if c not in REVIEW_COLUMNS]
+    fields = [*REVIEW_COLUMNS, *dict.fromkeys(added)]  # columns the reviewer added are kept
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows({c: r.get(c, "") for c in fields} for r in new_rows)
+    tmp.replace(new_csv)
+    answered_old = {k for k, r in old_rows.items() if answered(r)}
+    old_keys = {s["study_key"] for s in old_m["studies"]}
+    result = {
+        "schema": SCHEMA,
+        "merged_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "from_run_id": old_m["run_id"],
+        "from_review_sha256": file_sha256(old_csv),
+        "into_run_id": new_m["run_id"],
+        "merged": sorted(merged),
+        "already_answered": sorted(skipped),
+        "figure_differs": sorted(changed),
+        "answered_but_not_in_new_report": sorted(
+            answered_old - {r.get("study_key") for r in new_rows}
+        ),
+        "not_in_old_report": sorted(set(new_sha) - old_keys),
+    }
+    write_json_atomic(new_csv.parent / "merged_answers.json", result)
+    return result
 
 
 def review_tier(review_csv: Path) -> str:
@@ -1180,8 +1369,50 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="validate a filled-in review.csv (non-expert or expert) and exit",
     )
+    ap.add_argument(
+        "--extra",
+        type=int,
+        default=DEFAULT_EXTRA,
+        help=f"other studies kept besides the requested and flagged ones (default {DEFAULT_EXTRA})",
+    )
+    ap.add_argument(
+        "--all-candidates",
+        action="store_true",
+        help="draw every candidate (the seeded sample + flagged, up to --max-studies)",
+    )
+    ap.add_argument(
+        "--merge-answers",
+        type=Path,
+        default=None,
+        metavar="OLD_REVIEW_CSV",
+        help="copy answers from an earlier review.csv into --into (same studies only) and exit",
+    )
+    ap.add_argument("--into", type=Path, default=None, help="the new review.csv to fill")
+    ap.add_argument(
+        "--old-report",
+        type=Path,
+        default=None,
+        help="the earlier report's folder, if OLD_REVIEW_CSV was saved elsewhere",
+    )
     args = ap.parse_args(argv)
 
+    if args.merge_answers is not None:
+        if args.into is None:
+            ap.error("--merge-answers needs --into <new review.csv>")
+        try:
+            res = merge_answers(args.merge_answers, args.into, args.old_report)
+        except (OSError, ValueError, KeyError) as e:
+            sys.stderr.write(f"answers not merged: {type(e).__name__}: {e}\n")
+            return EXIT_INCOMPLETE
+        sys.stdout.write(
+            f"merged answers for {len(res['merged'])} studies into {args.into}\n"
+            f"  already answered there (left alone): {res['already_answered']}\n"
+            f"  figure differs from the one answered (copied, recorded): {res['figure_differs']}\n"
+            f"  answered before but not in the new report: "
+            f"{len(res['answered_but_not_in_new_report'])}\n"
+            f"  in the new report but not drawn in the old one: {res['not_in_old_report']}\n"
+        )
+        return EXIT_OK
     if args.check_review is not None:
         try:
             return check_any_review(args.check_review)
@@ -1226,6 +1457,7 @@ def main(argv: list[str] | None = None) -> int:
             max_studies=args.max_studies,
             n_slices=args.slices,
             run_id=run_id,
+            n_extra=None if args.all_candidates else args.extra,
         )
     except (TestSetLockedError, ValueError, FileExistsError, FileNotFoundError) as e:
         sys.stderr.write(f"non-expert report refused: {e}\n")
@@ -1237,8 +1469,16 @@ def main(argv: list[str] | None = None) -> int:
         else f"tier 1 flagged: {fl['n_flagged_total']} studies, {fl['n_flagged_in_sample']} in "
         f"this report, {fl['n_flagged_left_out']} not\n"
     )
+    red = manifest["review_sample"]
+    red_line = (
+        ""
+        if red is None
+        else f"review sample: {red['n_targeted']} requested or flagged + {red['n_extra']} others, "
+        f"of {red['n_candidates']} candidates\n"
+    )
     sys.stdout.write(
         f"{len(manifest['studies'])} studies drawn: {manifest['groups']}\n"
+        + red_line
         + tier1_line
         + f"report:  {out / 'index.html'}\nreview:  {out / 'review.csv'}\n"
     )

@@ -140,7 +140,7 @@ def _fill(review: Path, answers: dict[str, dict[str, str]]) -> None:
         r.update(reviewer="tester", reviewed_on="2026-12-20")
         r.update(answers.get(r["study_key"], {}))
     with review.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=ne.REVIEW_COLUMNS)
+        w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ne.REVIEW_COLUMNS)
         w.writeheader()
         w.writerows(rows)
 
@@ -304,3 +304,107 @@ def test_tier1_from_another_preprocessing_version_and_conflicting_options(
     assert ne.main(old) == 2 and not (tmp_path / "out").exists()
     with pytest.raises(SystemExit):
         ne.main([*args, "--no-qc-auto"])
+
+
+def _sel(i: int, group: str) -> expert.Selection:
+    return expert.Selection(DEV[i], group, group, {"study_key": DEV[i]})
+
+
+def test_review_sample_is_targeted_plus_one_per_group_then_random() -> None:
+    groups = ["requested"] + ["auto_flagged"] * 3 + ["truncated"] * 3 + ["partial_dwi"] * 2
+    groups += ["oblique"] + ["other"] * 4
+    cands = [_sel(i, g) for i, g in enumerate(groups)]
+    tier1 = {DEV[i]: ["FILL_IN_GLAND"] for i in range(1, 4)} | {DEV[4]: ["MASK_HOLES"]}
+    got = ne.reduce_to_review(cands, tier1, n_extra=5, seed=3)
+    keys = [s.key for s in got]
+    # targeted: requested and every flagged candidate, whatever its group; candidate order kept
+    assert keys[:5] == [DEV[i] for i in range(5)] and keys == sorted(keys, key=DEV.index)
+    extra = [s for s in got if s.key not in {DEV[i] for i in range(5)}]
+    assert len(extra) == 5
+    assert {s.group for s in extra} == {"truncated", "partial_dwi", "oblique", "other"}
+    # deterministic; the seed changes the draw; always a subset of the candidates
+    assert ne.reduce_to_review(cands, tier1, 5, 3) == got
+    assert (
+        len({tuple(s.key for s in ne.reduce_to_review(cands, tier1, 5, x)) for x in range(10)}) > 1
+    )
+    assert len(ne.reduce_to_review(cands, tier1, 2)) == 5 + 2
+    assert ne.reduce_to_review(cands, tier1, 99) == cands
+    assert [s.key for s in ne.reduce_to_review(cands, None, 0)] == [DEV[0]]
+    with pytest.raises(ValueError):
+        ne.reduce_to_review(cands, tier1, -1)
+
+
+def _draw(archive: dict[str, Path], out: Path, *extra: str) -> dict[str, object]:
+    args = [
+        "--pre-dir", str(archive["pre"]), "--images-dir", str(archive["img"]),
+        "--gland-dir", str(archive["gland"]), "--qc-auto", str(archive["auto"]),
+        "--out-dir", str(out), "--keys", DEV[0], "--slices", "3", *extra,
+    ]  # fmt: skip
+    assert ne.main(args) == 0
+    return dict(json.loads((out / "manifest.json").read_text()))
+
+
+def test_default_report_is_the_review_sample_with_the_usual_files(
+    archive: dict[str, Path], tmp_path: Path
+) -> None:
+    full = _draw(archive, tmp_path / "all", "--all-candidates")
+    assert full["review_sample"] is None
+    assert [s["study_key"] for s in full["studies"]] == [DEV[0], DEV[1]]  # type: ignore[index]
+    m = _draw(archive, tmp_path / "r", "--extra", "0")
+    assert [s["study_key"] for s in m["studies"]] == [DEV[0]]  # type: ignore[index]
+    red = m["review_sample"]
+    assert red["n_candidates"] == 2 and red["n_targeted"] == 1 and red["n_extra"] == 0  # type: ignore[index]
+    assert {p.name for p in (tmp_path / "r").iterdir()} == {
+        "index.html", "manifest.json", "review.csv", "studies"
+    }  # fmt: skip
+    assert "Of the 2 candidates" in (tmp_path / "r" / "index.html").read_text()
+    m1 = _draw(archive, tmp_path / "r1", "--extra", "1")
+    assert [s["study_key"] for s in m1["studies"]] == [DEV[0], DEV[1]]  # type: ignore[index]
+
+
+def test_merge_answers_from_the_earlier_report(archive: dict[str, Path], tmp_path: Path) -> None:
+    _draw(archive, tmp_path / "old", "--all-candidates")
+    _draw(archive, tmp_path / "new", "--extra", "0")
+    old, new = tmp_path / "old" / "review.csv", tmp_path / "new" / "review.csv"
+    _fill(old, {DEV[0]: {"images_complete": "no", "notes": "Q1: ADC blank"}})
+    # the new sheet: reviewer and date filled down and an added column; neither blocks the merge
+    rows = list(csv.DictReader(new.open()))
+    for r in rows:
+        r.update(reviewer="tester", reviewed_on="2026-12-21", my_col="x")
+    with new.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=[*ne.REVIEW_COLUMNS, "my_col"])
+        w.writeheader()
+        w.writerows(rows)
+    assert ne.main(["--merge-answers", str(old), "--into", str(new)]) == 0
+    res = json.loads((tmp_path / "new" / "merged_answers.json").read_text())
+    assert res["merged"] == [DEV[0]] and res["answered_but_not_in_new_report"] == [DEV[1]]
+    assert res["not_in_old_report"] == [] and res["figure_differs"] == []
+    assert next(csv.DictReader(new.open()))["my_col"] == "x"
+    row = next(csv.DictReader(new.open()))
+    assert row["images_complete"] == "no" and row["notes"] == "Q1: ADC blank"
+    assert row["reviewer"] == "tester" and row["image_file"]  # facts kept
+    code, summary = ne.check_review(new)
+    assert summary["complete"] and summary["answered_no"] == [DEV[0]] and code == 1
+    # an answer already in the new sheet is never overwritten
+    _fill(new, {DEV[0]: {"notes": "mine"}})
+    ne.merge_answers(old, new)
+    assert next(csv.DictReader(new.open()))["notes"] == "mine"
+    with pytest.raises(SystemExit):  # argparse error: --into missing
+        ne.main(["--merge-answers", str(old)])
+
+
+def test_notes_name_their_question_when_a_row_has_several_no(
+    archive: dict[str, Path], tmp_path: Path
+) -> None:
+    out = tmp_path / "r"
+    assert ne.main(_args(archive, out)) == 0
+    review = out / "review.csv"
+    two_no = {"images_complete": "no", "sequences_overlay": "no"}
+    _fill(review, {DEV[0]: {**two_no, "notes": "ADC blank and shifted"}})
+    _, summary = ne.check_review(review)
+    assert summary["complete"] and any("Q1, Q5" in w for w in summary["warnings"])
+    _fill(review, {DEV[0]: {**two_no, "notes": "Q1: ADC blank; Q5: shifted left"}})
+    assert ne.check_review(review)[1]["warnings"] == []
+    _fill(review, {DEV[0]: {"images_complete": "no", "notes": "ADC blank"}})
+    assert ne.check_review(review)[1]["warnings"] == []
+    assert "question number" in (out / "index.html").read_text()
