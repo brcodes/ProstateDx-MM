@@ -164,8 +164,8 @@ repository.
 ## Non-expert visual review (`make qc-spotcheck-nonexpert`, tier 2 of ADR-0013)
 For a reviewer who is not a radiologist. Run it after `make qc-auto`.
 `prostatedx.preprocess.spotcheck_nonexpert` draws the expert tool's seeded sample (same rule and
-seed, so both tiers look at the same studies) plus the QC-passed studies tier 1 flagged, most
-flags first, up to 60 studies (`--max-studies`; how many flagged studies the cap left out is in
+seed, so both tiers look at the same studies) plus the QC-passed studies tier 1 flagged, rarest
+flag first (then most flags), up to 60 studies (`--max-studies`; how many flagged studies the cap left out is in
 the manifest, the report and the review summary). It writes under
 `$DATA/qc_review_nonexpert/v<version>/<run_id>/`: `index.html` (self-contained: instructions,
 every question with a drawn yes/no example, the situations met on real data, every figure),
@@ -204,9 +204,15 @@ shape (`outline_one_shape`, `outline_changes_gradually`, `outline_free_of_fluid`
 
 ```bash
 # inside `make shell`
-make qc-spotcheck-nonexpert
+make qc-spotcheck-nonexpert ARGS="--keys 11050_1001070"   # adds the known failed mask
 make qc-spotcheck-nonexpert ARGS="--check-review /data/qc_review_nonexpert/v1.2.0/<run_id>/review.csv"
 ```
+
+`11050_1001070` is the mask the dataset maintainers call completely off. Tier 1 does not flag it
+(ADR-0013, first run), so it is added by key: a known failure in the sample shows whether the
+non-expert questions catch it at all. It is listed in the report as `requested`, so the
+reviewer knows it was added on purpose; record what the questions show, as for any other
+study.
 
 The check writes `review_summary.json` and exits 0 when the review is complete without a
 pipeline finding, 1 when findings are recorded (a pipeline finding, a failed automated grid

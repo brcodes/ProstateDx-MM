@@ -29,31 +29,36 @@ def _qc_rows(n: int) -> list[dict[str, str]]:
     return [{"study_key": DEV[i], "passed": "True", "warnings": ""} for i in range(n)]
 
 
-def test_sample_is_the_seeded_one_plus_most_flagged_up_to_the_cap() -> None:
-    rows = _qc_rows(10)
-    rows.append({"study_key": DEV[6], "passed": "False", "warnings": ""})  # stale tier 1 row
-    rows = [r for r in rows if not (r["study_key"] == DEV[6] and r["passed"] == "True")]
+def test_sample_is_the_seeded_one_plus_rarest_flag_first_up_to_the_cap() -> None:
+    rows = _qc_rows(12)
+    rows[6] = {"study_key": DEV[6], "passed": "False", "warnings": ""}  # stale tier 1 row
+    edge, fill, adc = "MASK_TOUCHES_VOLUME_EDGE", "FILL_IN_GLAND", "GLAND_ADC_IMPLAUSIBLE"
     tier1 = {
-        DEV[2]: ["MASK_HOLES"],
-        DEV[3]: ["MASK_HOLES", "DWI_SHIFT"],
+        DEV[2]: [edge],
+        DEV[3]: [edge, fill],
         DEV[4]: [],
-        DEV[5]: ["FLUID_IN_MASK"],
+        DEV[5]: [adc],
+        DEV[7]: [edge],
+        DEV[8]: [edge],
         DEV[6]: ["MASK_EMPTY"] * 4,  # in the table but QC-failed: never added
         DEV[50]: ["MASK_EMPTY"] * 3,  # not a QC-passed row of this table: never added
     }
     base = expert.select_sample(rows, RULE)
     assert len(base) == 1
-    got, counts = ne.select_nonexpert(rows, tier1, RULE, max_studies=3)
-    assert DEV[6] not in {s.key for s in got}
-    assert counts["n_flagged_total"] == 3
-    assert counts["n_flagged_in_sample"] + counts["n_flagged_left_out"] == 3
-    assert counts["n_flagged_left_out"] == 3 - len({s.key for s in got} & {DEV[2], DEV[3], DEV[5]})
-    assert [s.key for s in got[:1]] == [s.key for s in base]  # same studies as the expert tool
+    # common edge contact (4 studies) comes after the rare flags (1 study each); among equals,
+    # more flags first, then the study key
+    order = [k for k in (DEV[3], DEV[5], DEV[2], DEV[7], DEV[8]) if k != base[0].key]
+    got, counts = ne.select_nonexpert(rows, tier1, RULE, max_studies=4)
     added = [s for s in got if s.group == "auto_flagged"]
-    want = [k for k in (DEV[3], DEV[2], DEV[5]) if k != base[0].key][:2]
-    assert [s.key for s in added] == want and len(got) == 3
-    assert "MASK_HOLES" in added[0].reason
-    assert got == ne.select_nonexpert(rows, tier1, RULE, max_studies=3)[0]  # deterministic
+    assert [s.key for s in added] == order[:3] and len(got) == 4
+    assert [s.key for s in got[:1]] == [s.key for s in base]  # same studies as the expert tool
+    assert DEV[6] not in {s.key for s in got} and DEV[50] not in {s.key for s in got}
+    assert counts["n_flagged_total"] == 5
+    drawn = {s.key for s in got} & {DEV[2], DEV[3], DEV[5], DEV[7], DEV[8]}
+    assert counts["n_flagged_in_sample"] == len(drawn)
+    assert counts["n_flagged_left_out"] == 5 - len(drawn)
+    assert "FILL_IN_GLAND" in added[0].reason or base[0].key == DEV[3]
+    assert got == ne.select_nonexpert(rows, tier1, RULE, max_studies=4)[0]  # deterministic
     assert ne.select_nonexpert(rows, None, RULE)[0] == base
     assert len(ne.select_nonexpert(rows, tier1, RULE, max_studies=0)[0]) == 1  # sample is kept
     with pytest.raises(TestSetLockedError):
@@ -63,12 +68,12 @@ def test_sample_is_the_seeded_one_plus_most_flagged_up_to_the_cap() -> None:
 def test_tier1_table_drops_non_dev_rows_and_flags_read_in_plain_words(tmp_path: Path) -> None:
     p = tmp_path / "qc_auto.csv"
     p.write_text(
-        f"study_key,n_flags,flags\n{DEV[0]},2,MASK_HOLES;OUTLIER:volume_ml\n{DEV[1]},0,\n"
+        f"study_key,n_flags,flags\n{DEV[0]},2,MASK_HOLES;FILL_IN_GLAND\n{DEV[1]},0,\n"
         f"{LOCKED_KEY},1,MASK_EMPTY\n"
     )
-    assert ne.read_tier1(p) == {DEV[0]: ["MASK_HOLES", "OUTLIER:volume_ml"], DEV[1]: []}
+    assert ne.read_tier1(p) == {DEV[0]: ["MASK_HOLES", "FILL_IN_GLAND"], DEV[1]: []}
     assert ne.flag_words("MASK_HOLES") == autoqc.FLAG_HELP["MASK_HOLES"]
-    assert "volume_ml" in ne.flag_words("OUTLIER:volume_ml")
+    assert ne.flag_words("NOT_A_FLAG") == "NOT_A_FLAG"  # unknown codes are shown as they are
 
 
 def test_checkerboard_slice_order_and_detail_slices() -> None:
