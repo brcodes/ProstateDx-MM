@@ -71,7 +71,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   checks (v2.0.0), the rest is measured and described, not flagged; tier 2
   `make qc-spotcheck-nonexpert` built (synthetic-tested; `qc-spotcheck` renamed
   `qc-spotcheck-expert`; seven yes/no/unsure questions, crop-box overview, checkerboard, area
-  and fluid share per slice; official review = requested + flagged + 7 others by a fixed rule, ADR-0013 amendment 2, 21 Dec); tier 3 (expert review) not performed, B is not a radiologist,
+  and fluid share per slice; review sample = requested + flagged + 7 others by a fixed rule, ADR-0013 amendment 2, 21 Dec); tier 3 (expert review) not performed, B is not a radiologist,
   recorded in the model card and hazard table H3. Open:
   B's tier 2 review. Full `make qc-auto` run (v2.0.0, 20 Dec, code `149aabd`, `$DATA/qc_auto/v1.2.0/summary.json`): 1,203 measured, 0 not measured, 122 flagged (edge contact 101, fill 28, ADC range 13, volume vs report 5, volume 1). **The known bad mask `11050_1001070` is not flagged** (well-formed, normal volume, wrong shape): recorded as a tier 1 limitation, no threshold tuned (ADR-0013).
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
