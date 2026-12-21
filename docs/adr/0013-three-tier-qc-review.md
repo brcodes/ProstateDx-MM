@@ -311,6 +311,39 @@ well-formed mask of the wrong shape or in the wrong place. The study stays in th
 in this way gives a wrong crop centre, gland target and PSAD for that study; the model card
 (§9) and hazard H3 already state that the masks are not radiologist-verified.
 
+## Amendment 2 (21 Dec 2026): the official review is a fixed subset; notes name their question
+
+**Context.** The default tier 2 report (up to 60 studies, 7 questions each) is long for one
+reviewer. B asked for an official review of the targeted studies plus 7 others, on the report
+already drawn, without redrawing it.
+
+**Decision.** `ARGS="--review-subset <report folder>"` writes the official subset next to a
+drawn report, from its `manifest.json` alone (`spotcheck_nonexpert.choose_review_subset`):
+
+- **Targeted:** every study requested by key or flagged by tier 1, whatever group drew it.
+- **7 extra** (`--subset-extra`) from the other studies: first one from each expert-sample group
+  present (truncated, partial DWI, oblique, other), so each warning type is seen, then the rest
+  at random; `numpy.random.default_rng([20261221, i])` over sorted keys.
+- The rule was committed before the subset of any real report was computed. It reads only
+  groups, flags and keys (label-blind), and it is deterministic: the check recomputes it and
+  refuses a subset file that does not follow it or was made for another manifest.
+
+It writes `review_subset.json`, `review_subset.csv` (the subset's rows) and `index_subset.html`
+(the subset's figures). The check then needs answers for the subset only: a study outside it
+that is left blank is listed as `not_reviewed`. The figures, the sample and the outcome rules
+are unchanged.
+
+**Notes.** `review.csv` has one `notes` column for all seven questions. A `no` still needs a
+note. On `unsure` a note helps the expert, and on `yes` none is needed. Each part starts with
+its question number (`Q4: outline jumps at slice 12; Q6: ...`). When a row has two or more
+`no` and the note does not name each, the check warns; the warning does not make the review
+incomplete.
+
+**Alternatives.** Choosing the 7 by eye (not pre-stated). Redrawing a smaller report with
+`--max-studies 40` (that changes which flagged studies are drawn, because the seeded sample is
+never dropped, and B has already opened the drawn one). One notes column per question
+(seven more columns in a spreadsheet that is already wide).
+
 ## Sources
 
 - Montagne S, et al. Challenge of prostate MRI segmentation on T2-weighted images:

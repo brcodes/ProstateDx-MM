@@ -21,6 +21,8 @@ label-blind (images, whole-gland mask, sidecar, and the tier 1 table and per-stu
 marksheet, label or lesion annotation), outputs outside the repository. Outputs under
 ``$PROSTATEDX_DATA/qc_review_nonexpert/v<version>/<run_id>/``: ``index.html``
 (self-contained), ``studies/<key>.png``, ``review.csv``, ``manifest.json``.
+``--review-subset <folder>`` writes the official subset of a drawn report (every requested or
+flagged study plus 7 others, fixed rule, ADR-0013 amendment 2; nothing is redrawn).
 ``--check-review <review.csv>`` validates a filled review and writes ``review_summary.json``.
 """
 
@@ -31,6 +33,7 @@ import base64
 import csv
 import io
 import json
+import re
 import secrets
 import sys
 import textwrap
@@ -209,6 +212,20 @@ SHAPE_QUESTIONS = frozenset(
 )
 NO_TIER1 = "tier 1 not used"
 NOT_MEASURED = "not measured by tier 1"
+#: Official review subset (ADR-0013 amendment 2): every targeted study of a report (requested
+#: by key, or flagged by tier 1, whatever group drew it) plus ``SUBSET_EXTRA`` studies from the
+#: rest, drawn by :func:`choose_review_subset` with ``SUBSET_SEED``. Fixed before any review.
+SUBSET_EXTRA = 7
+SUBSET_SEED = 20261221
+SUBSET_JSON = "review_subset.json"
+SUBSET_CSV = "review_subset.csv"
+SUBSET_HTML = "index_subset.html"
+#: The expert sample's groups, in the order the subset takes one study from each.
+SEEDED_GROUPS = ("truncated", "partial_dwi", "oblique", "other")
+NOTE_RULE = (
+    "There is one notes column for all questions: start each part with its question number, "
+    "for example 'Q4: outline jumps at slice 12; Q6: bright blob top left'."
+)
 HEADER_WRAP = 150  # characters per header line at the figure's width
 
 
@@ -713,9 +730,17 @@ def review_row(
     return row
 
 
-def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[str, str]]) -> None:
+def write_html(
+    path: Path,
+    manifest: Mapping[str, Any],
+    rows: Sequence[Mapping[str, str]],
+    review_file: str = "review.csv",
+    subset: Mapping[str, Any] | None = None,
+) -> None:
     """Self-contained report: instructions, the questions with drawn examples, every figure.
-    Static: no scripts, no external resources, figures embedded as data URIs."""
+    Static: no scripts, no external resources, figures embedded as data URIs. With ``subset``
+    (from :func:`choose_review_subset`) the page shows only the official subset's ``rows`` and
+    says how they were chosen."""
     folder = path.parent
     examples = example_pngs()
     q_rows = "".join(
@@ -751,11 +776,12 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         "Prostate158 are locked and never drawn). Label-blind: no csPCa label or lesion "
         "annotation is read or shown. Contains derived image data: do not commit or share.</div>",
         "<h2>How to answer</h2>",
-        "<ol><li>Open <code>review.csv</code> (in this folder) in a spreadsheet.</li>"
+        f"<ol><li>Open <code>{_e(review_file)}</code> (in this folder) in a spreadsheet.</li>"
         "<li>For every study below, answer each question with <code>yes</code>, <code>no</code> "
         "or <code>unsure</code>. <code>unsure</code> is a proper answer: it sends the study to "
         "an expert. When in doubt, answer <code>unsure</code>.</li>"
-        "<li>A <code>no</code> needs a short note saying what you saw.</li>"
+        "<li>A <code>no</code> needs a short note saying what you saw; on <code>unsure</code> "
+        f"a note helps the expert; on <code>yes</code> none is needed. {_e(NOTE_RULE)}</li>"
         "<li>Fill in <code>reviewer</code> and <code>reviewed_on</code> (YYYY-MM-DD) on every "
         "row, save as CSV, then run the check command at the end of this page.</li></ol>",
         "<table><tr><th>#</th><th>Column</th><th>Question (yes = fine)</th>"
@@ -774,6 +800,15 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         f"{_e(manifest['rule']['n_oblique'])} oblique, {_e(manifest['rule']['n_other'])} other), "
         "plus requested keys, then the studies tier 1 flagged, rarest flag first (then most flags, "
         f"then study key). {tier1_note}</p>",
+        *(
+            [
+                f"<p class='small'><b>Official subset.</b> This page shows {len(rows)} of the "
+                f"report's {_e(subset['n_report'])} studies: {_e(subset['rule'])} The other "
+                f"{_e(len(subset['not_reviewed']))} studies are not reviewed.</p>"
+            ]
+            if subset
+            else []
+        ),
         "<h2>Studies</h2><table><tr><th>#</th><th>Study</th><th>Group</th>"
         "<th>Tier 1 flags</th><th>Automated grid checks</th></tr>",
     ]
@@ -816,7 +851,8 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         "<h2>When you are done</h2>",
         "<p>From the repository folder on the host (not inside <code>make shell</code>):</p>",
         '<pre><code>make qc-spotcheck-nonexpert ARGS="--check-review '
-        f'{_e(manifest["container_review_path"])}"</code></pre>',
+        f'{_e(str(Path(manifest["container_review_path"]).with_name(review_file)))}"'
+        "</code></pre>",
         "</body></html>\n",
     ]
     path.write_text("".join(parts), encoding="utf-8")
@@ -965,6 +1001,114 @@ def run_nonexpert(
     return manifest
 
 
+# --------------------------------------------------------------------------- official subset
+
+
+def _targeted(study: Mapping[str, Any]) -> bool:
+    return study["group"] == "requested" or bool(study.get("tier1_flags"))
+
+
+def choose_review_subset(
+    manifest: Mapping[str, Any], n_extra: int = SUBSET_EXTRA, seed: int = SUBSET_SEED
+) -> dict[str, Any]:
+    """The official subset of a drawn report (ADR-0013 amendment 2), label-blind.
+
+    Targeted = every study requested by key or flagged by tier 1, whatever group drew it.
+    Extra = ``n_extra`` of the other drawn studies: first one from each expert-sample group
+    present (``SEEDED_GROUPS`` order, then any other group by name), each by
+    ``numpy.random.default_rng([seed, i])`` over that group's sorted keys (``i`` = position
+    in that order); then the rest without replacement by ``default_rng([seed, n_groups])``
+    over the sorted keys left. Uses only the manifest's groups, flags and keys, so it is
+    deterministic for a given report and can be rerun to verify. Returns study keys in
+    manifest order.
+    """
+    if n_extra < 0:
+        raise ValueError("n_extra must be >= 0")
+    studies = list(manifest["studies"])
+    targeted = [s["study_key"] for s in studies if _targeted(s)]
+    rest = [s for s in studies if not _targeted(s)]
+    groups = [g for g in SEEDED_GROUPS if any(s["group"] == g for s in rest)]
+    groups += sorted({s["group"] for s in rest} - set(groups))
+    extra: list[str] = []
+    for i, g in enumerate(groups):
+        if len(extra) >= n_extra:
+            break
+        keys = sorted(s["study_key"] for s in rest if s["group"] == g)
+        rng = np.random.default_rng([seed, i])
+        extra.append(str(rng.choice(np.asarray(keys))))
+    pool = sorted({s["study_key"] for s in rest} - set(extra))
+    k = min(n_extra - len(extra), len(pool))
+    if k > 0:
+        rng = np.random.default_rng([seed, len(groups)])
+        extra += [str(x) for x in rng.choice(np.asarray(pool), size=k, replace=False)]
+    chosen = set(targeted) | set(extra)
+    group_of = {s["study_key"]: s["group"] for s in studies}
+    return {
+        "schema": SCHEMA,
+        "tier": TIER,
+        "run_id": manifest["run_id"],
+        "rule": (
+            "every study requested by key or flagged by tier 1, plus "
+            f"{n_extra} of the others: one at random from each sample group, then the rest at "
+            f"random (seed {seed}), fixed before any review."
+        ),
+        "n_extra": n_extra,
+        "seed": seed,
+        "n_report": len(studies),
+        "targeted": targeted,
+        "extra": [k_ for k_ in (s["study_key"] for s in studies) if k_ in set(extra)],
+        "extra_groups": {k_: group_of[k_] for k_ in extra},
+        "official": [s["study_key"] for s in studies if s["study_key"] in chosen],
+        "not_reviewed": [s["study_key"] for s in studies if s["study_key"] not in chosen],
+    }
+
+
+def write_review_subset(
+    folder: Path, n_extra: int = SUBSET_EXTRA, seed: int = SUBSET_SEED
+) -> dict[str, Any]:
+    """Write the official subset next to a drawn report: ``review_subset.json``,
+    ``review_subset.csv`` (the subset's rows of ``review.csv``, as they stand) and
+    ``index_subset.html``. Nothing is redrawn; figures are reused by their sha256.
+
+    Refuses when a subset with another rule already exists, and never overwrites
+    ``review_subset.csv`` (it may hold answers). Returns the subset.
+    """
+    manifest_path = folder / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    if manifest.get("tier") != TIER:
+        raise ValueError("this manifest is not from the non-expert report")
+    require_dev_keys([s["study_key"] for s in manifest["studies"]])
+    subset = choose_review_subset(manifest, n_extra, seed)
+    subset["manifest_sha256"] = file_sha256(manifest_path)
+    target = folder / SUBSET_JSON
+    if target.exists():
+        old = json.loads(target.read_text())
+        same = all(old.get(k) == subset[k] for k in ("official", "manifest_sha256", "seed"))
+        if not same:
+            raise FileExistsError(
+                f"{target} already holds another subset; the official subset is chosen once"
+            )
+        subset = old
+    else:
+        subset["created_utc"] = datetime.now(UTC).isoformat(timespec="seconds")
+        write_json_atomic(target, subset)
+    official = set(subset["official"])
+    by_key = {r["study_key"]: r for r in read_review_csv(folder / "review.csv")}
+    rows = [
+        {c: by_key[k].get(c, "") for c in REVIEW_COLUMNS} for k in subset["official"] if k in by_key
+    ]
+    out_csv = folder / SUBSET_CSV
+    if not out_csv.exists():
+        with out_csv.open("w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=REVIEW_COLUMNS)
+            w.writeheader()
+            w.writerows(rows)
+    sub_manifest = dict(manifest)
+    sub_manifest["studies"] = [s for s in manifest["studies"] if s["study_key"] in official]
+    write_html(folder / SUBSET_HTML, sub_manifest, rows, SUBSET_CSV, subset)
+    return subset
+
+
 # --------------------------------------------------------------------------- review check
 
 
@@ -991,6 +1135,12 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     complete without a pipeline finding, 1 = complete with findings recorded (a pipeline
     finding, a failed automated grid check or a study that was not drawn), 2 = incomplete or
     inconsistent.
+
+    When the folder holds ``review_subset.json`` (:func:`write_review_subset`), only the official
+    subset must be answered: a study outside it that is absent or left blank is listed as
+    ``not_reviewed``; one that is filled in is checked like the others. A row with two or more
+    ``no`` whose note does not name each of them (``Q4`` or the column name) gets a warning,
+    which does not make the review incomplete.
     """
     folder = review_csv.parent
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -1001,9 +1151,32 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     names = [q["name"] for q in manifest.get("questions", [])] or list(QUESTION_NAMES)
     rows = read_review_csv(review_csv)
     problems: list[str] = []
+    warnings: list[str] = []
+    subset = None
+    if (folder / SUBSET_JSON).exists():
+        subset = json.loads((folder / SUBSET_JSON).read_text())
+        if subset.get("manifest_sha256") != file_sha256(folder / "manifest.json"):
+            problems.append(f"{SUBSET_JSON} was made for another manifest.json")
+        if (
+            subset["official"]
+            != choose_review_subset(manifest, int(subset["n_extra"]), int(subset["seed"]))[
+                "official"
+            ]
+        ):
+            problems.append(f"{SUBSET_JSON} does not follow its own rule")
+    official = set(subset["official"]) if subset else set(expected)
+    review_cols = (*names, "notes", "reviewer", "reviewed_on")
+    blank = {
+        r.get("study_key", "") for r in rows if not any(r.get(c, "").strip() for c in review_cols)
+    }
+    not_reviewed = {
+        k
+        for k in set(expected) - official
+        if k in blank or k not in {r.get("study_key") for r in rows}
+    }
     seen = Counter(r.get("study_key", "") for r in rows)
     for label, keys in (
-        ("missing from the review", sorted(set(expected) - set(seen))),
+        ("missing from the review", sorted(official - set(seen))),
         ("not in manifest.json", sorted(set(seen) - set(expected))),
         ("listed more than once", sorted(k for k, n in seen.items() if n > 1)),
     ):
@@ -1017,7 +1190,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     counts: dict[str, Counter[str]] = {name: Counter() for name in names}
     for r in rows:
         key = r.get("study_key", "")
-        if key not in expected:
+        if key not in expected or key in not_reviewed:
             continue
         vals = {name: _answer(r.get(name, "")) for name in names}
         for name, v in vals.items():
@@ -1039,8 +1212,20 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
             )
         if "no" in vals.values():
             said_no.add(key)
-            if not r.get("notes", ""):
+            note = r.get("notes", "")
+            if not note:
                 problems.append(f"{key}: a 'no' needs a note")
+            no_qs = [(i, n) for i, n in enumerate(names, 1) if vals[n] == "no"]
+            unnamed = [
+                f"Q{i}"
+                for i, n in no_qs
+                if not re.search(rf"\bq{i}\b", note, re.I) and n not in note.lower()
+            ]
+            if note and len(no_qs) > 1 and unnamed:
+                warnings.append(
+                    f"{key}: the note does not say which part is about {', '.join(unnamed)} "
+                    "(start each part with its question number, e.g. 'Q4: ...')"
+                )
         known = set(expected[key].get("warnings", [])) | set(expected[key].get("tier1_flags") or [])
         for name, v in vals.items():
             if v != "no":
@@ -1069,6 +1254,12 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "review_sha256": file_sha256(review_csv),
         "manifest_sha256": file_sha256(folder / "manifest.json"),
         "n_studies": len(expected),
+        "subset": None
+        if subset is None
+        else {k: subset[k] for k in ("rule", "n_extra", "seed", "extra", "manifest_sha256")},
+        "n_official": len(official),
+        "n_not_reviewed": len(not_reviewed),
+        "not_reviewed": sorted(not_reviewed),
         "complete": complete,
         "n_all_yes": len(all_yes),
         "n_no": len(said_no),
@@ -1087,6 +1278,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "expert_review": "not performed",
         "not_established": NOT_ESTABLISHED,
         "problems": problems,
+        "warnings": warnings,
     }
     write_json_atomic(folder / "review_summary.json", summary)
     any_failed = bool(findings or auto_failed or not_drawn)
@@ -1098,8 +1290,15 @@ def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
     """Write the outcome of :func:`check_review` to stdout."""
     for p in summary["problems"]:
         sys.stdout.write(f"PROBLEM  {p}\n")
+    for w in summary.get("warnings", []):
+        sys.stdout.write(f"WARNING  {w}\n")
+    scope = (
+        f" (official subset: {summary['n_official']}; not reviewed: {summary['n_not_reviewed']})"
+        if summary.get("subset")
+        else ""
+    )
     sys.stdout.write(
-        f"{summary['n_studies']} studies, complete: {summary['complete']}\n"
+        f"{summary['n_studies']} studies{scope}, complete: {summary['complete']}\n"
         f"  all yes:        {summary['n_all_yes']}\n"
         f"  needs expert:   {summary['n_needs_expert']} {summary['needs_expert']}\n"
         f"  answered no:    {summary['n_no']} {summary['answered_no']}\n"
@@ -1180,8 +1379,43 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="validate a filled-in review.csv (non-expert or expert) and exit",
     )
+    ap.add_argument(
+        "--review-subset",
+        type=Path,
+        default=None,
+        help="write the official subset (targeted + --subset-extra others) of a drawn report "
+        "folder (or its review.csv) and exit; nothing is redrawn",
+    )
+    ap.add_argument(
+        "--subset-extra",
+        type=int,
+        default=SUBSET_EXTRA,
+        help=f"studies added to the targeted ones (default {SUBSET_EXTRA})",
+    )
     args = ap.parse_args(argv)
 
+    if args.review_subset is not None:
+        folder = args.review_subset
+        folder = folder.parent if folder.suffix == ".csv" else folder
+        try:
+            sub = write_review_subset(folder, args.subset_extra)
+        except (OSError, ValueError, KeyError) as e:
+            sys.stderr.write(f"subset not written: {type(e).__name__}: {e}\n")
+            return EXIT_INCOMPLETE
+        manifest = json.loads((folder / "manifest.json").read_text())
+        sys.stdout.write(
+            f"official subset: {len(sub['official'])} of {sub['n_report']} studies "
+            f"({len(sub['targeted'])} targeted + {len(sub['extra'])} extra); "
+            f"{len(sub['not_reviewed'])} not reviewed\n"
+        )
+        for k in sub["extra"]:
+            sys.stdout.write(f"  extra  {k}  [{sub['extra_groups'][k]}]\n")
+        review_path = Path(manifest["container_review_path"]).with_name(SUBSET_CSV)
+        sys.stdout.write(
+            f"page:    {folder / SUBSET_HTML}\nreview:  {folder / SUBSET_CSV}\n"
+            f'check:   make qc-spotcheck-nonexpert ARGS="--check-review {review_path}"\n'
+        )
+        return EXIT_OK
     if args.check_review is not None:
         try:
             return check_any_review(args.check_review)

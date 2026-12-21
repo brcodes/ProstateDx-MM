@@ -304,3 +304,102 @@ def test_tier1_from_another_preprocessing_version_and_conflicting_options(
     assert ne.main(old) == 2 and not (tmp_path / "out").exists()
     with pytest.raises(SystemExit):
         ne.main([*args, "--no-qc-auto"])
+
+
+def _manifest(groups: list[tuple[str, list[str]]]) -> dict[str, object]:
+    studies = [
+        {"study_key": DEV[i], "group": g, "tier1_flags": flags}
+        for i, (g, flags) in enumerate(groups)
+    ]
+    return {"run_id": "r", "studies": studies}
+
+
+def test_official_subset_is_targeted_plus_one_per_group_then_random() -> None:
+    groups = [("requested", [])] + [("auto_flagged", ["FILL_IN_GLAND"])] * 3
+    groups += [("truncated", ["MASK_HOLES"])] + [("truncated", [])] * 2
+    groups += [("partial_dwi", [])] * 2 + [("oblique", [])] + [("other", [])] * 4
+    m = _manifest(groups)
+    sub = ne.choose_review_subset(m, n_extra=5, seed=3)
+    # targeted: requested, every flagged study whatever its group
+    assert sub["targeted"] == [DEV[i] for i in range(5)]
+    assert len(sub["extra"]) == 5 and not set(sub["extra"]) & set(sub["targeted"])
+    # one from each sample group first, so every group is represented
+    assert set(sub["extra_groups"].values()) == {"truncated", "partial_dwi", "oblique", "other"}
+    assert sorted(sub["official"] + sub["not_reviewed"]) == sorted(DEV[: len(groups)])
+    assert len(sub["official"]) == 10 and len(sub["not_reviewed"]) == len(groups) - 10
+    # deterministic, and a different seed can give a different draw
+    assert ne.choose_review_subset(m, n_extra=5, seed=3) == sub
+    draws = {tuple(ne.choose_review_subset(m, 5, s)["extra"]) for s in range(10)}
+    assert len(draws) > 1
+    # fewer groups than extra slots, and more slots than studies left
+    assert len(ne.choose_review_subset(m, n_extra=2)["extra"]) == 2
+    assert ne.choose_review_subset(m, n_extra=99)["not_reviewed"] == []
+    with pytest.raises(ValueError):
+        ne.choose_review_subset(m, n_extra=-1)
+
+
+def test_subset_on_a_drawn_report_and_the_check_skips_the_rest(
+    archive: dict[str, Path], tmp_path: Path
+) -> None:
+    out = tmp_path / "r"
+    assert ne.main(_args(archive, out)) == 0
+    m = json.loads((out / "manifest.json").read_text())
+    m["studies"][1]["group"] = "other"  # make DEV[1] a non-targeted, seeded study
+    (out / "manifest.json").write_text(json.dumps(m))
+    assert ne.main(["--review-subset", str(out / "review.csv"), "--subset-extra", "0"]) == 0
+    sub = json.loads((out / ne.SUBSET_JSON).read_text())
+    assert sub["official"] == [DEV[0]] and sub["not_reviewed"] == [DEV[1]]
+    page = (out / ne.SUBSET_HTML).read_text()
+    assert "Official subset" in page and ne.SUBSET_CSV in page
+    assert page.count("data:image/png;base64,") == 7 + 1
+    # the subset sheet: one row; filled, the check passes and lists the rest as not reviewed
+    sheet = out / ne.SUBSET_CSV
+    assert [r["study_key"] for r in csv.DictReader(sheet.open())] == [DEV[0]]
+    _fill(sheet, {})
+    code, summary = ne.check_review(sheet)
+    assert code == 0 and summary["not_reviewed"] == [DEV[1]] and summary["n_official"] == 1
+    # the full sheet works too: a blank row outside the subset is not reviewed ...
+    full = out / "review.csv"
+    _fill(full, {})
+    rows = list(csv.DictReader(full.open()))
+    for c in (*ne.QUESTION_NAMES, "reviewer", "reviewed_on"):
+        rows[1][c] = ""
+    with full.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=ne.REVIEW_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+    code, summary = ne.check_review(full)
+    assert code == 0 and summary["not_reviewed"] == [DEV[1]]
+    # ... but a blank row inside the subset is still incomplete
+    _fill(sheet, {DEV[0]: {"images_complete": ""}})
+    assert ne.check_review(sheet)[0] == 2
+    # rerunning is a no-op, never overwrites the sheet; another rule is refused
+    _fill(sheet, {})
+    before = sheet.read_bytes()
+    assert ne.main(["--review-subset", str(out), "--subset-extra", "0"]) == 0
+    assert sheet.read_bytes() == before
+    assert ne.main(["--review-subset", str(out), "--subset-extra", "1"]) == 2
+    # a manifest changed after the subset was chosen invalidates the check
+    m["created_utc"] = "changed"
+    (out / "manifest.json").write_text(json.dumps(m))
+    code, summary = ne.check_review(sheet)
+    assert code == 2 and any("another manifest" in p for p in summary["problems"])
+
+
+def test_notes_name_their_question_when_a_row_has_several_no(
+    archive: dict[str, Path], tmp_path: Path
+) -> None:
+    out = tmp_path / "r"
+    assert ne.main(_args(archive, out)) == 0
+    review = out / "review.csv"
+    two_no = {"images_complete": "no", "sequences_overlay": "no"}
+    _fill(review, {DEV[0]: {**two_no, "notes": "ADC blank and shifted"}})
+    _, summary = ne.check_review(review)
+    assert summary["complete"] and any("Q1, Q5" in w for w in summary["warnings"])
+    _fill(review, {DEV[0]: {**two_no, "notes": "Q1: ADC blank; Q5: shifted left"}})
+    _, summary = ne.check_review(review)
+    assert summary["warnings"] == []
+    # one no needs no prefix
+    _fill(review, {DEV[0]: {"images_complete": "no", "notes": "ADC blank"}})
+    assert ne.check_review(review)[1]["warnings"] == []
+    assert "question number" in (out / "index.html").read_text()
