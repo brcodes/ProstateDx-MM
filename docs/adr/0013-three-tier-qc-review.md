@@ -384,8 +384,9 @@ requires a note on a `fail` either.
 - **What is lost:** without a note, a later expert gets the study and the question, not the
   slice or what was seen. `review_summary.json` lists those rows under
   `answered_no_without_note`.
-- **What is kept:** every answer, the sorting of each `no`, and the exit codes. Reports and
-  sheets already drawn stay valid.
+- **What is kept:** every answer, the sorting of each `no`, and the meaning of the exit codes (a
+  `no` without a note no longer makes the review incomplete). The question-number warning now
+  appears only when a note names none of its row's `no` answers. Reports and sheets already drawn stay valid.
 - **How blanks were filled:** B works one column at a time and types only the exceptions. Blanks
   become `yes` only in columns B says are finished (Q1 and Q2 so far). The check itself never
   reads a blank as `yes`.

@@ -1095,7 +1095,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     finding, a failed automated grid check or a study that was not drawn), 2 = incomplete or
     inconsistent.
 
-    A row with two or more ``no`` whose note does not name each of them (``Q4`` or the column
+    A row with two or more ``no`` whose note names none of them (``Q4`` or the column
     name) gets a warning, which does not make the review incomplete.
     """
     folder = review_csv.parent
@@ -1156,7 +1156,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
                 for i, n in no_qs
                 if not re.search(rf"\bq{i}\b", note, re.I) and n not in note.lower()
             ]
-            if note and len(no_qs) > 1 and unnamed:
+            if note and len(no_qs) > 1 and len(unnamed) == len(no_qs):
                 warnings.append(
                     f"{key}: the note does not say which part is about {', '.join(unnamed)} "
                     "(start each part with its question number, e.g. 'Q4: ...')"

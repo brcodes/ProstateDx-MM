@@ -405,8 +405,9 @@ def test_notes_name_their_question_when_a_row_has_several_no(
     _fill(review, {DEV[0]: {**two_no, "notes": "ADC blank and shifted"}})
     _, summary = ne.check_review(review)
     assert summary["complete"] and any("Q1, Q5" in w for w in summary["warnings"])
-    _fill(review, {DEV[0]: {**two_no, "notes": "Q1: ADC blank; Q5: shifted left"}})
-    assert ne.check_review(review)[1]["warnings"] == []
+    for note in ("Q1: ADC blank; Q5: shifted left", "Q1: ADC blank", ""):  # notes are optional
+        _fill(review, {DEV[0]: {**two_no, "notes": note}})
+        assert ne.check_review(review)[1]["warnings"] == []
     _fill(review, {DEV[0]: {"images_complete": "no", "notes": "ADC blank"}})
     assert ne.check_review(review)[1]["warnings"] == []
     assert "question number" in (out / "index.html").read_text()
