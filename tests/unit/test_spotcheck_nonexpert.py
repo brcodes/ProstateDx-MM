@@ -48,19 +48,44 @@ def test_sample_is_the_seeded_one_plus_rarest_flag_first_up_to_the_cap() -> None
     tier1 = {k: list(dict.fromkeys(v)) for k, v in tier1.items()}
     # holes: 3 studies, edge: 4, adc: 1. Rarest flag first, then more flags, then key.
     want = [DEV[5], DEV[2], DEV[3], DEV[9], DEV[7], DEV[8]]
-    got, counts = ne.select_nonexpert(rows, tier1, rule, max_studies=10)
+    got, counts, targeted = ne.select_nonexpert(rows, tier1, rule, max_studies=10, n_extra=0)
     assert [s.key for s in got] == want and {s.group for s in got} == {"auto_flagged"}
-    assert "GLAND_ADC_IMPLAUSIBLE" in got[0].reason
-    capped, counts = ne.select_nonexpert(rows, tier1, rule, max_studies=2)
-    assert [s.key for s in capped] == want[:2]
+    assert targeted == frozenset(want) and "GLAND_ADC_IMPLAUSIBLE" in got[0].reason
+    capped, counts, targeted = ne.select_nonexpert(rows, tier1, rule, max_studies=2, n_extra=0)
+    assert [s.key for s in capped] == want[:2] and targeted == frozenset(want[:2])
     assert counts == {"n_flagged_total": 6, "n_flagged_in_sample": 2, "n_flagged_left_out": 4}
-    assert capped == ne.select_nonexpert(rows, tier1, rule, max_studies=2)[0]  # deterministic
-    # the seeded sample comes first and is never dropped
+    assert capped == ne.select_nonexpert(rows, tier1, rule, max_studies=2, n_extra=0)[0]
+    # places kept for unflagged studies come off the flagged places; a requested key takes one
+    assert len(ne.select_nonexpert(rows, tier1, rule, max_studies=10, n_extra=7)[2]) == 3
+    req, _, targeted = ne.select_nonexpert(
+        rows, tier1, rule, explicit_keys=[DEV[7]], max_studies=3, n_extra=0
+    )
+    assert [s.key for s in req] == [DEV[7], DEV[5], DEV[2]] and len(targeted) == 3
+    # the seeded sample is always among the candidates; its flagged studies are ranked with
+    # all the others and not targeted just for being drawn
     base = expert.select_sample(rows, RULE)
-    with_base, _ = ne.select_nonexpert(rows, tier1, RULE, max_studies=0)
-    assert with_base == base and ne.select_nonexpert(rows, None, RULE)[0] == base
+    with_base, _, targeted = ne.select_nonexpert(rows, tier1, RULE, max_studies=0)
+    assert with_base == base and targeted == frozenset()
+    assert ne.select_nonexpert(rows, None, RULE)[0] == base
     with pytest.raises(TestSetLockedError):
         ne.select_nonexpert(rows, tier1, RULE, explicit_keys=[LOCKED_KEY])
+
+
+def test_review_never_exceeds_its_places_however_many_studies_are_flagged() -> None:
+    rows = _qc_rows(200)
+    tier1 = {k: ["MASK_TOUCHES_VOLUME_EDGE"] for k in DEV[:60]} | {DEV[150]: ["SLICE_HOLES"]}
+    rule = expert.SampleRule(0, 0, 0, n_other=30, seed=1)
+    cands, _, targeted = ne.select_nonexpert(rows, tier1, rule)
+    review = ne.reduce_to_review(cands, tier1, targeted_keys=targeted, size=40)
+    assert len(review) == 40 and len(targeted) == 33 and DEV[150] in targeted
+    others = [s for s in review if s.key not in targeted]
+    assert len(others) == 7 and not any(tier1.get(s.key) for s in others)
+    # few flagged studies: the places left go to unflagged studies of the seeded sample
+    few = {DEV[150]: ["SLICE_HOLES"]}
+    cands, _, targeted = ne.select_nonexpert(rows, few, rule)
+    review = ne.reduce_to_review(cands, few, targeted_keys=targeted, size=40)
+    assert len(targeted) == 1 and review == cands and len(cands) in (30, 31)
+    assert review == ne.reduce_to_review(cands, few, targeted_keys=targeted, size=40)
 
 
 def test_tier1_table_drops_non_dev_rows_and_flags_read_in_plain_words(tmp_path: Path) -> None:
@@ -156,7 +181,7 @@ def test_report_and_review_check_end_to_end(archive: dict[str, Path], tmp_path: 
     assert "<script" not in page and "http://" not in page and "https://" not in page
     # seven drawn examples and two figures, all embedded
     assert page.count("data:image/png;base64,") == 7 + 2
-    assert "the cap of" in page and "Situations you will meet" in page
+    assert "a review has" in page and "Situations you will meet" in page
     fl = manifest["flagged"]  # --only-keys: flagged studies are counted, not added
     assert fl["n_flagged_in_sample"] + fl["n_flagged_left_out"] == fl["n_flagged_total"]
     assert manifest["expert_review"] == "not performed"
@@ -352,7 +377,7 @@ def test_default_report_is_the_review_sample_with_the_usual_files(
     full = _draw(archive, tmp_path / "all", "--all-candidates")
     assert full["review_sample"] is None
     assert [s["study_key"] for s in full["studies"]] == [DEV[0], DEV[1]]  # type: ignore[index]
-    m = _draw(archive, tmp_path / "r", "--extra", "0")
+    m = _draw(archive, tmp_path / "r", "--extra", "0", "--max-studies", "1")
     assert [s["study_key"] for s in m["studies"]] == [DEV[0]]  # type: ignore[index]
     red = m["review_sample"]
     assert red["n_candidates"] == 2 and red["n_targeted"] == 1 and red["n_extra"] == 0  # type: ignore[index]
@@ -364,9 +389,11 @@ def test_default_report_is_the_review_sample_with_the_usual_files(
     assert [s["study_key"] for s in m1["studies"]] == [DEV[0], DEV[1]]  # type: ignore[index]
 
 
-def test_merge_answers_from_the_earlier_report(archive: dict[str, Path], tmp_path: Path) -> None:
+def test_merge_answers_from_the_earlier_report(
+    archive: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     _draw(archive, tmp_path / "old", "--all-candidates")
-    _draw(archive, tmp_path / "new", "--extra", "0")
+    _draw(archive, tmp_path / "new", "--extra", "0", "--max-studies", "1")
     old, new = tmp_path / "old" / "review.csv", tmp_path / "new" / "review.csv"
     _fill(old, {DEV[0]: {"q1_images_complete": "no", "notes": "Q1: ADC blank"}})
     # the new sheet: reviewer and date filled down and an added column; neither blocks the merge
@@ -378,6 +405,7 @@ def test_merge_answers_from_the_earlier_report(archive: dict[str, Path], tmp_pat
         w.writeheader()
         w.writerows(rows)
     assert ne.main(["--merge-answers", str(old), "--into", str(new)]) == 0
+    assert "studies still to answer in the new report: 0" in capsys.readouterr().out
     res = json.loads((tmp_path / "new" / "merged_answers.json").read_text())
     assert res["merged"] == [DEV[0]] and res["answered_but_not_in_new_report"] == [DEV[1]]
     assert res["not_in_old_report"] == [] and res["figure_differs"] == []
@@ -416,8 +444,8 @@ def test_notes_name_their_question_when_a_row_has_several_no(
 def test_a_partly_answered_older_sheet_merges_into_a_new_report(
     archive: dict[str, Path], tmp_path: Path
 ) -> None:
-    _draw(archive, tmp_path / "old", "--extra", "0")
-    _draw(archive, tmp_path / "new", "--extra", "0")
+    _draw(archive, tmp_path / "old", "--extra", "0", "--max-studies", "1")
+    _draw(archive, tmp_path / "new", "--extra", "0", "--max-studies", "1")
     old, new = tmp_path / "old" / "review.csv", tmp_path / "new" / "review.csv"
     # the older report carries earlier question wording; one column answered, no note
     m = json.loads((old.parent / "manifest.json").read_text())
@@ -440,7 +468,7 @@ def test_question_columns_are_numbered_and_other_columns_are_refused(
 ) -> None:
     assert ne.QUESTION_NAMES[0] == "q1_images_complete"
     assert [int(n[1]) for n in ne.QUESTION_NAMES] == list(range(1, 8))
-    _draw(archive, tmp_path / "r", "--extra", "0")
+    _draw(archive, tmp_path / "r", "--extra", "0", "--max-studies", "1")
     review = tmp_path / "r" / "review.csv"
     assert ",q1_images_complete,q2_outline_one_shape," in review.read_text().splitlines()[0]
     m = json.loads((review.parent / "manifest.json").read_text())
@@ -450,7 +478,7 @@ def test_question_columns_are_numbered_and_other_columns_are_refused(
         ne.check_review(review)
     assert ne.main(["--check-review", str(review)]) == 2
     # the merge refuses such a sheet instead of silently dropping its answers
-    _draw(archive, tmp_path / "new", "--extra", "0")
+    _draw(archive, tmp_path / "new", "--extra", "0", "--max-studies", "1")
     new = tmp_path / "new" / "review.csv"
     before = new.read_bytes()
     _fill(review, {DEV[0]: {"notes": "Q1: blank"}})

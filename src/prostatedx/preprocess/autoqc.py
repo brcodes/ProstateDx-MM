@@ -8,6 +8,8 @@ check in spirit: simple integrity and size sanity checks of the whole-gland mask
 ADC inside it (the exact rules and thresholds are still this project's choices):
 
 * **mask form** - not empty, one piece, no holes, no missing slice, not cut by the scan volume;
+  since version 2.1 (amendment 2) the one-piece and no-hole checks are also made slice by
+  slice, because an outline can be split within a slice and still be one body in 3-D;
 * **mask size** - volume against a fixed plausible range and (QC only) the volume in the
   radiology report;
 * **ADC units** - the gland's median ADC is in the physiological range;
@@ -41,6 +43,8 @@ import html
 import io
 import json
 import multiprocessing
+import re
+import shutil
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -74,7 +78,7 @@ from prostatedx.utils.test_lock import REPO_ROOT, TestSetLockedError
 
 log = get_logger(__name__)
 
-AUTOQC_VERSION = "2.0.0"
+AUTOQC_VERSION = "2.1.0"
 _SAMPLING_SEED = 20261220  # fixed: the regular sampler perturbs its points from a seed
 MARKSHEET = Path("clinical_information/marksheet.csv")
 
@@ -100,7 +104,8 @@ class Thresholds:
     #: ADC at or above this is counted as free fluid (urine is reported near 3500);
     #: measurement only, no flag
     fluid_adc: float = 2500.0
-    #: fewest valid outlined voxels for a slice's fluid share to be reported
+    #: fewest valid outlined voxels for a slice's fluid share to be reported; also the fewest
+    #: outlined voxels for a slice's pieces and holes to be judged (25 mm2 on the 0.5 mm grid)
     min_slice_voxels: int = 100
     #: plausible median ADC of the gland (catches unit and scaling errors)
     gland_adc: tuple[float, float] = (500.0, 2500.0)
@@ -123,11 +128,15 @@ DESCRIBED_METRICS: tuple[str, ...] = (
     "max_slice_fluid_share",
     "gland_adc_median",
     "shift_inplane_mm",
+    "n_split_slices",
+    "n_holed_slices",
 )
 FLAG_HELP: dict[str, str] = {
     "MASK_EMPTY": "the outline is empty",
     "MASK_FRAGMENTS": "the outline is in more than one piece",
     "MASK_HOLES": "the outline has enclosed holes",
+    "SLICE_FRAGMENTS": "the outline is in more than one piece within a slice",
+    "SLICE_HOLES": "the outline has an enclosed hole within a slice",
     "MASK_SLICE_GAP": "a slice between the first and last outlined slice has no outline",
     "MASK_TOUCHES_VOLUME_EDGE": "the outline reaches the edge of the scanned volume",
     "VOLUME_IMPLAUSIBLE": "the outlined volume is outside the plausible range",
@@ -175,6 +184,46 @@ def mask_form(mask: np.ndarray, spacing_zyx: Sequence[float]) -> dict[str, Any]:
         "extent_lr_mm": float((xs.max() - xs.min() + 1) * sx),
         "extent_ap_mm": float((ys.max() - ys.min() + 1) * sy),
         "extent_cc_mm": float((zs.max() - zs.min() + 1) * sz),
+    }
+
+
+def slice_form(mask: np.ndarray, min_slice_voxels: int) -> dict[str, Any]:
+    """Pieces and holes of each axial slice of a (z, y, x) bool mask (ADR-0013 amendment 2).
+
+    The 2-D counterpart of the piece and hole numbers of :func:`mask_form`: an outline can be
+    two islands in one slice, or a ring, and still be one body without a cavity in 3-D. Per
+    slice with at least ``min_slice_voxels`` outlined voxels: the share of the slice's outline
+    in its largest 8-connected piece, and enclosed holes (background not 4-connected to the
+    slice border) as a share of the filled slice outline. Returns the lowest piece share
+    (``min_slice_piece_share``), the highest hole share (``max_slice_hole_share``), both None
+    when no slice is large enough, and the full-grid z indexes of slices that are in more than
+    one piece (``split_slices``) or have a hole (``holed_slices``), whatever its size.
+    """
+    eight = np.ones((3, 3), dtype=bool)
+    piece_shares: list[float] = []
+    hole_shares: list[float] = []
+    split: list[int] = []
+    holed: list[int] = []
+    for z in range(mask.shape[0]):
+        sl = mask[z]
+        n = int(sl.sum())
+        if n < max(1, min_slice_voxels):
+            continue
+        labels, n_pieces = ndimage.label(sl, structure=eight)
+        n_filled = int(ndimage.binary_fill_holes(sl).sum())
+        piece_shares.append(float(np.bincount(labels.ravel())[1:].max() / n))
+        hole_shares.append(float((n_filled - n) / n_filled))
+        if n_pieces > 1:
+            split.append(z)
+        if n_filled > n:
+            holed.append(z)
+    return {
+        "min_slice_piece_share": min(piece_shares) if piece_shares else None,
+        "max_slice_hole_share": max(hole_shares) if hole_shares else None,
+        "n_split_slices": len(split),
+        "n_holed_slices": len(holed),
+        "split_slices": split,
+        "holed_slices": holed,
     }
 
 
@@ -327,6 +376,10 @@ def flags_for(m: Mapping[str, Any], thr: Thresholds) -> list[str]:
 
     flag("MASK_FRAGMENTS", m["largest_piece_share"] < thr.min_largest_piece_share)
     flag("MASK_HOLES", m["hole_share"] > thr.max_hole_share)
+    piece = m.get("min_slice_piece_share")
+    flag("SLICE_FRAGMENTS", piece is not None and piece < thr.min_largest_piece_share)
+    hole = m.get("max_slice_hole_share")
+    flag("SLICE_HOLES", hole is not None and hole > thr.max_hole_share)
     flag("MASK_SLICE_GAP", m["n_gap_slices"] > 0)
     flag("MASK_TOUCHES_VOLUME_EDGE", bool(m["touches_volume_edge"]))
     flag("VOLUME_IMPLAUSIBLE", not thr.volume_ml[0] <= m["volume_ml"] <= thr.volume_ml[1])
@@ -410,6 +463,7 @@ def measure_study(
     m.update(mask_form(mask, cfg.spacing_zyx))
     if not m["n_voxels"]:
         return m
+    m.update(slice_form(mask, thr.min_slice_voxels))
     m.update(slice_profile(mask, cfg.spacing_zyx, thr.peak_prominence))
     m.update(fluid_shares(adc, mask, ~outside, thr.fluid_adc, thr.min_slice_voxels))
     m["gland_fill_share_adc"] = float((mask & outside).sum() / mask.sum())
@@ -488,6 +542,32 @@ def _with_report(metrics: Mapping[str, Any], report_volume_ml: float | None) -> 
 # --------------------------------------------------------------------------- run and report
 
 CSV_SKIP = ("areas_mm2", "fluid_share_by_slice")
+
+
+def keep_previous_outputs(out_dir: Path) -> Path | None:
+    """Keep the table, summary and overview of another tool version before they are replaced.
+
+    Reviews are drawn from one version's ``qc_auto.csv`` and record its sha256, so a run of a
+    new version copies the old files to ``out_dir/previous/autoqc-v<old>/`` first (once; an
+    existing copy is never overwritten). Returns that folder, or None if nothing was copied.
+    """
+    summary = out_dir / "summary.json"
+    if not summary.is_file():
+        return None
+    try:
+        old = str(json.loads(summary.read_text()).get("autoqc_version", ""))
+    except (OSError, ValueError):
+        return None
+    if not old or old == AUTOQC_VERSION or not re.fullmatch(r"[0-9A-Za-z.+-]+", old):
+        return None
+    dest = out_dir / "previous" / f"autoqc-v{old}"
+    if dest.exists():
+        return None
+    dest.mkdir(parents=True)
+    for name in ("qc_auto.csv", "summary.json", "index.html"):
+        if (out_dir / name).is_file():
+            shutil.copy2(out_dir / name, dest / name)
+    return dest
 
 
 def _work(args: tuple[Any, ...]) -> dict[str, Any]:
@@ -609,6 +689,7 @@ def run_autoqc(
     volumes = report_volumes(marksheet, todo) if marksheet is not None else {}
     jobs = [(k, pre_dir, images_dir, gland_dir, out_dir, thr, volumes.get(k)) for k in todo]
     out_dir.mkdir(parents=True, exist_ok=True)
+    keep_previous_outputs(out_dir)
     results: list[dict[str, Any]] = []
     if workers > 1:
         # spawn, not fork (SimpleITK runs threads; see preprocess.run._run_pool), and no
@@ -635,7 +716,11 @@ def run_autoqc(
     rows: list[dict[str, Any]] = []
     for m in results:
         flags = flags_for(m, thr)
-        row = {k: v for k, v in m.items() if k not in CSV_SKIP}
+        row = {
+            k: " ".join(str(i) for i in v) if isinstance(v, list) else v
+            for k, v in m.items()
+            if k not in CSV_SKIP
+        }
         row["flags"] = ";".join(flags)
         row["n_flags"] = len(flags)
         rows.append(row)

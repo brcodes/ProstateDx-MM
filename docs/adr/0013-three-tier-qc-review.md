@@ -20,8 +20,12 @@ agreement between radiologists is itself lowest there: in a study of seven radio
 outlining 40 prostates, Dice agreement was 0.95 at mid-gland, 0.90 at the apex and 0.87 at the
 base (Montagne et al. 2021, PMC8179870; see also Becker et al. 2019, PMID 31707168).
 
-The whole-gland masks (Bosma22b) are AI-derived. The dataset maintainers say they "can contain
-weird and systematic issues" and name `11050_1001070` as a case that is "completely off".
+The whole-gland masks (Bosma22b) are AI-derived. The dataset maintainers write in the
+`picai_labels` README (pinned commit `ce4a4723`) that "AI-derived annotations can be
+susceptible to errors or faulty segmentations (e.g. whole-gland segmentation for case
+`11050_1001070`)". (Until 22 Dec 2026 this paragraph quoted other words, "weird and
+systematic issues" and "completely off"; they are not in that README and I could not find
+their source again, so they are withdrawn.)
 The masks drive the crop centre and supervise the gland head, whose volume feeds PSA density.
 
 A review signed by someone who cannot make the judgment would be worse than no review. The
@@ -411,6 +415,73 @@ outlined area of all 20 crop slices.
 - **Outside the crop:** slices of the mask beyond the crop have no bar, and a slice cut at the side has
   a shorter one; `CROP_TRUNCATES_GLAND` and Q3 cover that. If the only jump is at cut slices,
   the answer is unsure.
+
+## Amendment 3 (22 Dec 2026): piece and hole checks slice by slice; a review has 40 places
+
+- Status: accepted (B, 22 Dec 2026: "should'nt we fix qc though so it can find the weird case
+  programmatically?-- i want to run that", and "it shouldn't start with 60, but 40")
+- Tool versions: `make qc-auto` 2.1.0. No threshold is new or changed.
+
+**This is a change made after seeing real results, and it is recorded as one.** Version 2.0.0
+did not flag `11050_1001070`, the mask the dataset's authors name as faulty (first full run,
+above). In the non-expert review of 40 studies, B answered "no" to "the outline is one shape"
+on three studies, where the outline is in two islands within one slice: `11050_1001070`,
+`10319_1000325` and `11282_1001305`. Tier 1's piece and hole checks had passed all three,
+because they work in 3-D: two islands in one slice are one body when the neighbouring slices
+join them, and a ring in one slice is not an enclosed cavity when it is open above or below.
+
+**Decision 1: the same two checks, applied to each slice.**
+
+| Flag | Raised when | Basis |
+|---|---|---|
+| `SLICE_FRAGMENTS` | in any slice with at least 100 outlined voxels, the largest 8-connected piece holds < 98 % of that slice's outline | the 2-D counterpart of `MASK_FRAGMENTS`; the same 98 % |
+| `SLICE_HOLES` | in any slice with at least 100 outlined voxels, enclosed holes are > 0.5 % of the filled slice outline | the 2-D counterpart of `MASK_HOLES`; the same 0.5 % |
+
+- No number was chosen for this amendment. 98 % and 0.5 % are the limits of the 3-D checks
+  since version 1, and 100 voxels (25 mm² on the 0.5 mm grid) is the existing
+  `min_slice_voxels`, below which a slice was already not judged for fluid. The three are
+  reused so that nothing could be fitted to the three studies above.
+- The rule was committed before it was computed on any real study. I did not measure the
+  three studies, or any other, with it first; the per-slice numbers did not exist in the
+  version 2.0.0 table.
+- `11050_1001070` remains the acceptance case. If version 2.1.0 does not flag it, that is
+  recorded and the rule is not adjusted.
+- It is a flag: it excludes nothing, is label-blind and reads development folds only. A split
+  or ringed slice can be correct anatomy or a harmless effect of resampling, most likely at
+  the ends of the gland, so many flagged studies may be fine. How many studies raise it is not
+  known until the run; a common flag is a result to report, not a reason to change the limits.
+- This is a rule of this project, not a documented practice elsewhere, like the other kept
+  mask-form flags (amendment 1). It is kept in tier 1 because it is the existing "one piece,
+  no hole" check made per slice, which is how the masks are drawn and looked at.
+- The number of split and holed slices per study is also described in `summary.json`.
+- A run of a new tool version first copies the previous version's `qc_auto.csv`,
+  `summary.json` and `index.html` to `previous/autoqc-v<old>/`, so the table a review was drawn
+  from stays on disk next to the new one.
+
+**Decision 2: a review has 40 places** (`--max-studies`, default 40; it was a cap of 60
+candidates, reduced afterwards, under amendment 2).
+
+- **Targeted, up to 33 places** (40 minus `--extra` 7): every requested key, then tier 1
+  flagged studies, taken from all flagged QC-passed development studies, rarest flag first
+  (then most flags, then key; the ranking of amendment 2, unchanged). A flagged study that
+  the seeded sample also drew is ranked like any other and is not targeted just for being
+  drawn.
+- **Others, the remaining places** (7 when 33 are targeted, more when fewer studies are
+  flagged): studies **without a tier 1 flag** from the expert tool's seeded sample, one from
+  each group first, then at random, by the sha256 ranking of amendment 2 (same seed).
+- So the review never grows with the number of flagged studies. Requested keys are never
+  dropped. `--all-candidates` draws the whole seeded sample plus the targeted studies.
+- Consequence, stated plainly: when more than 33 studies are flagged, a flagged study can be
+  left out of the review. It is still in `qc_auto.csv` with its flag; the report states how
+  many flagged studies it does not show. Whether `11050_1001070` gets a place depends on how
+  many studies share its rarest flag, and the rule is not bent for it. The documented command
+  no longer names it with `--keys`.
+- Fixed before any report was drawn with it.
+
+**B's first review** (40 studies, finished 22 Dec 2026, drawn from the version 2.0.0 table
+under amendment 2) stays as the record it is. After the version 2.1.0 run a new sample of 40
+is drawn; `--merge-answers` carries the answers over for studies in both and lists the
+studies that still need answers.
 
 ## Sources
 
