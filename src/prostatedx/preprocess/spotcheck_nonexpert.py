@@ -106,7 +106,7 @@ SEEDED_GROUPS = ("truncated", "partial_dwi", "oblique", "other")
 ANSWER_COLUMNS_EXTRA = ("notes", "reviewer", "reviewed_on")
 NOTE_RULE = (
     "There is one notes column for all questions: start each part with its question number, "
-    "for example 'Q4: outline jumps at slice 12; Q6: bright blob top left'."
+    "for example 'Q4: bar much shorter at slice 12; Q6: bright blob top left'."
 )
 DEFAULT_SLICES = 6
 TILE = 32  # checkerboard tile edge in voxels (16 mm at 0.5 mm)
@@ -148,7 +148,7 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
         "one bar much longer or shorter than the bars on both sides of it, a sudden step "
         "between neighbouring bars, two humps, or a missing bar in between. Not a 'no': bars "
         "that get shorter towards both ends, or that start or stop on a long bar. Do not compare "
-        "the picture rows for this: they skip slices, so a jump between rows proves nothing",
+        "the picture rows for this: they can skip slices, so a jump between rows proves nothing",
         "bar chart on the right (one bar per slice)",
     ),
     (
@@ -208,7 +208,9 @@ NOT_ESTABLISHED = (
 SPECIAL_CASES: tuple[str, ...] = (
     "The outline is cut open by the edge of a crop picture (warning CROP_TRUNCATES_GLAND): "
     "answer q3_outline_in_box 'no', judge q2_outline_one_shape on the rows that are not "
-    "cut and q4_outline_changes_gradually on the bars as usual, and answer unsure if you cannot.",
+    "cut and q4_outline_changes_gradually on the bars. "
+    "A bar counts only the outline inside the crop, so a cut slice has a shorter bar: if the only "
+    "jump is at cut slices, or you cannot tell, answer unsure.",
     "A black band across all columns of a row: the crop reaches past the scanned area and is "
     "padded with zeros. This is expected and is not a 'no' for q1_images_complete.",
     "Magenta areas and flat tiles in the checkerboard: no diffusion data there (filled with a "
@@ -222,7 +224,7 @@ SPECIAL_CASES: tuple[str, ...] = (
     "brightest part of this study, not a fixed fluid level. The blue dots on the bars are the "
     "measured fluid share from the automated checks.",
     "The rows always include the first and the last outlined slice, where outline errors are "
-    "most likely, but skip slices in between. The bars show every slice of the crop, dark for "
+    "most likely, but can skip slices in between. The bars show every slice of the crop, dark for "
     "the slices drawn as rows.",
     "Slice order: the top row is the slice nearest the head when the scan geometry says so; "
     "the figure header says when the order could not be determined.",

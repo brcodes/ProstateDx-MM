@@ -401,15 +401,16 @@ report, and `--merge-answers` refuses a sheet without the numbered columns.
 ### Q4 is judged from the bars only (22 Dec 2026, before B had answered it)
 
 Q4 asked the reviewer to compare neighbouring picture rows as well as the bars. B pointed out
-that the rows are a sample of the slices (6 by default), so a jump between two rows can be the skipped
-slices: a false positive built into the question. Q4 now uses only the bars, which show the
+that the rows are a sample of the slices (6 by default), so a jump between two
+rows can be the skipped slices: a false positive built into the question. Q4 now uses only the bars, which show the
 outlined area of all 20 crop slices.
 
 - **Not covered by tier 2:** a sideways move of the outline between slices, since the bars show
   size and not position. Tier 1 measures it on every slice (`max_centroid_step_mm`) and
   reports it without a flag (amendment 1). No check was added.
-- **Outside the crop:** slices of the mask beyond the crop have no bar; `CROP_TRUNCATES_GLAND`
-  and Q3 cover that.
+- **Outside the crop:** slices of the mask beyond the crop have no bar, and a slice cut at the side has
+  a shorter one; `CROP_TRUNCATES_GLAND` and Q3 cover that. If the only jump is at cut slices,
+  the answer is unsure.
 
 ## Sources
 

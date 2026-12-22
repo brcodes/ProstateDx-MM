@@ -232,7 +232,7 @@ the numbered question columns; the merge refuses a sheet without them.
 **Notes.** One `notes` column serves all seven questions. Notes are
 optional; one on a `no` or `unsure` tells a later expert which slice to look at. The summary lists
 the `no` rows without one (`answered_no_without_note`). Start each part with its question number:
-`Q4: outline jumps at slice 12; Q6: bright blob top left`. The check warns when a note on a row with
+`Q4: bar much shorter at slice 12; Q6: bright blob top left`. The check warns when a note on a row with
 two or more `no` names none of them.
 
 `11050_1001070` is the mask the dataset maintainers call completely off. It is added by key,
