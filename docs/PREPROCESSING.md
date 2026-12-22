@@ -215,9 +215,18 @@ shape (`q2_outline_one_shape`, `q4_outline_changes_gradually`, `q6_outline_free_
 # from the repo on the host (each make target starts its own container)
 make qc-spotcheck-nonexpert                                 # the review of 40 studies
 make qc-spotcheck-nonexpert ARGS="--keys <key>"            # one-off: also draw a named study
-make qc-spotcheck-nonexpert ARGS="--check-review /data/qc_review_nonexpert/v1.2.0/<run_id>/review.csv"
+make qc-review-check REVIEW=~/Downloads/review.csv         # check the finished sheet, wherever it is saved
 make qc-spotcheck-nonexpert ARGS="--merge-answers <old>/review.csv --into <new>/review.csv"  # carry answers over
 ```
+
+`make qc-review-check` finds the report the sheet answers by its study keys and figure hashes, checks
+that it is complete and that the figures are unchanged, and prints the totals. A complete review
+exits normally even with findings; only an incomplete or altered one fails. For a `q3_outline_in_box`
+`no` without a crop warning it prints the share of the outline outside the crop: the warning needs
+more than 1 %, the question asks for any crossing. The sheet is kept as `final_review.csv` in that
+report's folder, with `review_summary.json`; an earlier, different final sheet is kept under its
+hash. The sheet needs the numbered columns; the report it
+matches may have been drawn before they were numbered (recorded as `report_question_names_differ`).
 
 **The review sample** (ADR-0013 amendment 3; B's first review was drawn under amendment 2,
 with up to 60 candidates). A review has 40 places (`--max-studies`). Up to 33 go to requested

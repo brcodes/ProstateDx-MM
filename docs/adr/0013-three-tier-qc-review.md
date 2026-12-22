@@ -416,6 +416,12 @@ outlined area of all 20 crop slices.
   a shorter one; `CROP_TRUNCATES_GLAND` and Q3 cover that. If the only jump is at cut slices,
   the answer is unsure.
 
+### One command to check a finished sheet (22 Dec 2026)
+
+`make qc-review-check REVIEW=<sheet>` replaces the redraw, merge and check steps (B: "no clinician
+would paste that"). It matches the sheet to its report by study and figure hash, so the check runs
+against the pictures that were actually answered, also when that report was drawn with the earlier
+question names. A complete review with findings exits 0, because findings are results.
 ## Amendment 3 (22 Dec 2026): piece and hole checks slice by slice; a review has 40 places
 
 - Status: accepted (B, 22 Dec 2026: "should'nt we fix qc though so it can find the weird case
@@ -482,7 +488,8 @@ candidates, reduced afterwards, under amendment 2).
 **B's first review** (40 studies, finished 22 Dec 2026, drawn from the version 2.0.0 table
 under amendment 2) stays as the record it is. After the version 2.1.0 run a new sample of 40
 is drawn; `--merge-answers` carries the answers over for studies in both and lists the
-studies that still need answers.
+studies that still have a question to answer. The finished sheet is then checked with
+`make qc-review-check`, as before.
 
 ## Sources
 

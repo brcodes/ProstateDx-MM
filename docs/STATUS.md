@@ -69,7 +69,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   (automated flags, dev folds, thresholds fixed before any real run). First real run on 30
   studies (v1.0.0) flagged 19; amendment 1 trims tier 1 to simple integrity and size
   checks (v2.0.0), the rest is measured and described, not flagged; tier 2
-  `make qc-spotcheck-nonexpert` built (synthetic-tested; `qc-spotcheck` renamed
+  `make qc-spotcheck-nonexpert` built, with `make qc-review-check` for the finished sheet (synthetic-tested; `qc-spotcheck` renamed
   `qc-spotcheck-expert`; seven yes/no/unsure questions, crop-box overview, checkerboard, area
   and fluid share per slice; review sample = 40 places: requested, flagged rarest flag first (≤ 33), then unflagged, ADR-0013 amendment 3, 22 Dec (B's first review was drawn under amendment 2); notes optional since 22 Dec); tier 3 (expert review) not performed, B is not a radiologist,
   recorded in the model card and hazard table H3. Open:
