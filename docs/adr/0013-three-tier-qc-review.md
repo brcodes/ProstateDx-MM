@@ -412,6 +412,13 @@ outlined area of all 20 crop slices.
   a shorter one; `CROP_TRUNCATES_GLAND` and Q3 cover that. If the only jump is at cut slices,
   the answer is unsure.
 
+### One command to check a finished sheet (22 Dec 2026)
+
+`make qc-review-check REVIEW=<sheet>` replaces the redraw, merge and check steps (B: "no clinician
+would paste that"). It matches the sheet to its report by study and figure hash, so the check runs
+against the pictures that were actually answered, also when that report was drawn with the earlier
+question names. A complete review with findings exits 0, because findings are results.
+
 ## Sources
 
 - Montagne S, et al. Challenge of prostate MRI segmentation on T2-weighted images:

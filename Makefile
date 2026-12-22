@@ -29,7 +29,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -124,6 +124,17 @@ qc-spotcheck:  ## old name of qc-spotcheck-expert (kept for one release)
 qc-spotcheck-nonexpert:  ## NON-EXPERT review (ADR-0013 tier 2; after qc-auto): yes/no/unsure questions that need no anatomy -> $$DATA/qc_review_nonexpert (ARGS="--check-review <review.csv>")
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.preprocess.spotcheck_nonexpert $(ARGS)
+
+# The sheet may be anywhere on the host, so it is copied under $(DATA), which the container sees.
+REVIEW_PATH = $(patsubst ~/%,$(HOME)/%,$(REVIEW))
+SUBMITTED  := qc_review_nonexpert/.submitted.csv
+
+qc-review-check:  ## check a finished non-expert review sheet, wherever it is saved: REVIEW=~/Downloads/review.csv
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	@test -f "$(REVIEW_PATH)" || (echo "Usage: make qc-review-check REVIEW=<path to your review.csv>  (not found: '$(REVIEW_PATH)')" && exit 1)
+	@mkdir -p "$(DATA)/qc_review_nonexpert" && cp "$(REVIEW_PATH)" "$(DATA)/$(SUBMITTED)"
+	@$(RUN) python -m prostatedx.preprocess.spotcheck_nonexpert --submit "$(if $(IN_CONTAINER),$(DATA),/data)/$(SUBMITTED)"; \
+	  code=$$?; rm -f "$(DATA)/$(SUBMITTED)"; exit $$code
 
 train-targets:  ## lesion targets on the crop grid, dev folds 0-3 only -> $$DATA/targets/v<ver> (after preprocess)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

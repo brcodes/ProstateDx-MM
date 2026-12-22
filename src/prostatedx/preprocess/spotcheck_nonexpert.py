@@ -23,7 +23,9 @@ label-blind (images, whole-gland mask, sidecar, and the tier 1 table and per-stu
 marksheet, label or lesion annotation), outputs outside the repository. Outputs under
 ``$PROSTATEDX_DATA/qc_review_nonexpert/v<version>/<run_id>/``: ``index.html``
 (self-contained), ``studies/<key>.png``, ``review.csv``, ``manifest.json``.
-``--check-review <review.csv>`` validates a filled review and writes ``review_summary.json``;
+``--submit <review.csv>`` (``make qc-review-check``) takes a filled review from anywhere, finds
+the report it answers and checks it; ``--check-review <review.csv>`` checks one that is still in
+its report's folder. Both write ``review_summary.json``.
 ``--merge-answers <old review.csv> --into <new review.csv>`` carries answers over.
 """
 
@@ -76,6 +78,7 @@ from prostatedx.preprocess.spotcheck import (
     _context_panel,
     _dev_keys,
     _e,
+    _num,
     _outline,
     _passed,
     _window,
@@ -903,9 +906,9 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         ]
     parts += [
         "<h2>When you are done</h2>",
-        "<p>From the repository folder on the host (not inside <code>make shell</code>):</p>",
-        '<pre><code>make qc-spotcheck-nonexpert ARGS="--check-review '
-        f'{_e(manifest["container_review_path"])}"</code></pre>',
+        "<p>From the repository folder on the host (not inside <code>make shell</code>), with the "
+        "path of your saved sheet, wherever it is:</p>",
+        "<pre><code>make qc-review-check REVIEW=~/Downloads/review.csv</code></pre>",
         "</body></html>\n",
     ]
     path.write_text("".join(parts), encoding="utf-8")
@@ -1059,7 +1062,6 @@ def run_nonexpert(
         else None,
         "groups": dict(Counter(s["group"] for s in studies)),
         "not_drawn": not_drawn,
-        "container_review_path": str(out_dir / "review.csv"),
         "studies": studies,
     }
     # the review template is written last: its presence means the report is complete
@@ -1080,7 +1082,7 @@ def _answer(value: str) -> str:
     return _ALIASES.get(v, v)
 
 
-def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
+def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dict[str, Any]]:
     """Validate a filled-in non-expert ``review.csv`` against its manifest and figures.
 
     Complete means: exactly the manifest's studies, every figure unchanged (sha256), every
@@ -1100,17 +1102,23 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     finding, a failed automated grid check or a study that was not drawn), 2 = incomplete or
     inconsistent.
 
+    ``report`` is the report's folder when the sheet is stored elsewhere (:func:`submit_review`
+    matched it by study and figure hash). The report may then have been drawn with other question
+    names, which is recorded as ``report_question_names_differ``; the sheet itself still needs
+    today's columns. With ``report`` nothing is written: :func:`submit_review` does that.
+
     A row with two or more ``no`` whose note names none of them (``Q4`` or the question's
     name) gets a warning, which does not make the review incomplete.
     """
-    folder = review_csv.parent
+    folder = report or review_csv.parent
     manifest = json.loads((folder / "manifest.json").read_text())
     if manifest.get("tier") != TIER:
         raise ValueError("this manifest is not from the non-expert report")
     expected = {s["study_key"]: s for s in manifest["studies"]}
     require_dev_keys(expected)
     names = list(QUESTION_NAMES)
-    if [q["name"] for q in manifest.get("questions", [])] != names:
+    names_differ = [q["name"] for q in manifest.get("questions", [])] != names
+    if names_differ and report is None:
         raise ValueError("this report has other question columns: draw a new report")
     rows = read_review_csv(review_csv)
     problems: list[str] = []
@@ -1196,6 +1204,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "checked_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "review_sha256": file_sha256(review_csv),
         "manifest_sha256": file_sha256(folder / "manifest.json"),
+        "report_question_names_differ": names_differ,
         "n_studies": len(expected),
         "complete": complete,
         "n_all_yes": len(all_yes),
@@ -1218,7 +1227,8 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "problems": problems,
         "warnings": warnings,
     }
-    write_json_atomic(folder / "review_summary.json", summary)
+    if report is None:
+        write_json_atomic(folder / "review_summary.json", summary)
     any_failed = bool(findings or auto_failed or not_drawn)
     code = EXIT_INCOMPLETE if not complete else EXIT_FAILED if any_failed else EXIT_OK
     return code, summary
@@ -1242,6 +1252,131 @@ def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
         f"{NOT_ESTABLISHED}\n"
         f"summary: {review_csv.parent / 'review_summary.json'}\n"
     )
+
+
+def find_report(rows: Sequence[Mapping[str, str]], reports_root: Path) -> Path:
+    """Folder of the newest non-expert report whose studies **and** figure hashes are exactly
+    those of a review sheet's ``rows``: the pictures the reviewer answered about.
+
+    ``reports_root`` is searched as ``v<version>/<run_id>/manifest.json``. Raises ``ValueError``
+    when no report matches.
+    """
+    want = Counter((r.get("study_key", ""), r.get("image_sha256", "")) for r in rows)
+    found: list[tuple[str, Path]] = []
+    for path in reports_root.glob("*/*/manifest.json"):
+        m = json.loads(path.read_text())
+        if m.get("tier") != TIER:
+            continue
+        if want == Counter((s["study_key"], s["image_sha256"]) for s in m["studies"]):
+            found.append((str(m.get("created_utc", "")), path.parent))
+    if not found:
+        raise ValueError(
+            f"no report under {reports_root} has exactly the studies and figures of this sheet "
+            "(columns study_key and image_sha256): was a row or one of those columns changed?"
+        )
+    return max(found)[1]
+
+
+def crop_warning_gap(
+    review_csv: Path, summary: Mapping[str, Any], qc_table: Path
+) -> dict[str, float | None]:
+    """``{study_key: share of the outline outside the crop}`` for the studies answered ``no`` on
+    ``q3_outline_in_box`` without a ``CROP_TRUNCATES_GLAND`` warning.
+
+    The share is ``gland_fraction_outside`` of ``qc_table.csv`` (0 to 1; None when missing). The
+    warning needs more than ``PreprocessConfig.max_gland_truncation``, the question asks for any
+    crossing, so a small share explains the difference.
+    """
+    findings = set(summary["pipeline_findings"])
+    keys = [
+        r["study_key"]
+        for r in read_review_csv(review_csv)
+        if r["study_key"] in findings
+        and _answer(r["q3_outline_in_box"]) == "no"
+        and "CROP_TRUNCATES_GLAND" not in r.get("warnings", "")
+    ]
+    table = read_qc_table(qc_table) if keys and qc_table.exists() else []
+    share = {r["study_key"]: _num(r, "gland_fraction_outside") for r in table}
+    return {k: share.get(k) for k in sorted(keys)}
+
+
+def submit_review(review_csv: Path, root: Path) -> tuple[int, dict[str, Any]]:
+    """Check a finished review sheet stored anywhere (``make qc-review-check``).
+
+    Finds the report it answers (:func:`find_report` under ``root/qc_review_nonexpert``), checks
+    it with :func:`check_review`, and keeps the sheet as ``final_review.csv`` next to
+    ``review_summary.json`` in that report. An incomplete sheet writes nothing, and an earlier,
+    different final sheet is kept with its summary under its sha256. Returns
+    ``(exit code, summary)``: 0 when the review is complete and valid, **with or without
+    findings** (they are results, not errors), else 2.
+    """
+    rows = read_review_csv(review_csv)
+    missing = [c for c in QUESTION_NAMES if not rows or c not in rows[0]]
+    if missing:
+        raise ValueError(f"the sheet lacks the question columns {', '.join(missing)}")
+    require_dev_keys([r.get("study_key", "") for r in rows])
+    report = find_report(rows, root / "qc_review_nonexpert")
+    _, summary = check_review(review_csv, report)
+    if summary["complete"]:
+        version = json.loads((report / "manifest.json").read_text())["preprocess_version"]
+        table = root / "preprocessed" / f"v{version}" / "qc_table.csv"
+        summary["q3_no_without_warning"] = crop_warning_gap(review_csv, summary, table)
+        summary["report"] = report.relative_to(root).as_posix()
+        final, result = report / "final_review.csv", report / "review_summary.json"
+        if final.exists() and file_sha256(final) != summary["review_sha256"]:
+            tag = file_sha256(final)[:12]
+            final.replace(report / f"final_review_{tag}.csv")
+            if result.exists():
+                result.replace(report / f"review_summary_{tag}.json")
+        final.write_bytes(review_csv.read_bytes())
+        write_json_atomic(result, summary)
+    return (EXIT_OK if summary["complete"] else EXIT_INCOMPLETE), summary
+
+
+def print_submitted(summary: Mapping[str, Any]) -> None:
+    """Write the outcome of :func:`submit_review` to stdout, for the reviewer."""
+    out = sys.stdout.write
+    for p in summary["problems"]:
+        out(f"PROBLEM  {p}\n")
+    if not summary["complete"]:
+        out("\nThe review is NOT complete: fix the problems above and run the command again.\n")
+        return
+    out(
+        f"\nReview complete and valid: {summary['n_studies']} studies, reviewer "
+        f"{', '.join(summary['reviewers'])}. All figures are unchanged.\n\n"
+        f"{'question':<32}{'yes':>5}{'no':>5}{'unsure':>8}\n"
+    )
+    for name, c in summary["by_question"].items():
+        out(f"{name:<32}{c.get('yes', 0):>5}{c.get('no', 0):>5}{c.get('unsure', 0):>8}\n")
+    for w in summary["warnings"]:
+        out(f"WARNING  {w}\n")
+    out("\nAnswers (findings are results, not errors):\n")
+    for label, key in (
+        ("all yes", "n_all_yes"),
+        ("a 'no' that the study's own warning predicts", "n_confirms_warning"),
+        ("only an expert could settle", "n_needs_expert"),
+        ("a 'no' that no warning predicts", "n_pipeline_findings"),
+    ):
+        out(f"  {summary[key]:>3}  {label}\n")
+    if summary["pipeline_findings"]:
+        out(f"       {', '.join(summary['pipeline_findings'])}\n")
+    for label, key in (
+        ("automated grid checks failed", "automated_failed"),
+        ("could not be drawn, so not reviewed", "not_drawn"),
+    ):
+        if summary[key]:
+            out(f"\nPIPELINE PROBLEM  {label}: {', '.join(summary[key])}\n")
+    gap = summary["q3_no_without_warning"]
+    if gap:
+        limit = PreprocessConfig().max_gland_truncation
+        out(
+            "\nQ3 'no' without a crop warning: share of the outline outside the crop box\n"
+            f"(the warning needs more than {limit:.0%}; Q3 asks for any crossing)\n"
+        )
+        for key, v in gap.items():
+            out(f"  {key}  {'not recorded' if v is None else f'{v:.3%}'}\n")
+    out(f"\n{summary['not_established']}\n")
+    out(f"\nSaved in $PROSTATEDX_DATA/{summary['report']}/review_summary.json\n")
 
 
 def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) -> dict[str, Any]:
@@ -1395,6 +1530,14 @@ def main(argv: list[str] | None = None) -> int:
         help="validate a filled-in review.csv (non-expert or expert) and exit",
     )
     ap.add_argument(
+        "--submit",
+        type=Path,
+        default=None,
+        metavar="REVIEW_CSV",
+        help="check a finished review.csv stored anywhere: finds its report and exits 0 when the "
+        "review is complete, findings included (make qc-review-check)",
+    )
+    ap.add_argument(
         "--extra",
         type=int,
         default=DEFAULT_EXTRA,
@@ -1438,6 +1581,14 @@ def main(argv: list[str] | None = None) -> int:
             f"  in the new report but not drawn in the old one: {res['not_in_old_report']}\n"
         )
         return EXIT_OK
+    if args.submit is not None:
+        try:
+            code, summary = submit_review(args.submit, data_root())
+        except (OSError, ValueError, KeyError) as e:  # TestSetLockedError is an OSError
+            sys.stderr.write(f"review not checked: {type(e).__name__}: {e}\n")
+            return EXIT_INCOMPLETE
+        print_submitted(summary)
+        return code
     if args.check_review is not None:
         try:
             return check_any_review(args.check_review)
