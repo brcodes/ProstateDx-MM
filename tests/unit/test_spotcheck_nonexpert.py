@@ -459,3 +459,54 @@ def test_question_columns_are_numbered_and_other_columns_are_refused(
         with pytest.raises(ValueError, match="lacks the question columns"):
             ne.merge_answers(old, into)
     assert new.read_bytes() == before
+
+
+def test_submit_finds_the_report_and_findings_are_not_an_error(
+    archive: dict[str, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = tmp_path / "data"
+    monkeypatch.setenv("PROSTATEDX_DATA", str(root))
+    folder = root / "qc_review_nonexpert" / "v1"
+    _draw(archive, folder / "answered", "--extra", "0")
+    _draw(archive, folder / "other", "--extra", "0", "--slices", "2")  # other figures
+    m = json.loads((folder / "answered" / "manifest.json").read_text())
+    # drawn with the earlier question names: the sheet is still checked against its figures
+    m["questions"][0]["name"] = "images_complete"
+    (folder / "answered" / "manifest.json").write_text(json.dumps(m))
+    table = root / "preprocessed" / f"v{m['preprocess_version']}" / "qc_table.csv"
+    table.parent.mkdir(parents=True)
+    key = m["studies"][0]["study_key"]
+    table.write_text(f"study_key,gland_fraction_outside\n{key},0.004\n{LOCKED_KEY},0.5\n")
+    sheet = tmp_path / "Downloads" / "my review.csv"
+    sheet.parent.mkdir()
+    sheet.write_bytes((folder / "answered" / "review.csv").read_bytes())
+    assert ne.main(["--submit", str(sheet)]) == 2  # blank answers
+    assert "NOT complete" in capsys.readouterr().out
+    assert not (folder / "answered" / "final_review.csv").exists()
+
+    _fill(sheet, {key: {"q3_outline_in_box": "no"}})
+    assert ne.main(["--submit", str(sheet)]) == 0  # a finding is a result
+    text = capsys.readouterr().out
+    assert "complete and valid" in text and f"{key}  0.400%" in text
+    s = json.loads((folder / "answered" / "review_summary.json").read_text())
+    assert s["pipeline_findings"] == [key] and s["report_question_names_differ"] is True
+    assert s["q3_no_without_warning"] == {key: 0.004}
+    assert (folder / "answered" / "final_review.csv").read_bytes() == sheet.read_bytes()
+    assert not (folder / "other" / "review_summary.json").exists()
+
+    good = sheet.read_text()
+    sheet.write_text(good.replace("q1_images_complete", "images_complete"))
+    assert ne.main(["--submit", str(sheet)]) == 2  # old headers stay unsupported
+    assert "lacks the question columns" in capsys.readouterr().err
+    sheet.write_text(good.replace(m["studies"][0]["image_sha256"], "0" * 64))
+    assert ne.main(["--submit", str(sheet)]) == 2
+    assert "no report under" in capsys.readouterr().err
+    sheet.write_text(good.replace(key, LOCKED_KEY))
+    assert ne.main(["--submit", str(sheet)]) == 2
+    (folder / "answered" / m["studies"][0]["image_file"]).write_bytes(b"x")
+    sheet.write_text(good)
+    assert ne.main(["--submit", str(sheet)]) == 2
+    assert "missing or changed" in capsys.readouterr().out

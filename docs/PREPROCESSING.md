@@ -213,9 +213,17 @@ shape (`q2_outline_one_shape`, `q4_outline_changes_gradually`, `q6_outline_free_
 ```bash
 # from the repo on the host (each make target starts its own container)
 make qc-spotcheck-nonexpert ARGS="--keys 11050_1001070"   # adds the known failed mask
-make qc-spotcheck-nonexpert ARGS="--check-review /data/qc_review_nonexpert/v1.2.0/<run_id>/review.csv"
+make qc-review-check REVIEW=~/Downloads/review.csv         # check the finished sheet, wherever it is saved
 make qc-spotcheck-nonexpert ARGS="--merge-answers <old>/review.csv --into <new>/review.csv"  # carry answers over
 ```
+
+`make qc-review-check` finds the report the sheet answers by its study keys and figure hashes, checks
+that it is complete and that the figures are unchanged, and prints the totals. A complete review
+exits normally even with findings; only an incomplete or altered one fails. For a `q3_outline_in_box`
+`no` without a crop warning it prints the share of the outline outside the crop: the warning needs
+more than 1 %, the question asks for any crossing. The sheet is kept as `final_review.csv` in that
+report's folder, with `review_summary.json`. The sheet needs the numbered columns; the report it
+matches may have been drawn before they were numbered (recorded as `report_question_names_differ`).
 
 **The review sample** (ADR-0013 amendment 2). The tool first selects candidates as described
 above, up to 60. It then draws every requested or flagged candidate plus 7 others (`--extra`):
