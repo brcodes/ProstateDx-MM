@@ -141,7 +141,7 @@ identity is not judged. The report gives a drawn (not patient) yes/no example fo
 question and the situations a reviewer will meet on real data (a crop that cuts the outline,
 zero padding, filled tiles, per-study brightness scaling).
 
-**Outcome.** A `no` needs a note and is sorted into one of three lists. `confirms_warning`: the
+**Outcome.** A `no` (a note is optional since 22 Dec 2026, see below) is sorted into one of three lists. `confirms_warning`: the
 study's own warning predicts it (`outline_in_box` with `CROP_TRUNCATES_GLAND`;
 `fill_outside_outline` with `PARTIAL_DWI_COVERAGE` or tier 1 `FILL_IN_GLAND`), so the default
 sample, which deliberately holds such studies, can be reviewed honestly without failing.
@@ -346,7 +346,7 @@ given in an earlier report into the new sheet:
 note. On `unsure` a note helps the expert, and on `yes` none is needed. Each part starts with
 its question number (`Q4: outline jumps at slice 12; Q6: ...`). When a row has two or more
 `no` and the note does not name each, the check warns. The warning does not make the review
-incomplete.
+incomplete. (Notes became optional on 22 Dec 2026, see below.)
 
 **Alternatives.** Choosing the 7 by eye (not pre-stated). `--max-studies 40` (it would change
 which flagged studies are drawn, because the seeded sample is never dropped). One notes column
@@ -373,6 +373,22 @@ the whole panel is magenta. So it is now explicit:
 No question was added, and no figure, sample or outcome rule changed. Reports drawn before
 this date carry the old wording in their manifest and page. B's 13 Q1 answers are changed to
 `yes` only after B confirms, keeping B's notes; the change is recorded here.
+
+### Notes became optional (22 Dec 2026, partway through the review)
+
+Until now the check rejected a `no` without a note. B decided that the review is the
+yes/no/unsure answers and that notes are optional, to keep the time it takes in proportion. This
+changed after B had answered Q1 and Q2 (with notes). The expert check (tier 3) no longer
+requires a note on a `fail` either.
+
+- **What is lost:** without a note, a later expert gets the study and the question, not the
+  slice or what was seen. `review_summary.json` lists those rows under
+  `answered_no_without_note`.
+- **What is kept:** every answer, the sorting of each `no`, and the exit codes. Reports and
+  sheets already drawn stay valid.
+- **How blanks were filled:** B works one column at a time and types only the exceptions. Blanks
+  become `yes` only in columns B says are finished (Q1 and Q2 so far). The check itself never
+  reads a blank as `yes`.
 
 ## Sources
 

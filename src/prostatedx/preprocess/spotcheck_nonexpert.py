@@ -138,7 +138,7 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
         "outline_in_box",
         "Top row: are the yellow lines (solid and dashed) inside the cyan box in all three views?",
         "yellow crossing or outside the cyan line in any view (a CROP_TRUNCATES_GLAND warning "
-        "predicts this; say so in the note)",
+        "predicts this)",
         "top row",
     ),
     (
@@ -205,7 +205,7 @@ NOT_ESTABLISHED = (
 #: Situations the reviewer will meet on real data, and what to answer.
 SPECIAL_CASES: tuple[str, ...] = (
     "The outline is cut open by the edge of a crop picture (warning CROP_TRUNCATES_GLAND): "
-    "answer outline_in_box 'no' (with a note), judge outline_one_shape and "
+    "answer outline_in_box 'no', judge outline_one_shape and "
     "outline_changes_gradually on the rows that are not cut, and answer unsure if you cannot.",
     "A black band across all columns of a row: the crop reaches past the scanned area and is "
     "padded with zeros. This is expected and is not a 'no' for images_complete.",
@@ -837,8 +837,8 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         "<li>For every study below, answer each question with <code>yes</code>, <code>no</code> "
         "or <code>unsure</code>. <code>unsure</code> is a proper answer: it sends the study to "
         "an expert. When in doubt, answer <code>unsure</code>.</li>"
-        "<li>A <code>no</code> needs a short note saying what you saw; on <code>unsure</code> "
-        f"a note helps the expert; on <code>yes</code> none is needed. {_e(NOTE_RULE)}</li>"
+        "<li>Notes are optional. One on a <code>no</code> or <code>unsure</code> (which slice, "
+        f"what you saw) helps a later expert find it. {_e(NOTE_RULE)}</li>"
         "<li>Fill in <code>reviewer</code> and <code>reviewed_on</code> (YYYY-MM-DD) on every "
         "row, save as CSV, then run the check command at the end of this page.</li></ol>",
         "<table><tr><th>#</th><th>Column</th><th>Question (yes = fine)</th>"
@@ -1079,8 +1079,9 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     """Validate a filled-in non-expert ``review.csv`` against its manifest and figures.
 
     Complete means: exactly the manifest's studies, every figure unchanged (sha256), every
-    question ``yes``/``no``/``unsure``, a reviewer, a YYYY-MM-DD date, and a note on every row
-    with a ``no``. Every ``no`` is sorted into one of three lists:
+    question ``yes``/``no``/``unsure``, a reviewer and a YYYY-MM-DD date. Notes are optional; a
+    row with a ``no`` and no note is listed under ``answered_no_without_note``. Every ``no`` is
+    sorted into one of three lists:
 
     * ``confirms_warning``: the study's own warning predicts it (``outline_in_box`` with
       ``CROP_TRUNCATES_GLAND``; ``fill_outside_outline`` with ``PARTIAL_DWI_COVERAGE`` or tier 1
@@ -1116,6 +1117,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         if keys:
             problems.append(f"studies {label}: {', '.join(keys[:10])}")
     said_no: set[str] = set()
+    no_note: set[str] = set()
     confirms: set[str] = set()
     findings: set[str] = set()
     unsure: set[str] = set()
@@ -1147,7 +1149,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
             said_no.add(key)
             note = r.get("notes", "")
             if not note:
-                problems.append(f"{key}: a 'no' needs a note")
+                no_note.add(key)  # allowed: recorded, because an expert then has no slice to go to
             no_qs = [(i, n) for i, n in enumerate(names, 1) if vals[n] == "no"]
             unnamed = [
                 f"Q{i}"
@@ -1191,6 +1193,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "n_all_yes": len(all_yes),
         "n_no": len(said_no),
         "answered_no": sorted(said_no),
+        "answered_no_without_note": sorted(no_note),
         "n_confirms_warning": len(confirms),
         "confirms_warning": sorted(confirms),
         "n_pipeline_findings": len(findings),

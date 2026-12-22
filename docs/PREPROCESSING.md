@@ -203,7 +203,7 @@ and states that organ identity is not judged.
 | `fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? An all-magenta ADC/HBV row is a no. |
 
 None asks where an organ is (unit-tested). `unsure` is a proper answer and marks the study as
-needing an expert; a `no` needs a note. The check sorts every `no`: one the study's own warning
+needing an expert. The check sorts every `no`: one the study's own warning
 predicts (`outline_in_box` with `CROP_TRUNCATES_GLAND`, `fill_outside_outline` with
 `PARTIAL_DWI_COVERAGE` or `FILL_IN_GLAND`) goes to `confirms_warning`; one about the outline's
 shape (`outline_one_shape`, `outline_changes_gradually`, `outline_free_of_fluid`) goes to
@@ -228,10 +228,11 @@ don't count), keeps added columns, and records what it did in `merged_answers.js
 new study the earlier report did not draw (none, when the inputs are the same).
 `--old-report <folder>` names the earlier report when its CSV was saved elsewhere.
 
-**Notes.** One `notes` column serves all seven questions. A `no` needs a note, an `unsure`
-should have one, a `yes` needs none. Start each part with its question number:
-`Q4: outline jumps at slice 12; Q6: bright blob top left`. The check warns when a row with two or
-more `no` does not name each.
+**Notes.** One `notes` column serves all seven questions. Notes are
+optional; one on a `no` or `unsure` tells a later expert which slice to look at. The summary lists
+the `no` rows without one (`answered_no_without_note`). Start each part with its question number:
+`Q4: outline jumps at slice 12; Q6: bright blob top left`. The check warns when a note on a row with
+two or more `no` does not name each.
 
 `11050_1001070` is the mask the dataset maintainers call completely off. It is added by key,
 whether or not tier 1 flags it: a known failure in the sample shows whether the
@@ -296,7 +297,7 @@ are recorded in `manifest.json`.
 | `adc_hbv_aligned` | Does the same outline fit the gland on ADC and HBV? | ADC, HBV and overlay columns |
 | `fill_neutral` | Does magenta (outside the DWI field of view, set to 0) cover only where there is no DWI signal, and not the gland? `na` if nothing is magenta | ADC and HBV columns |
 
-Then `overall` (`pass`/`fail`), `notes` (required for a fail), `reviewer` and `reviewed_on`
+Then `overall` (`pass`/`fail`), `notes` (optional), `reviewer` and `reviewed_on`
 (YYYY-MM-DD). `make qc-spotcheck-expert ARGS="--check-review <path>/review.csv"` validates the filled
 file (every study present, every figure unchanged by sha256, valid values) and exits 0 = complete
 and all pass, 1 = complete with a failed study (marked by the reviewer, or an automated check

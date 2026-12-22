@@ -243,7 +243,7 @@ def test_report_review_template_and_review_check(archive: dict[str, Path], tmp_p
     assert summary["by_check"]["fill_neutral"] == {"na": 3}
     assert json.loads((out / "review_summary.json").read_text())["review_sha256"]
     fill(overall="fail", gland_in_crop="fail")
-    assert sc.check_review(review)[0] == sc.EXIT_INCOMPLETE  # a fail needs a note
+    assert sc.check_review(review)[0] == sc.EXIT_FAILED  # complete: notes are optional
     fill(overall="pass", gland_in_crop="fail", notes="apex cut")
     assert sc.check_review(review)[0] == sc.EXIT_INCOMPLETE  # overall contradicts a check
     fill(overall="fail", gland_in_crop="fail", notes="apex cut")

@@ -174,13 +174,15 @@ def test_report_and_review_check_end_to_end(archive: dict[str, Path], tmp_path: 
     code, summary = ne.check_review(review)
     assert code == 0 and summary["needs_expert"] == [DEV[1]] and summary["n_all_yes"] == 1
     assert summary["by_question"]["sequences_overlay"] == {"yes": 1, "unsure": 1}
-    # a no needs a note, then fails the review
+    # a no without a note is a complete answer: a finding, recorded as having no note
     _fill(review, {DEV[0]: {"images_complete": "n"}})
     code, summary = ne.check_review(review)
-    assert code == 2 and any("needs a note" in p for p in summary["problems"])
+    assert code == 1 and summary["complete"] and summary["pipeline_findings"] == [DEV[0]]
+    assert summary["answered_no_without_note"] == [DEV[0]]
     _fill(review, {DEV[0]: {"images_complete": "no", "notes": "ADC panel is blank"}})
     code, summary = ne.check_review(review)
     assert code == 1 and summary["answered_no"] == [DEV[0]]
+    assert summary["answered_no_without_note"] == []
     assert summary["pipeline_findings"] == [DEV[0]] and summary["confirms_warning"] == []
     # a no that the study's own warning predicts confirms it and does not fail the review
     m = json.loads((out / "manifest.json").read_text())
@@ -408,3 +410,25 @@ def test_notes_name_their_question_when_a_row_has_several_no(
     _fill(review, {DEV[0]: {"images_complete": "no", "notes": "ADC blank"}})
     assert ne.check_review(review)[1]["warnings"] == []
     assert "question number" in (out / "index.html").read_text()
+
+
+def test_a_partly_answered_older_sheet_merges_into_a_new_report(
+    archive: dict[str, Path], tmp_path: Path
+) -> None:
+    _draw(archive, tmp_path / "old", "--extra", "0")
+    _draw(archive, tmp_path / "new", "--extra", "0")
+    old, new = tmp_path / "old" / "review.csv", tmp_path / "new" / "review.csv"
+    # the older report carries earlier question wording; one column answered, no note
+    m = json.loads((old.parent / "manifest.json").read_text())
+    m["questions"][0]["no_when"] = "earlier wording"
+    (old.parent / "manifest.json").write_text(json.dumps(m))
+    rows = list(csv.DictReader(old.open()))
+    rows[0]["images_complete"] = "no"
+    with old.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=ne.REVIEW_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+    assert ne.merge_answers(old, new)["merged"] == [DEV[0]]
+    row = next(csv.DictReader(new.open()))
+    assert row["images_complete"] == "no" and row["notes"] == ""
+    assert all(row[c] == "" for c in ne.QUESTION_NAMES[1:])  # blanks stay blank, never 'yes'
