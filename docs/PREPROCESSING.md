@@ -222,7 +222,8 @@ that it is complete and that the figures are unchanged, and prints the totals. A
 exits normally even with findings; only an incomplete or altered one fails. For a `q3_outline_in_box`
 `no` without a crop warning it prints the share of the outline outside the crop: the warning needs
 more than 1 %, the question asks for any crossing. The sheet is kept as `final_review.csv` in that
-report's folder, with `review_summary.json`. The sheet needs the numbered columns; the report it
+report's folder, with `review_summary.json`; an earlier, different final sheet is kept under its
+hash. The sheet needs the numbered columns; the report it
 matches may have been drawn before they were numbered (recorded as `report_question_names_differ`).
 
 **The review sample** (ADR-0013 amendment 2). The tool first selects candidates as described

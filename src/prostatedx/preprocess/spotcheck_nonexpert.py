@@ -1105,7 +1105,7 @@ def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dic
     ``report`` is the report's folder when the sheet is stored elsewhere (:func:`submit_review`
     matched it by study and figure hash). The report may then have been drawn with other question
     names, which is recorded as ``report_question_names_differ``; the sheet itself still needs
-    today's columns.
+    today's columns. With ``report`` nothing is written: :func:`submit_review` does that.
 
     A row with two or more ``no`` whose note names none of them (``Q4`` or the question's
     name) gets a warning, which does not make the review incomplete.
@@ -1227,7 +1227,8 @@ def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dic
         "problems": problems,
         "warnings": warnings,
     }
-    write_json_atomic(folder / "review_summary.json", summary)
+    if report is None:
+        write_json_atomic(folder / "review_summary.json", summary)
     any_failed = bool(findings or auto_failed or not_drawn)
     code = EXIT_INCOMPLETE if not complete else EXIT_FAILED if any_failed else EXIT_OK
     return code, summary
@@ -1294,7 +1295,8 @@ def crop_warning_gap(
         and _answer(r["q3_outline_in_box"]) == "no"
         and "CROP_TRUNCATES_GLAND" not in r.get("warnings", "")
     ]
-    share = {r["study_key"]: _num(r, "gland_fraction_outside") for r in read_qc_table(qc_table)}
+    table = read_qc_table(qc_table) if keys and qc_table.exists() else []
+    share = {r["study_key"]: _num(r, "gland_fraction_outside") for r in table}
     return {k: share.get(k) for k in sorted(keys)}
 
 
@@ -1303,13 +1305,14 @@ def submit_review(review_csv: Path, root: Path) -> tuple[int, dict[str, Any]]:
 
     Finds the report it answers (:func:`find_report` under ``root/qc_review_nonexpert``), checks
     it with :func:`check_review`, and keeps the sheet as ``final_review.csv`` next to
-    ``review_summary.json`` in that report. Returns ``(exit code, summary)``: 0 when the review
-    is complete and valid, **with or without findings** (they are results, not errors), else 2.
+    ``review_summary.json`` in that report. An incomplete sheet writes nothing, and an earlier,
+    different final sheet is kept with its summary under its sha256. Returns
+    ``(exit code, summary)``: 0 when the review is complete and valid, **with or without findings** (they are results, not errors), else 2.
     """
     rows = read_review_csv(review_csv)
     missing = [c for c in QUESTION_NAMES if not rows or c not in rows[0]]
     if missing:
-        raise ValueError(f"{review_csv.name} lacks the question columns {', '.join(missing)}")
+        raise ValueError(f"the sheet lacks the question columns {', '.join(missing)}")
     require_dev_keys([r.get("study_key", "") for r in rows])
     report = find_report(rows, root / "qc_review_nonexpert")
     _, summary = check_review(review_csv, report)
@@ -1317,9 +1320,15 @@ def submit_review(review_csv: Path, root: Path) -> tuple[int, dict[str, Any]]:
         version = json.loads((report / "manifest.json").read_text())["preprocess_version"]
         table = root / "preprocessed" / f"v{version}" / "qc_table.csv"
         summary["q3_no_without_warning"] = crop_warning_gap(review_csv, summary, table)
-        (report / "final_review.csv").write_bytes(review_csv.read_bytes())
-    summary["report"] = report.relative_to(root).as_posix()
-    write_json_atomic(report / "review_summary.json", summary)
+        summary["report"] = report.relative_to(root).as_posix()
+        final, result = report / "final_review.csv", report / "review_summary.json"
+        if final.exists() and file_sha256(final) != summary["review_sha256"]:
+            tag = file_sha256(final)[:12]
+            final.replace(report / f"final_review_{tag}.csv")
+            if result.exists():
+                result.replace(report / f"review_summary_{tag}.json")
+        final.write_bytes(review_csv.read_bytes())
+        write_json_atomic(result, summary)
     return (EXIT_OK if summary["complete"] else EXIT_INCOMPLETE), summary
 
 
@@ -1338,7 +1347,9 @@ def print_submitted(summary: Mapping[str, Any]) -> None:
     )
     for name, c in summary["by_question"].items():
         out(f"{name:<32}{c.get('yes', 0):>5}{c.get('no', 0):>5}{c.get('unsure', 0):>8}\n")
-    out("\nResults (none of these is an error):\n")
+    for w in summary["warnings"]:
+        out(f"WARNING  {w}\n")
+    out("\nAnswers (findings are results, not errors):\n")
     for label, key in (
         ("all yes", "n_all_yes"),
         ("a 'no' that the study's own warning predicts", "n_confirms_warning"),
@@ -1349,11 +1360,11 @@ def print_submitted(summary: Mapping[str, Any]) -> None:
     if summary["pipeline_findings"]:
         out(f"       {', '.join(summary['pipeline_findings'])}\n")
     for label, key in (
-        ("failed automated grid checks", "automated_failed"),
-        ("not drawn", "not_drawn"),
+        ("automated grid checks failed", "automated_failed"),
+        ("could not be drawn, so not reviewed", "not_drawn"),
     ):
         if summary[key]:
-            out(f"  {label}: {', '.join(summary[key])}\n")
+            out(f"\nPIPELINE PROBLEM  {label}: {', '.join(summary[key])}\n")
     gap = summary["q3_no_without_warning"]
     if gap:
         limit = PreprocessConfig().max_gland_truncation
@@ -1363,6 +1374,7 @@ def print_submitted(summary: Mapping[str, Any]) -> None:
         )
         for key, v in gap.items():
             out(f"  {key}  {'not recorded' if v is None else f'{v:.3%}'}\n")
+    out(f"\n{summary['not_established']}\n")
     out(f"\nSaved in $PROSTATEDX_DATA/{summary['report']}/review_summary.json\n")
 
 

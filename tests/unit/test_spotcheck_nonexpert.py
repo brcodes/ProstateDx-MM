@@ -486,6 +486,7 @@ def test_submit_finds_the_report_and_findings_are_not_an_error(
     assert ne.main(["--submit", str(sheet)]) == 2  # blank answers
     assert "NOT complete" in capsys.readouterr().out
     assert not (folder / "answered" / "final_review.csv").exists()
+    assert not (folder / "answered" / "review_summary.json").exists()
 
     _fill(sheet, {key: {"q3_outline_in_box": "no"}})
     assert ne.main(["--submit", str(sheet)]) == 0  # a finding is a result
@@ -497,7 +498,16 @@ def test_submit_finds_the_report_and_findings_are_not_an_error(
     assert (folder / "answered" / "final_review.csv").read_bytes() == sheet.read_bytes()
     assert not (folder / "other" / "review_summary.json").exists()
 
+    # a different complete sheet keeps the first one; a missing QC table is "not recorded"
     good = sheet.read_text()
+    table.unlink()
+    sheet.write_text(good.replace("tester", "second"))
+    assert ne.main(["--submit", str(sheet)]) == 0
+    assert "not recorded" in capsys.readouterr().out
+    (kept,) = (folder / "answered").glob("final_review_*.csv")
+    assert kept.read_text() == good
+    (old,) = (folder / "answered").glob("review_summary_*.json")
+    assert json.loads(old.read_text())["reviewers"] == ["tester"]
     sheet.write_text(good.replace("q1_images_complete", "images_complete"))
     assert ne.main(["--submit", str(sheet)]) == 2  # old headers stay unsupported
     assert "lacks the question columns" in capsys.readouterr().err
