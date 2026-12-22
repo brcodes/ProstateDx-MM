@@ -1482,10 +1482,10 @@ def main(argv: list[str] | None = None) -> int:
             left = [
                 r["study_key"]
                 for r in csv.DictReader(f)
-                if not any((r.get(q) or "").strip() for q in QUESTION_NAMES)
+                if not all((r.get(q) or "").strip() for q in QUESTION_NAMES)
             ]
         sys.stdout.write(
-            f"studies still to answer in the new report: {len(left)}"
+            f"studies with a question still to answer in the new report: {len(left)}"
             + (f"\n  {' '.join(left)}\n" if left else " (nothing left to do)\n")
         )
         return EXIT_OK

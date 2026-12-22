@@ -112,7 +112,7 @@ excludes nothing and changes no output; exclusions stay with ADR-0011.
 | Group | Flags | What is measured |
 |---|---|---|
 | Mask form | `MASK_EMPTY`, `MASK_FRAGMENTS`, `MASK_HOLES`, `MASK_SLICE_GAP`, `MASK_TOUCHES_VOLUME_EDGE` | pieces, enclosed holes, missing slices, contact with the scan volume's faces |
-| Mask form, slice by slice (since 2.1.0) | `SLICE_FRAGMENTS`, `SLICE_HOLES` | in any slice with at least 100 outlined voxels: the largest piece holds < 98 % of that slice's outline, or enclosed holes are > 0.5 % of it (the same two limits as the 3-D checks). An outline can be split within a slice and still be one body in 3-D |
+| Mask form, slice by slice (since 2.1.0) | `SLICE_FRAGMENTS`, `SLICE_HOLES` | in any slice with at least 100 outlined voxels: the largest piece holds < 98 % of that slice's outline, or enclosed holes are > 0.5 % of the filled slice outline (the same two limits as the 3-D checks). An outline can be split within a slice and still be one body in 3-D |
 | Mask size | `VOLUME_IMPLAUSIBLE`, `VOLUME_VS_REPORT` | volume against 10–250 mL and against the radiology report's volume (ratio 0.5–2.0) |
 | ADC units | `GLAND_ADC_IMPLAUSIBLE` | the gland's median ADC against 500–2500 × 10⁻⁶ mm²/s |
 | Fill | `FILL_IN_GLAND` | share of the outline outside the ADC or HBV field of view (neutral-filled, ADR-0011) |
@@ -232,7 +232,7 @@ all. `--merge-answers` copies answers from an earlier report's `review.csv` into
 copies only for studies in both and only into rows with no answer yet (a reviewer and date alone
 don't count), keeps added columns, and records what it did in `merged_answers.json`, including any
 new study the earlier report did not draw (none, when the inputs are the same).
-After the merge it prints how many studies still need answers and which. `--old-report <folder>` names the earlier report when its CSV was saved elsewhere. Both sheets need
+After the merge it prints how many studies still have a question without an answer, and which. `--old-report <folder>` names the earlier report when its CSV was saved elsewhere. Both sheets need
 the numbered question columns; the merge refuses a sheet without them.
 
 **Notes.** One `notes` column serves all seven questions. Notes are
@@ -349,8 +349,10 @@ when outputs change on purpose).
   ADR-0011).
 - Gland-mask QC in three tiers (ADR-0013). Tier 1 `make qc-auto` is built (synthetic data
   only before); the first full run is done (20 Dec 2026: 122 of 1,203 flagged; the acceptance
-  case `11050_1001070` is not flagged, a recorded limitation). Tier 2 (`make qc-spotcheck-nonexpert`) is built; open: B's review of the review sample
-  (requested + flagged + 7 others, ADR-0013 amendment 2) and its summary. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
+  case `11050_1001070` is not flagged, a recorded limitation). Tier 2 (`make qc-spotcheck-nonexpert`) is built; B's first review of 40 studies
+  is finished (22 Dec 2026, drawn under ADR-0013 amendment 2); open: the review of the sample
+  drawn after the `make qc-auto` 2.1.0 run (40 places, amendment 3), with the earlier answers
+  carried over. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
   radiologist.
 - Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
   SEQUENCE_MAPPING.md); run it on the Mac, then verify `prostatex.yaml`.

@@ -136,7 +136,7 @@ number tier 1 already measures. **Sample:** the expert tool's seeded sample (sam
 seed, so both tiers look at the same studies), then the QC-passed studies tier 1 flagged, rarest
 flag first (then most flags, then key; so studies with a flag few studies raise are seen first, before
 a common flag fills the cap), up to 60 candidates in total (reduced to the review sample by
-amendment 2); the counts of flagged studies drawn and left out
+amendment 2; since amendment 3 a review has 40 places and no cap of 60); the counts of flagged studies drawn and left out
 by the cap are in the manifest, the report and the review summary. **Figure:** the full T2W in
 three planes with the crop box; detail rows that always include the first and the last
 outlined slice (where outline errors are most likely); the area per slice and the tier 1
@@ -425,8 +425,9 @@ outlined area of all 20 crop slices.
 **This is a change made after seeing real results, and it is recorded as one.** Version 2.0.0
 did not flag `11050_1001070`, the mask the dataset's authors name as faulty (first full run,
 above). In the non-expert review of 40 studies, B answered "no" to "the outline is one shape"
-on three studies, where the outline is in two islands within one slice: `11050_1001070`,
-`10319_1000325` and `11282_1001305`. Tier 1's piece and hole checks had passed all three,
+on three studies, where the outline is in two islands within one slice: `11050_1001070`
+and two others (named in the review sheet, which is not committed). Tier 1's piece and hole
+checks had passed all three,
 because they work in 3-D: two islands in one slice are one body when the neighbouring slices
 join them, and a ring in one slice is not an enclosed cavity when it is open above or below.
 

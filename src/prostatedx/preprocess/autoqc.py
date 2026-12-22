@@ -8,7 +8,7 @@ check in spirit: simple integrity and size sanity checks of the whole-gland mask
 ADC inside it (the exact rules and thresholds are still this project's choices):
 
 * **mask form** - not empty, one piece, no holes, no missing slice, not cut by the scan volume;
-  since version 2.1 (amendment 2) the one-piece and no-hole checks are also made slice by
+  since version 2.1 (amendment 3) the one-piece and no-hole checks are also made slice by
   slice, because an outline can be split within a slice and still be one body in 3-D;
 * **mask size** - volume against a fixed plausible range and (QC only) the volume in the
   radiology report;
@@ -188,7 +188,7 @@ def mask_form(mask: np.ndarray, spacing_zyx: Sequence[float]) -> dict[str, Any]:
 
 
 def slice_form(mask: np.ndarray, min_slice_voxels: int) -> dict[str, Any]:
-    """Pieces and holes of each axial slice of a (z, y, x) bool mask (ADR-0013 amendment 2).
+    """Pieces and holes of each axial slice of a (z, y, x) bool mask (ADR-0013 amendment 3).
 
     The 2-D counterpart of the piece and hole numbers of :func:`mask_form`: an outline can be
     two islands in one slice, or a ring, and still be one body without a cavity in 3-D. Per
@@ -197,7 +197,8 @@ def slice_form(mask: np.ndarray, min_slice_voxels: int) -> dict[str, Any]:
     slice border) as a share of the filled slice outline. Returns the lowest piece share
     (``min_slice_piece_share``), the highest hole share (``max_slice_hole_share``), both None
     when no slice is large enough, and the full-grid z indexes of slices that are in more than
-    one piece (``split_slices``) or have a hole (``holed_slices``), whatever its size.
+    one piece (``split_slices``) or have a hole (``holed_slices``): among the slices judged, however small the second piece
+    or the hole (the flags use the two shares, these lists only say where to look).
     """
     eight = np.ones((3, 3), dtype=bool)
     piece_shares: list[float] = []
