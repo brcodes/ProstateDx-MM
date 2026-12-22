@@ -1307,7 +1307,8 @@ def submit_review(review_csv: Path, root: Path) -> tuple[int, dict[str, Any]]:
     it with :func:`check_review`, and keeps the sheet as ``final_review.csv`` next to
     ``review_summary.json`` in that report. An incomplete sheet writes nothing, and an earlier,
     different final sheet is kept with its summary under its sha256. Returns
-    ``(exit code, summary)``: 0 when the review is complete and valid, **with or without findings** (they are results, not errors), else 2.
+    ``(exit code, summary)``: 0 when the review is complete and valid, **with or without
+    findings** (they are results, not errors), else 2.
     """
     rows = read_review_csv(review_csv)
     missing = [c for c in QUESTION_NAMES if not rows or c not in rows[0]]
