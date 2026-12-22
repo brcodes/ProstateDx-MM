@@ -122,7 +122,7 @@ are judgments of drawn shapes, colours and overlaps.
 | `q1_images_complete` | Do T2W, ADC and HBV each show a picture on every row? | blank, striped or scrambled panels are visible as such |
 | `q2_outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? | shape, not location |
 | `q3_outline_in_box` | Top row: are the yellow lines inside the cyan crop box in all three views? | overlap of two drawn overlays. It shows the *outline* is in the crop, not that the *gland* is (that needs the outline to be right: tier 3) |
-| `q4_outline_changes_gradually` | Does the outline change gradually from row to row, and do the area bars rise and fall once? | shape over slices, not location |
+| `q4_outline_changes_gradually` | In the area bars (one per crop slice), do the bars change gradually, without a sudden jump, drop or gap? | size over slices, not location |
 | `q5_sequences_overlay` | In the T2W/ADC checkerboard, do edges run on across the tile borders? | continuity of edges, not what the edges are |
 | `q6_outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? | brightness, not anatomy (free fluid is bright on ADC); the tier 1 fluid share per slice is drawn beside it |
 | `q7_fill_outside_outline` | Does the magenta area (no diffusion data) stay outside the outline? | overlap of two drawn overlays |
@@ -397,6 +397,19 @@ The question columns are now `q1_images_complete` to `q7_fill_outside_outline`, 
 page and the `Q4:` style notes use the same number. The questions did not change. Reports drawn
 with the earlier unnumbered names are not supported: the check refuses them and asks for a new
 report, and `--merge-answers` refuses a sheet without the numbered columns.
+
+### Q4 is judged from the bars only (22 Dec 2026, before B had answered it)
+
+Q4 asked the reviewer to compare neighbouring picture rows as well as the bars. B pointed out
+that the rows are a sample of the slices (6 by default), so a jump between two rows can be the skipped
+slices: a false positive built into the question. Q4 now uses only the bars, which show the
+outlined area of all 20 crop slices.
+
+- **Not covered by tier 2:** a sideways move of the outline between slices, since the bars show
+  size and not position. Tier 1 measures it on every slice (`max_centroid_step_mm`) and
+  reports it without a flag (amendment 1). No check was added.
+- **Outside the crop:** slices of the mask beyond the crop have no bar; `CROP_TRUNCATES_GLAND`
+  and Q3 cover that.
 
 ## Sources
 

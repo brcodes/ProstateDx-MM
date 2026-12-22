@@ -143,11 +143,13 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     (
         "q4_outline_changes_gradually",
-        "Does the outline change gradually from row to row, and do the grey bars rise and fall "
-        "once?",
-        "a sudden change in size or position between neighbouring rows, or bars with two humps "
-        "or a sudden step",
-        "rows and the bars on the right",
+        "In the bar chart on the right, do the grey bars change gradually from slice to slice, "
+        "without a sudden jump, drop or gap?",
+        "one bar much longer or shorter than the bars on both sides of it, a sudden step "
+        "between neighbouring bars, two humps, or a missing bar in between. Not a 'no': bars "
+        "that get shorter towards both ends, or that start or stop on a long bar. Do not compare "
+        "the picture rows for this: they skip slices, so a jump between rows proves nothing",
+        "bar chart on the right (one bar per slice)",
     ),
     (
         "q5_sequences_overlay",
@@ -205,8 +207,8 @@ NOT_ESTABLISHED = (
 #: Situations the reviewer will meet on real data, and what to answer.
 SPECIAL_CASES: tuple[str, ...] = (
     "The outline is cut open by the edge of a crop picture (warning CROP_TRUNCATES_GLAND): "
-    "answer q3_outline_in_box 'no', judge q2_outline_one_shape and "
-    "q4_outline_changes_gradually on the rows that are not cut, and answer unsure if you cannot.",
+    "answer q3_outline_in_box 'no', judge q2_outline_one_shape on the rows that are not "
+    "cut and q4_outline_changes_gradually on the bars as usual, and answer unsure if you cannot.",
     "A black band across all columns of a row: the crop reaches past the scanned area and is "
     "padded with zeros. This is expected and is not a 'no' for q1_images_complete.",
     "Magenta areas and flat tiles in the checkerboard: no diffusion data there (filled with a "
@@ -220,7 +222,8 @@ SPECIAL_CASES: tuple[str, ...] = (
     "brightest part of this study, not a fixed fluid level. The blue dots on the bars are the "
     "measured fluid share from the automated checks.",
     "The rows always include the first and the last outlined slice, where outline errors are "
-    "most likely. The bars show every slice.",
+    "most likely, but skip slices in between. The bars show every slice of the crop, dark for "
+    "the slices drawn as rows.",
     "Slice order: the top row is the slice nearest the head when the scan geometry says so; "
     "the figure header says when the order could not be determined.",
 )
@@ -583,7 +586,7 @@ def render_study(
         for name in ("t2w", "adc", "hbv")
     }
     odd = tile_parity(view.gland.shape[1:])
-    titles = {"t2w": "Q1 Q2 Q4  T2W", "adc": "Q1 Q6 Q7  ADC", "hbv": "Q1 Q7  HBV"}
+    titles = {"t2w": "Q1 Q2  T2W", "adc": "Q1 Q6 Q7  ADC", "hbv": "Q1 Q7  HBV"}
     for r, z in enumerate(slices, start=1):
         for c, name in enumerate(("t2w", "adc", "hbv")):
             ax = fig.add_subplot(gs[r, c])

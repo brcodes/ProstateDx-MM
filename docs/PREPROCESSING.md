@@ -197,7 +197,7 @@ and states that organ identity is not judged.
 | `q1_images_complete` | Do T2W, ADC and HBV each show a picture on every row? (All-magenta ADC/HBV rows running unbroken from the figure's first or last row, in a `PARTIAL_DWI_COVERAGE` study, are not a no; Q7 covers them.) |
 | `q2_outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? |
 | `q3_outline_in_box` | Top row: are the yellow lines inside the cyan box in all three views? |
-| `q4_outline_changes_gradually` | Does the outline change gradually from row to row, and do the bars rise and fall once? |
+| `q4_outline_changes_gradually` | In the bar chart (one bar per crop slice), do the bars change gradually, without a sudden jump, drop or gap? Size only: the rows skip slices, so they are not compared, and a sideways move of the outline is not covered (tier 1 measures it as `max_centroid_step_mm`, without a flag). |
 | `q5_sequences_overlay` | In the checkerboard, do edges run on across the tile borders? |
 | `q6_outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? |
 | `q7_fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? An all-magenta ADC/HBV row is a no. |
