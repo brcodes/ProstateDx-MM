@@ -119,13 +119,13 @@ are judgments of drawn shapes, colours and overlaps.
 
 | Column | Question | Why a non-expert can answer it |
 |---|---|---|
-| `images_complete` | Do T2W, ADC and HBV each show a picture on every row? | blank, striped or scrambled panels are visible as such |
-| `outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? | shape, not location |
-| `outline_in_box` | Top row: are the yellow lines inside the cyan crop box in all three views? | overlap of two drawn overlays. It shows the *outline* is in the crop, not that the *gland* is (that needs the outline to be right: tier 3) |
-| `outline_changes_gradually` | Does the outline change gradually from row to row, and do the area bars rise and fall once? | shape over slices, not location |
-| `sequences_overlay` | In the T2W/ADC checkerboard, do edges run on across the tile borders? | continuity of edges, not what the edges are |
-| `outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? | brightness, not anatomy (free fluid is bright on ADC); the tier 1 fluid share per slice is drawn beside it |
-| `fill_outside_outline` | Does the magenta area (no diffusion data) stay outside the outline? | overlap of two drawn overlays |
+| `q1_images_complete` | Do T2W, ADC and HBV each show a picture on every row? | blank, striped or scrambled panels are visible as such |
+| `q2_outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? | shape, not location |
+| `q3_outline_in_box` | Top row: are the yellow lines inside the cyan crop box in all three views? | overlap of two drawn overlays. It shows the *outline* is in the crop, not that the *gland* is (that needs the outline to be right: tier 3) |
+| `q4_outline_changes_gradually` | Does the outline change gradually from row to row, and do the area bars rise and fall once? | shape over slices, not location |
+| `q5_sequences_overlay` | In the T2W/ADC checkerboard, do edges run on across the tile borders? | continuity of edges, not what the edges are |
+| `q6_outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? | brightness, not anatomy (free fluid is bright on ADC); the tier 1 fluid share per slice is drawn beside it |
+| `q7_fill_outside_outline` | Does the magenta area (no diffusion data) stay outside the outline? | overlap of two drawn overlays |
 
 These are the six questions of the approved design plus the fluid question, which reads a
 number tier 1 already measures. **Sample:** the expert tool's seeded sample (same rule and
@@ -142,8 +142,8 @@ question and the situations a reviewer will meet on real data (a crop that cuts 
 zero padding, filled tiles, per-study brightness scaling).
 
 **Outcome.** A `no` (a note is optional since 22 Dec 2026, see below) is sorted into one of three lists. `confirms_warning`: the
-study's own warning predicts it (`outline_in_box` with `CROP_TRUNCATES_GLAND`;
-`fill_outside_outline` with `PARTIAL_DWI_COVERAGE` or tier 1 `FILL_IN_GLAND`), so the default
+study's own warning predicts it (`q3_outline_in_box` with `CROP_TRUNCATES_GLAND`;
+`q7_fill_outside_outline` with `PARTIAL_DWI_COVERAGE` or tier 1 `FILL_IN_GLAND`), so the default
 sample, which deliberately holds such studies, can be reviewed honestly without failing.
 `needs_expert`: a `no` on a question about what the outline looks like (one shape, gradual
 change, fluid), because tier 2 cannot turn that into a verdict on the mask (a widening at the
@@ -354,7 +354,7 @@ per question (seven more columns in a spreadsheet that is already wide).
 
 ### Clarification of Q1 and Q7 (22 Dec 2026, after B had answered Q1 and Q2)
 
-B answered `images_complete` (Q1) "no" on 13 studies whose ADC and HBV panels are all magenta
+B answered `q1_images_complete` "no" on 13 studies whose ADC and HBV panels are all magenta
 on one end slice; all 13 carry `PARTIAL_DWI_COVERAGE` (merged sheet, project files
 `qc-tier2/merged-2026-12-22/review.csv`). Q1 is meant for missing or broken images. Its "no"
 text already exempted a magenta area with a straight edge, but it did not say what to do when
@@ -366,7 +366,7 @@ the whole panel is magenta. So it is now explicit:
   is the figure's first or last row. (Magenta is drawn on ADC and HBV only.)
 - **Still a Q1 `no`:** an all-magenta row with a normal row above and below it, or one in a
   study without that warning.
-- **Q7:** `fill_outside_outline` now says that such a row is a Q7 `no` (its rows always have
+- **Q7:** `q7_fill_outside_outline` now says that such a row is a Q7 `no` (its rows always have
   an outline). The study's warning predicts it, so the check records it as confirming the
   warning.
 
@@ -386,10 +386,17 @@ requires a note on a `fail` either.
   `answered_no_without_note`.
 - **What is kept:** every answer, the sorting of each `no`, and the meaning of the exit codes (a
   `no` without a note no longer makes the review incomplete). The question-number warning now
-  appears only when a note names none of its row's `no` answers. Reports and sheets already drawn stay valid.
+  appears only when a note names none of its row's `no` answers.
 - **How blanks were filled:** B works one column at a time and types only the exceptions. Blanks
   become `yes` only in columns B says are finished (Q1 and Q2 so far). The check itself never
   reads a blank as `yes`.
+
+### Numbered question columns (22 Dec 2026)
+
+The question columns are now `q1_images_complete` to `q7_fill_outside_outline`, so the sheet, the
+page and the `Q4:` style notes use the same number. The questions did not change. Reports drawn
+with the earlier unnumbered names are not supported: the check refuses them and asks for a new
+report.
 
 ## Sources
 

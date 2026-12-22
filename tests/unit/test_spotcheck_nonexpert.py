@@ -170,16 +170,16 @@ def test_report_and_review_check_end_to_end(archive: dict[str, Path], tmp_path: 
     code, summary = ne.check_review(review)
     assert code == 0 and summary["n_all_yes"] == 2 and summary["expert_review"] == "not performed"
     # unsure is a valid answer: still exit 0, and the study is listed for the expert
-    _fill(review, {DEV[1]: {"sequences_overlay": "Unsure"}})
+    _fill(review, {DEV[1]: {"q5_sequences_overlay": "Unsure"}})
     code, summary = ne.check_review(review)
     assert code == 0 and summary["needs_expert"] == [DEV[1]] and summary["n_all_yes"] == 1
-    assert summary["by_question"]["sequences_overlay"] == {"yes": 1, "unsure": 1}
+    assert summary["by_question"]["q5_sequences_overlay"] == {"yes": 1, "unsure": 1}
     # a no without a note is a complete answer: a finding, recorded as having no note
-    _fill(review, {DEV[0]: {"images_complete": "n"}})
+    _fill(review, {DEV[0]: {"q1_images_complete": "n"}})
     code, summary = ne.check_review(review)
     assert code == 1 and summary["complete"] and summary["pipeline_findings"] == [DEV[0]]
     assert summary["answered_no_without_note"] == [DEV[0]]
-    _fill(review, {DEV[0]: {"images_complete": "no", "notes": "ADC panel is blank"}})
+    _fill(review, {DEV[0]: {"q1_images_complete": "no", "notes": "ADC panel is blank"}})
     code, summary = ne.check_review(review)
     assert code == 1 and summary["answered_no"] == [DEV[0]]
     assert summary["answered_no_without_note"] == []
@@ -188,29 +188,29 @@ def test_report_and_review_check_end_to_end(archive: dict[str, Path], tmp_path: 
     m = json.loads((out / "manifest.json").read_text())
     m["studies"][0]["warnings"] = ["CROP_TRUNCATES_GLAND"]
     (out / "manifest.json").write_text(json.dumps(m))
-    _fill(review, {DEV[0]: {"outline_in_box": "no", "notes": "cut at the top"}})
+    _fill(review, {DEV[0]: {"q3_outline_in_box": "no", "notes": "cut at the top"}})
     code, summary = ne.check_review(review)
     assert code == 0 and summary["confirms_warning"] == [DEV[0]]
     assert summary["pipeline_findings"] == [] and summary["needs_expert"] == []
     # ... but the same no on a study without that warning is a finding
-    _fill(review, {DEV[1]: {"outline_in_box": "no", "notes": "cut at the top"}})
+    _fill(review, {DEV[1]: {"q3_outline_in_box": "no", "notes": "cut at the top"}})
     code, summary = ne.check_review(review)
     assert code == 1 and summary["pipeline_findings"] == [DEV[1]]
     # a no about the outline's shape is an observation for the expert, not a failure
-    _fill(review, {DEV[1]: {"outline_changes_gradually": "no", "notes": "widens at the top"}})
+    _fill(review, {DEV[1]: {"q4_outline_changes_gradually": "no", "notes": "widens at the top"}})
     code, summary = ne.check_review(review)
     assert code == 0 and summary["needs_expert"] == [DEV[1]] and summary["answered_no"] == [DEV[1]]
     # a study with both a no and an unsure is listed under both
-    both = {"images_complete": "no", "outline_in_box": "?", "notes": "blank"}
+    both = {"q1_images_complete": "no", "q3_outline_in_box": "?", "notes": "blank"}
     _fill(review, {DEV[0]: both})
     code, summary = ne.check_review(review)
     assert summary["answered_no"] == [DEV[0]] and summary["needs_expert"] == [DEV[0]]
     # a blank answer is a problem and never counts as all-yes
-    _fill(review, {DEV[0]: {"outline_in_box": ""}})
+    _fill(review, {DEV[0]: {"q3_outline_in_box": ""}})
     code, summary = ne.check_review(review)
     assert code == 2 and summary["n_all_yes"] == 1
     # an answer from the expert vocabulary is rejected
-    _fill(review, {DEV[0]: {"images_complete": "pass"}})
+    _fill(review, {DEV[0]: {"q1_images_complete": "pass"}})
     assert ne.check_review(review)[0] == 2
     # the expert command checks a non-expert file too, and each checker refuses the other's
     _fill(review, {})
@@ -368,7 +368,7 @@ def test_merge_answers_from_the_earlier_report(archive: dict[str, Path], tmp_pat
     _draw(archive, tmp_path / "old", "--all-candidates")
     _draw(archive, tmp_path / "new", "--extra", "0")
     old, new = tmp_path / "old" / "review.csv", tmp_path / "new" / "review.csv"
-    _fill(old, {DEV[0]: {"images_complete": "no", "notes": "Q1: ADC blank"}})
+    _fill(old, {DEV[0]: {"q1_images_complete": "no", "notes": "Q1: ADC blank"}})
     # the new sheet: reviewer and date filled down and an added column; neither blocks the merge
     rows = list(csv.DictReader(new.open()))
     for r in rows:
@@ -383,7 +383,7 @@ def test_merge_answers_from_the_earlier_report(archive: dict[str, Path], tmp_pat
     assert res["not_in_old_report"] == [] and res["figure_differs"] == []
     assert next(csv.DictReader(new.open()))["my_col"] == "x"
     row = next(csv.DictReader(new.open()))
-    assert row["images_complete"] == "no" and row["notes"] == "Q1: ADC blank"
+    assert row["q1_images_complete"] == "no" and row["notes"] == "Q1: ADC blank"
     assert row["reviewer"] == "tester" and row["image_file"]  # facts kept
     code, summary = ne.check_review(new)
     assert summary["complete"] and summary["answered_no"] == [DEV[0]] and code == 1
@@ -401,14 +401,14 @@ def test_notes_name_their_question_when_a_row_has_several_no(
     out = tmp_path / "r"
     assert ne.main(_args(archive, out)) == 0
     review = out / "review.csv"
-    two_no = {"images_complete": "no", "sequences_overlay": "no"}
+    two_no = {"q1_images_complete": "no", "q5_sequences_overlay": "no"}
     _fill(review, {DEV[0]: {**two_no, "notes": "ADC blank and shifted"}})
     _, summary = ne.check_review(review)
     assert summary["complete"] and any("Q1, Q5" in w for w in summary["warnings"])
     for note in ("Q1: ADC blank; Q5: shifted left", "Q1: ADC blank", ""):  # notes are optional
         _fill(review, {DEV[0]: {**two_no, "notes": note}})
         assert ne.check_review(review)[1]["warnings"] == []
-    _fill(review, {DEV[0]: {"images_complete": "no", "notes": "ADC blank"}})
+    _fill(review, {DEV[0]: {"q1_images_complete": "no", "notes": "ADC blank"}})
     assert ne.check_review(review)[1]["warnings"] == []
     assert "question number" in (out / "index.html").read_text()
 
@@ -424,12 +424,28 @@ def test_a_partly_answered_older_sheet_merges_into_a_new_report(
     m["questions"][0]["no_when"] = "earlier wording"
     (old.parent / "manifest.json").write_text(json.dumps(m))
     rows = list(csv.DictReader(old.open()))
-    rows[0]["images_complete"] = "no"
+    rows[0]["q1_images_complete"] = "no"
     with old.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=ne.REVIEW_COLUMNS)
         w.writeheader()
         w.writerows(rows)
     assert ne.merge_answers(old, new)["merged"] == [DEV[0]]
     row = next(csv.DictReader(new.open()))
-    assert row["images_complete"] == "no" and row["notes"] == ""
+    assert row["q1_images_complete"] == "no" and row["notes"] == ""
     assert all(row[c] == "" for c in ne.QUESTION_NAMES[1:])  # blanks stay blank, never 'yes'
+
+
+def test_question_columns_are_numbered_and_other_columns_are_refused(
+    archive: dict[str, Path], tmp_path: Path
+) -> None:
+    assert ne.QUESTION_NAMES[0] == "q1_images_complete"
+    assert [int(n[1]) for n in ne.QUESTION_NAMES] == list(range(1, 8))
+    _draw(archive, tmp_path / "r", "--extra", "0")
+    review = tmp_path / "r" / "review.csv"
+    assert ",q1_images_complete,q2_outline_one_shape," in review.read_text().splitlines()[0]
+    m = json.loads((review.parent / "manifest.json").read_text())
+    m["questions"][0]["name"] = "images_complete"
+    (review.parent / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ValueError, match="draw a new report"):
+        ne.check_review(review)
+    assert ne.main(["--check-review", str(review)]) == 2

@@ -194,19 +194,19 @@ and states that organ identity is not judged.
 
 | Column | Question |
 |---|---|
-| `images_complete` | Do T2W, ADC and HBV each show a picture on every row? (All-magenta ADC/HBV rows running unbroken from the figure's first or last row, in a `PARTIAL_DWI_COVERAGE` study, are not a no; Q7 covers them.) |
-| `outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? |
-| `outline_in_box` | Top row: are the yellow lines inside the cyan box in all three views? |
-| `outline_changes_gradually` | Does the outline change gradually from row to row, and do the bars rise and fall once? |
-| `sequences_overlay` | In the checkerboard, do edges run on across the tile borders? |
-| `outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? |
-| `fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? An all-magenta ADC/HBV row is a no. |
+| `q1_images_complete` | Do T2W, ADC and HBV each show a picture on every row? (All-magenta ADC/HBV rows running unbroken from the figure's first or last row, in a `PARTIAL_DWI_COVERAGE` study, are not a no; Q7 covers them.) |
+| `q2_outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? |
+| `q3_outline_in_box` | Top row: are the yellow lines inside the cyan box in all three views? |
+| `q4_outline_changes_gradually` | Does the outline change gradually from row to row, and do the bars rise and fall once? |
+| `q5_sequences_overlay` | In the checkerboard, do edges run on across the tile borders? |
+| `q6_outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? |
+| `q7_fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? An all-magenta ADC/HBV row is a no. |
 
 None asks where an organ is (unit-tested). `unsure` is a proper answer and marks the study as
 needing an expert. The check sorts every `no`: one the study's own warning
-predicts (`outline_in_box` with `CROP_TRUNCATES_GLAND`, `fill_outside_outline` with
+predicts (`q3_outline_in_box` with `CROP_TRUNCATES_GLAND`, `q7_fill_outside_outline` with
 `PARTIAL_DWI_COVERAGE` or `FILL_IN_GLAND`) goes to `confirms_warning`; one about the outline's
-shape (`outline_one_shape`, `outline_changes_gradually`, `outline_free_of_fluid`) goes to
+shape (`q2_outline_one_shape`, `q4_outline_changes_gradually`, `q6_outline_free_of_fluid`) goes to
 `needs_expert`, since only an expert can say whether that shape is wrong; any other goes to
 `pipeline_findings`.
 
