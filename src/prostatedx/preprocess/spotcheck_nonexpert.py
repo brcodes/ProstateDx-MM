@@ -106,7 +106,7 @@ SEEDED_GROUPS = ("truncated", "partial_dwi", "oblique", "other")
 ANSWER_COLUMNS_EXTRA = ("notes", "reviewer", "reviewed_on")
 NOTE_RULE = (
     "There is one notes column for all questions: start each part with its question number, "
-    "for example 'Q4: outline jumps at slice 12; Q6: bright blob top left'."
+    "for example 'Q4: bar much shorter at slice 12; Q6: bright blob top left'."
 )
 DEFAULT_SLICES = 6
 TILE = 32  # checkerboard tile edge in voxels (16 mm at 0.5 mm)
@@ -114,15 +114,19 @@ TILE = 32  # checkerboard tile edge in voxels (16 mm at 0.5 mm)
 #: look). "yes" is always the good answer. None needs knowledge of anatomy (unit-tested).
 QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
     (
-        "images_complete",
+        "q1_images_complete",
         "Do T2W, ADC and HBV each show a picture on every row?",
         "a panel that is blank, all one grey, striped or scrambled. Not a 'no': a magenta area "
-        "with a straight edge (the diffusion scan ends there) or a black band across all "
-        "columns (the crop reaches past the scanned area and is padded)",
+        "with a straight edge (the diffusion scan ends there); all-magenta ADC and HBV panels on "
+        "rows that run unbroken from the first or the last row of the figure, in a study with "
+        "the PARTIAL_DWI_COVERAGE warning (the diffusion scan stopped short; Q7 asks about it); "
+        "or a black band across all columns (the crop reaches past the scanned area and is "
+        "padded). An all-magenta row with a normal row above and below it, or one in a study "
+        "without that warning, is a 'no'",
         "rows, columns T2W, ADC, HBV",
     ),
     (
-        "outline_one_shape",
+        "q2_outline_one_shape",
         "On each row, is the yellow outline one closed shape (or no outline at all), without "
         "separate islands or holes?",
         "two or more separate yellow shapes on one row, a ring with a hole, a ragged or boxy "
@@ -131,29 +135,31 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
         "rows, T2W column",
     ),
     (
-        "outline_in_box",
+        "q3_outline_in_box",
         "Top row: are the yellow lines (solid and dashed) inside the cyan box in all three views?",
         "yellow crossing or outside the cyan line in any view (a CROP_TRUNCATES_GLAND warning "
-        "predicts this; say so in the note)",
+        "predicts this)",
         "top row",
     ),
     (
-        "outline_changes_gradually",
-        "Does the outline change gradually from row to row, and do the grey bars rise and fall "
-        "once?",
-        "a sudden change in size or position between neighbouring rows, or bars with two humps "
-        "or a sudden step",
-        "rows and the bars on the right",
+        "q4_outline_changes_gradually",
+        "In the bar chart on the right, do the grey bars change gradually from slice to slice, "
+        "without a sudden jump, drop or gap?",
+        "one bar much longer or shorter than the bars on both sides of it, a sudden step "
+        "between neighbouring bars, two humps, or a missing bar in between. Not a 'no': bars "
+        "that get shorter towards both ends, or that start or stop on a long bar. Do not compare "
+        "the picture rows for this: they can skip slices, so a jump between rows proves nothing",
+        "bar chart on the right (one bar per slice)",
     ),
     (
-        "sequences_overlay",
+        "q5_sequences_overlay",
         "In the checkerboard column, do edges run on across the tile borders?",
         "edges that break or step sideways at the tile borders on most tiles. Tiles tinted "
         "magenta have no diffusion data, so edges stop there by design: judge the other tiles",
         "checkerboard column",
     ),
     (
-        "outline_free_of_fluid",
+        "q6_outline_free_of_fluid",
         "On ADC, is the inside of the yellow outline free of a large, uniformly white area?",
         "a uniformly white area on ADC that fills a large part of the outline (free fluid is "
         "white on ADC); small white dots do not count. Judge the picture: the blue dots beside "
@@ -161,10 +167,11 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
         "ADC column",
     ),
     (
-        "fill_outside_outline",
+        "q7_fill_outside_outline",
         "Does the magenta area (no diffusion data) stay outside the yellow outline? Answer yes "
         "when nothing is magenta.",
-        "magenta inside the yellow outline",
+        "magenta inside the yellow outline, including a row whose ADC and HBV panels are all "
+        "magenta (a PARTIAL_DWI_COVERAGE warning or FILL_IN_GLAND flag predicts this)",
         "ADC and HBV columns",
     ),
 )
@@ -200,30 +207,38 @@ NOT_ESTABLISHED = (
 #: Situations the reviewer will meet on real data, and what to answer.
 SPECIAL_CASES: tuple[str, ...] = (
     "The outline is cut open by the edge of a crop picture (warning CROP_TRUNCATES_GLAND): "
-    "answer outline_in_box 'no' (with a note), judge outline_one_shape and "
-    "outline_changes_gradually on the rows that are not cut, and answer unsure if you cannot.",
+    "answer q3_outline_in_box 'no', judge q2_outline_one_shape on the rows that are not "
+    "cut and q4_outline_changes_gradually on the bars. "
+    "A bar counts only the outline inside the crop, so a cut slice has a shorter bar: if the only "
+    "jump is at cut slices, or you cannot tell, answer unsure.",
     "A black band across all columns of a row: the crop reaches past the scanned area and is "
-    "padded with zeros. This is expected and is not a 'no' for images_complete.",
+    "padded with zeros. This is expected and is not a 'no' for q1_images_complete.",
     "Magenta areas and flat tiles in the checkerboard: no diffusion data there (filled with a "
-    "neutral value, ADR-0011). Judge sequences_overlay on the other tiles.",
+    "neutral value, ADR-0011). Judge q5_sequences_overlay on the other tiles.",
+    "Whole ADC and HBV panels magenta on rows that run unbroken from the first or the last row "
+    "of the figure, with a PARTIAL_DWI_COVERAGE warning: the diffusion scan stopped short of "
+    "those slices. The row label may read e.g. 'slice 14 of 20': what counts is the figure's "
+    "first or last row. That is not a 'no' for q1_images_complete; answer "
+    "q7_fill_outside_outline 'no', since those rows have an outline.",
     "Brightness is scaled per study (1st to 99th percentile), so 'white' on ADC means the "
     "brightest part of this study, not a fixed fluid level. The blue dots on the bars are the "
     "measured fluid share from the automated checks.",
     "The rows always include the first and the last outlined slice, where outline errors are "
-    "most likely. The bars show every slice.",
+    "most likely, but can skip slices in between. The bars show every slice of the crop, dark for "
+    "the slices drawn as rows.",
     "Slice order: the top row is the slice nearest the head when the scan geometry says so; "
     "the figure header says when the order could not be determined.",
 )
 #: A "no" that the study's own warning or tier 1 flag predicts: it confirms the warning and is
 #: recorded as such, not as a new finding (question -> warnings or flags that predict it).
 PREDICTED_NO: dict[str, frozenset[str]] = {
-    "outline_in_box": frozenset({"CROP_TRUNCATES_GLAND"}),
-    "fill_outside_outline": frozenset({"PARTIAL_DWI_COVERAGE", "FILL_IN_GLAND"}),
+    "q3_outline_in_box": frozenset({"CROP_TRUNCATES_GLAND"}),
+    "q7_fill_outside_outline": frozenset({"PARTIAL_DWI_COVERAGE", "FILL_IN_GLAND"}),
 }
 #: Questions about what the outline looks like. A "no" there is an observation an expert must
 #: judge (a widening at the base can be correct), so it lists the study under needs_expert.
 SHAPE_QUESTIONS = frozenset(
-    {"outline_one_shape", "outline_changes_gradually", "outline_free_of_fluid"}
+    {"q2_outline_one_shape", "q4_outline_changes_gradually", "q6_outline_free_of_fluid"}
 )
 NO_TIER1 = "tier 1 not used"
 NOT_MEASURED = "not measured by tier 1"
@@ -573,7 +588,7 @@ def render_study(
         for name in ("t2w", "adc", "hbv")
     }
     odd = tile_parity(view.gland.shape[1:])
-    titles = {"t2w": "Q1 Q2 Q4  T2W", "adc": "Q1 Q6 Q7  ADC", "hbv": "Q1 Q7  HBV"}
+    titles = {"t2w": "Q1 Q2  T2W", "adc": "Q1 Q6 Q7  ADC", "hbv": "Q1 Q7  HBV"}
     for r, z in enumerate(slices, start=1):
         for c, name in enumerate(("t2w", "adc", "hbv")):
             ax = fig.add_subplot(gs[r, c])
@@ -731,13 +746,13 @@ def example_pngs() -> dict[str, bytes]:
         _outline(ax, inner, C_GLAND, linewidths=1.3)
 
     draw = {
-        "images_complete": images,
-        "outline_one_shape": one_shape,
-        "outline_in_box": in_box,
-        "outline_changes_gradually": gradual,
-        "sequences_overlay": overlay,
-        "outline_free_of_fluid": fluid,
-        "fill_outside_outline": fill_out,
+        "q1_images_complete": images,
+        "q2_outline_one_shape": one_shape,
+        "q3_outline_in_box": in_box,
+        "q4_outline_changes_gradually": gradual,
+        "q5_sequences_overlay": overlay,
+        "q6_outline_free_of_fluid": fluid,
+        "q7_fill_outside_outline": fill_out,
     }
     return {name: _example(draw[name]) for name in QUESTION_NAMES}
 
@@ -827,8 +842,8 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         "<li>For every study below, answer each question with <code>yes</code>, <code>no</code> "
         "or <code>unsure</code>. <code>unsure</code> is a proper answer: it sends the study to "
         "an expert. When in doubt, answer <code>unsure</code>.</li>"
-        "<li>A <code>no</code> needs a short note saying what you saw; on <code>unsure</code> "
-        f"a note helps the expert; on <code>yes</code> none is needed. {_e(NOTE_RULE)}</li>"
+        "<li>Notes are optional. One on a <code>no</code> or <code>unsure</code> (which slice, "
+        f"what you saw) helps a later expert find it. {_e(NOTE_RULE)}</li>"
         "<li>Fill in <code>reviewer</code> and <code>reviewed_on</code> (YYYY-MM-DD) on every "
         "row, save as CSV, then run the check command at the end of this page.</li></ol>",
         "<table><tr><th>#</th><th>Column</th><th>Question (yes = fine)</th>"
@@ -1069,11 +1084,12 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     """Validate a filled-in non-expert ``review.csv`` against its manifest and figures.
 
     Complete means: exactly the manifest's studies, every figure unchanged (sha256), every
-    question ``yes``/``no``/``unsure``, a reviewer, a YYYY-MM-DD date, and a note on every row
-    with a ``no``. Every ``no`` is sorted into one of three lists:
+    question ``yes``/``no``/``unsure``, a reviewer and a YYYY-MM-DD date. Notes are optional; a
+    row with a ``no`` and no note is listed under ``answered_no_without_note``. Every ``no`` is
+    sorted into one of three lists:
 
-    * ``confirms_warning``: the study's own warning predicts it (``outline_in_box`` with
-      ``CROP_TRUNCATES_GLAND``; ``fill_outside_outline`` with ``PARTIAL_DWI_COVERAGE`` or tier 1
+    * ``confirms_warning``: the study's own warning predicts it (``q3_outline_in_box`` with
+      ``CROP_TRUNCATES_GLAND``; ``q7_fill_outside_outline`` with ``PARTIAL_DWI_COVERAGE`` or tier 1
       ``FILL_IN_GLAND``);
     * ``needs_expert`` (with every ``unsure``): a ``no`` on a question about what the outline
       looks like, which tier 2 cannot turn into a verdict on the mask;
@@ -1084,7 +1100,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     finding, a failed automated grid check or a study that was not drawn), 2 = incomplete or
     inconsistent.
 
-    A row with two or more ``no`` whose note does not name each of them (``Q4`` or the column
+    A row with two or more ``no`` whose note names none of them (``Q4`` or the question's
     name) gets a warning, which does not make the review incomplete.
     """
     folder = review_csv.parent
@@ -1093,7 +1109,9 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         raise ValueError("this manifest is not from the non-expert report")
     expected = {s["study_key"]: s for s in manifest["studies"]}
     require_dev_keys(expected)
-    names = [q["name"] for q in manifest.get("questions", [])] or list(QUESTION_NAMES)
+    names = list(QUESTION_NAMES)
+    if [q["name"] for q in manifest.get("questions", [])] != names:
+        raise ValueError("this report has other question columns: draw a new report")
     rows = read_review_csv(review_csv)
     problems: list[str] = []
     warnings: list[str] = []
@@ -1106,6 +1124,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         if keys:
             problems.append(f"studies {label}: {', '.join(keys[:10])}")
     said_no: set[str] = set()
+    no_note: set[str] = set()
     confirms: set[str] = set()
     findings: set[str] = set()
     unsure: set[str] = set()
@@ -1137,14 +1156,15 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
             said_no.add(key)
             note = r.get("notes", "")
             if not note:
-                problems.append(f"{key}: a 'no' needs a note")
+                no_note.add(key)  # allowed: recorded, because an expert then has no slice to go to
             no_qs = [(i, n) for i, n in enumerate(names, 1) if vals[n] == "no"]
             unnamed = [
                 f"Q{i}"
                 for i, n in no_qs
-                if not re.search(rf"\bq{i}\b", note, re.I) and n not in note.lower()
+                if not re.search(rf"\bq{i}\b", note, re.I)
+                and n.split("_", 1)[1] not in note.lower()
             ]
-            if note and len(no_qs) > 1 and unnamed:
+            if note and len(no_qs) > 1 and len(unnamed) == len(no_qs):
                 warnings.append(
                     f"{key}: the note does not say which part is about {', '.join(unnamed)} "
                     "(start each part with its question number, e.g. 'Q4: ...')"
@@ -1181,6 +1201,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
         "n_all_yes": len(all_yes),
         "n_no": len(said_no),
         "answered_no": sorted(said_no),
+        "answered_no_without_note": sorted(no_note),
         "n_confirms_warning": len(confirms),
         "confirms_warning": sorted(confirms),
         "n_pipeline_findings": len(findings),
@@ -1256,6 +1277,10 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
 
     old_rows = {r.get("study_key", ""): r for r in read_review_csv(old_csv)}
     new_rows = read_review_csv(new_csv)
+    for path, rows in ((old_csv, list(old_rows.values())), (new_csv, new_rows)):
+        missing = [c for c in QUESTION_NAMES if not rows or c not in rows[0]]
+        if missing:  # merging would silently drop those answers
+            raise ValueError(f"{path} lacks the question columns {', '.join(missing)}")
     old_sha = {s["study_key"]: s["image_sha256"] for s in old_m["studies"]}
     new_sha = {s["study_key"]: s["image_sha256"] for s in new_m["studies"]}
     merged: list[str] = []

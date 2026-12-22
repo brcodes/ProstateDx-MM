@@ -790,7 +790,7 @@ def write_html(
         *(f"<li><code>{_e(n)}</code>: {_e(q)}</li>" for n, q in CHECKS),
         "</ol><p class='small'>Record <code>pass</code>, <code>fail</code> or <code>na</code> per "
         "check and <code>pass</code>/<code>fail</code> overall in <code>review.csv</code>, with "
-        "your name, the date (YYYY-MM-DD) and a note for every fail. Then run "
+        "your name and the date (YYYY-MM-DD). Notes are optional. Then run "
         "<code>make qc-spotcheck-expert ARGS=&quot;--check-review "
         f"{_e(manifest['container_review_path'])}&quot;</code>."
         "</p>",
@@ -1007,8 +1007,8 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     """Validate a filled-in ``review.csv`` against its ``manifest.json`` and figures.
 
     Complete means: exactly the manifest's studies, every figure unchanged (sha256), every
-    check ``pass``/``fail``/``na``, ``overall`` ``pass``/``fail``, a reviewer, a YYYY-MM-DD date,
-    and a note on every row with a fail. Writes ``review_summary.json`` next to the CSV and
+    check ``pass``/``fail``/``na``, ``overall`` ``pass``/``fail``, a reviewer and a YYYY-MM-DD
+    date. Notes are optional. Writes ``review_summary.json`` next to the CSV and
     returns ``(exit code, summary)``: 0 = complete and all pass, 1 = complete with a failed
     study (by the reviewer or by an automated check), 2 = incomplete or inconsistent.
     """
@@ -1057,8 +1057,6 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
             )
         if overall == "fail" or "fail" in vals.values():
             failed.add(key)
-            if not r.get("notes", ""):
-                problems.append(f"{key}: a fail needs a note")
         image = folder / expected[key]["image_file"]
         if not image.exists() or file_sha256(image) != expected[key]["image_sha256"]:
             problems.append(f"{key}: figure is missing or changed since the report was made")

@@ -194,19 +194,19 @@ and states that organ identity is not judged.
 
 | Column | Question |
 |---|---|
-| `images_complete` | Do T2W, ADC and HBV each show a picture on every row? |
-| `outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? |
-| `outline_in_box` | Top row: are the yellow lines inside the cyan box in all three views? |
-| `outline_changes_gradually` | Does the outline change gradually from row to row, and do the bars rise and fall once? |
-| `sequences_overlay` | In the checkerboard, do edges run on across the tile borders? |
-| `outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? |
-| `fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? |
+| `q1_images_complete` | Do T2W, ADC and HBV each show a picture on every row? (All-magenta ADC/HBV rows running unbroken from the figure's first or last row, in a `PARTIAL_DWI_COVERAGE` study, are not a no; Q7 covers them.) |
+| `q2_outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? |
+| `q3_outline_in_box` | Top row: are the yellow lines inside the cyan box in all three views? |
+| `q4_outline_changes_gradually` | In the bar chart (one bar per crop slice), do the bars change gradually, without a sudden jump, drop or gap? Size only: the rows skip slices, so they are not compared, and a sideways move of the outline is not covered (tier 1 measures it as `max_centroid_step_mm`, without a flag). |
+| `q5_sequences_overlay` | In the checkerboard, do edges run on across the tile borders? |
+| `q6_outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? |
+| `q7_fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? An all-magenta ADC/HBV row is a no. |
 
 None asks where an organ is (unit-tested). `unsure` is a proper answer and marks the study as
-needing an expert; a `no` needs a note. The check sorts every `no`: one the study's own warning
-predicts (`outline_in_box` with `CROP_TRUNCATES_GLAND`, `fill_outside_outline` with
+needing an expert. The check sorts every `no`: one the study's own warning
+predicts (`q3_outline_in_box` with `CROP_TRUNCATES_GLAND`, `q7_fill_outside_outline` with
 `PARTIAL_DWI_COVERAGE` or `FILL_IN_GLAND`) goes to `confirms_warning`; one about the outline's
-shape (`outline_one_shape`, `outline_changes_gradually`, `outline_free_of_fluid`) goes to
+shape (`q2_outline_one_shape`, `q4_outline_changes_gradually`, `q6_outline_free_of_fluid`) goes to
 `needs_expert`, since only an expert can say whether that shape is wrong; any other goes to
 `pipeline_findings`.
 
@@ -226,12 +226,14 @@ all. `--merge-answers` copies answers from an earlier report's `review.csv` into
 copies only for studies in both and only into rows with no answer yet (a reviewer and date alone
 don't count), keeps added columns, and records what it did in `merged_answers.json`, including any
 new study the earlier report did not draw (none, when the inputs are the same).
-`--old-report <folder>` names the earlier report when its CSV was saved elsewhere.
+`--old-report <folder>` names the earlier report when its CSV was saved elsewhere. Both sheets need
+the numbered question columns; the merge refuses a sheet without them.
 
-**Notes.** One `notes` column serves all seven questions. A `no` needs a note, an `unsure`
-should have one, a `yes` needs none. Start each part with its question number:
-`Q4: outline jumps at slice 12; Q6: bright blob top left`. The check warns when a row with two or
-more `no` does not name each.
+**Notes.** One `notes` column serves all seven questions. Notes are
+optional; one on a `no` or `unsure` tells a later expert which slice to look at. The summary lists
+the `no` rows without one (`answered_no_without_note`). Start each part with its question number:
+`Q4: bar much shorter at slice 12; Q6: bright blob top left`. The check warns when a note on a row with
+two or more `no` names none of them.
 
 `11050_1001070` is the mask the dataset maintainers call completely off. It is added by key,
 whether or not tier 1 flags it: a known failure in the sample shows whether the
@@ -296,7 +298,7 @@ are recorded in `manifest.json`.
 | `adc_hbv_aligned` | Does the same outline fit the gland on ADC and HBV? | ADC, HBV and overlay columns |
 | `fill_neutral` | Does magenta (outside the DWI field of view, set to 0) cover only where there is no DWI signal, and not the gland? `na` if nothing is magenta | ADC and HBV columns |
 
-Then `overall` (`pass`/`fail`), `notes` (required for a fail), `reviewer` and `reviewed_on`
+Then `overall` (`pass`/`fail`), `notes` (optional), `reviewer` and `reviewed_on`
 (YYYY-MM-DD). `make qc-spotcheck-expert ARGS="--check-review <path>/review.csv"` validates the filled
 file (every study present, every figure unchanged by sha256, valid values) and exits 0 = complete
 and all pass, 1 = complete with a failed study (marked by the reviewer, or an automated check

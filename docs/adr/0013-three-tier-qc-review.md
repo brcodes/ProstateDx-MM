@@ -119,13 +119,13 @@ are judgments of drawn shapes, colours and overlaps.
 
 | Column | Question | Why a non-expert can answer it |
 |---|---|---|
-| `images_complete` | Do T2W, ADC and HBV each show a picture on every row? | blank, striped or scrambled panels are visible as such |
-| `outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? | shape, not location |
-| `outline_in_box` | Top row: are the yellow lines inside the cyan crop box in all three views? | overlap of two drawn overlays. It shows the *outline* is in the crop, not that the *gland* is (that needs the outline to be right: tier 3) |
-| `outline_changes_gradually` | Does the outline change gradually from row to row, and do the area bars rise and fall once? | shape over slices, not location |
-| `sequences_overlay` | In the T2W/ADC checkerboard, do edges run on across the tile borders? | continuity of edges, not what the edges are |
-| `outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? | brightness, not anatomy (free fluid is bright on ADC); the tier 1 fluid share per slice is drawn beside it |
-| `fill_outside_outline` | Does the magenta area (no diffusion data) stay outside the outline? | overlap of two drawn overlays |
+| `q1_images_complete` | Do T2W, ADC and HBV each show a picture on every row? | blank, striped or scrambled panels are visible as such |
+| `q2_outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? | shape, not location |
+| `q3_outline_in_box` | Top row: are the yellow lines inside the cyan crop box in all three views? | overlap of two drawn overlays. It shows the *outline* is in the crop, not that the *gland* is (that needs the outline to be right: tier 3) |
+| `q4_outline_changes_gradually` | In the area bars (one per crop slice), do the bars change gradually, without a sudden jump, drop or gap? | size over slices, not location |
+| `q5_sequences_overlay` | In the T2W/ADC checkerboard, do edges run on across the tile borders? | continuity of edges, not what the edges are |
+| `q6_outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? | brightness, not anatomy (free fluid is bright on ADC); the tier 1 fluid share per slice is drawn beside it |
+| `q7_fill_outside_outline` | Does the magenta area (no diffusion data) stay outside the outline? | overlap of two drawn overlays |
 
 These are the six questions of the approved design plus the fluid question, which reads a
 number tier 1 already measures. **Sample:** the expert tool's seeded sample (same rule and
@@ -141,9 +141,9 @@ identity is not judged. The report gives a drawn (not patient) yes/no example fo
 question and the situations a reviewer will meet on real data (a crop that cuts the outline,
 zero padding, filled tiles, per-study brightness scaling).
 
-**Outcome.** A `no` needs a note and is sorted into one of three lists. `confirms_warning`: the
-study's own warning predicts it (`outline_in_box` with `CROP_TRUNCATES_GLAND`;
-`fill_outside_outline` with `PARTIAL_DWI_COVERAGE` or tier 1 `FILL_IN_GLAND`), so the default
+**Outcome.** A `no` (a note is optional since 22 Dec 2026, see below) is sorted into one of three lists. `confirms_warning`: the
+study's own warning predicts it (`q3_outline_in_box` with `CROP_TRUNCATES_GLAND`;
+`q7_fill_outside_outline` with `PARTIAL_DWI_COVERAGE` or tier 1 `FILL_IN_GLAND`), so the default
 sample, which deliberately holds such studies, can be reviewed honestly without failing.
 `needs_expert`: a `no` on a question about what the outline looks like (one shape, gradual
 change, fluid), because tier 2 cannot turn that into a verdict on the mask (a widening at the
@@ -346,11 +346,71 @@ given in an earlier report into the new sheet:
 note. On `unsure` a note helps the expert, and on `yes` none is needed. Each part starts with
 its question number (`Q4: outline jumps at slice 12; Q6: ...`). When a row has two or more
 `no` and the note does not name each, the check warns. The warning does not make the review
-incomplete.
+incomplete. (Notes became optional on 22 Dec 2026, see below.)
 
 **Alternatives.** Choosing the 7 by eye (not pre-stated). `--max-studies 40` (it would change
 which flagged studies are drawn, because the seeded sample is never dropped). One notes column
 per question (seven more columns in a spreadsheet that is already wide).
+
+### Clarification of Q1 and Q7 (22 Dec 2026, after B had answered Q1 and Q2)
+
+B answered `q1_images_complete` "no" on 13 studies whose ADC and HBV panels are all magenta
+on one end slice; all 13 carry `PARTIAL_DWI_COVERAGE` (merged sheet, project files
+`qc-tier2/merged-2026-12-22/review.csv`). Q1 is meant for missing or broken images. Its "no"
+text already exempted a magenta area with a straight edge, but it did not say what to do when
+the whole panel is magenta. So it is now explicit:
+
+- **Not a Q1 `no`:** all-magenta ADC and HBV panels on rows that run unbroken from the first
+  or the last row of the figure, in a study with `PARTIAL_DWI_COVERAGE`. The figure's rows span
+  only the outlined slices, so its last row can be labelled e.g. "slice 14 of 20"; what counts
+  is the figure's first or last row. (Magenta is drawn on ADC and HBV only.)
+- **Still a Q1 `no`:** an all-magenta row with a normal row above and below it, or one in a
+  study without that warning.
+- **Q7:** `q7_fill_outside_outline` now says that such a row is a Q7 `no` (its rows always have
+  an outline). The study's warning predicts it, so the check records it as confirming the
+  warning.
+
+No question was added, and no figure, sample or outcome rule changed. Reports drawn before
+this date carry the old wording in their manifest and page. B's 13 Q1 answers are changed to
+`yes` only after B confirms, keeping B's notes; the change is recorded here.
+
+### Notes became optional (22 Dec 2026, partway through the review)
+
+Until now the check rejected a `no` without a note. B decided that the review is the
+yes/no/unsure answers and that notes are optional, to keep the time it takes in proportion. This
+changed after B had answered Q1 and Q2 (with notes). The expert check (tier 3) no longer
+requires a note on a `fail` either.
+
+- **What is lost:** without a note, a later expert gets the study and the question, not the
+  slice or what was seen. `review_summary.json` lists those rows under
+  `answered_no_without_note`.
+- **What is kept:** every answer, the sorting of each `no`, and the meaning of the exit codes (a
+  `no` without a note no longer makes the review incomplete). The question-number warning now
+  appears only when a note names none of its row's `no` answers.
+- **How blanks were filled:** B works one column at a time and types only the exceptions. Blanks
+  become `yes` only in columns B says are finished (Q1 and Q2 so far). The check itself never
+  reads a blank as `yes`.
+
+### Numbered question columns (22 Dec 2026)
+
+The question columns are now `q1_images_complete` to `q7_fill_outside_outline`, so the sheet, the
+page and the `Q4:` style notes use the same number. The questions did not change. Reports drawn
+with the earlier unnumbered names are not supported: the check refuses them and asks for a new
+report, and `--merge-answers` refuses a sheet without the numbered columns.
+
+### Q4 is judged from the bars only (22 Dec 2026, before B had answered it)
+
+Q4 asked the reviewer to compare neighbouring picture rows as well as the bars. B pointed out
+that the rows are a sample of the slices (6 by default), so a jump between two
+rows can be the skipped slices: a false positive built into the question. Q4 now uses only the bars, which show the
+outlined area of all 20 crop slices.
+
+- **Not covered by tier 2:** a sideways move of the outline between slices, since the bars show
+  size and not position. Tier 1 measures it on every slice (`max_centroid_step_mm`) and
+  reports it without a flag (amendment 1). No check was added.
+- **Outside the crop:** slices of the mask beyond the crop have no bar, and a slice cut at the side has
+  a shorter one; `CROP_TRUNCATES_GLAND` and Q3 cover that. If the only jump is at cut slices,
+  the answer is unsure.
 
 ## Sources
 
