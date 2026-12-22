@@ -194,13 +194,13 @@ and states that organ identity is not judged.
 
 | Column | Question |
 |---|---|
-| `images_complete` | Do T2W, ADC and HBV each show a picture on every row? (An all-magenta ADC/HBV panel on an end row of a `PARTIAL_DWI_COVERAGE` study is not a no; Q7 covers it.) |
+| `images_complete` | Do T2W, ADC and HBV each show a picture on every row? (All-magenta ADC/HBV rows running unbroken from the figure's first or last row, in a `PARTIAL_DWI_COVERAGE` study, are not a no; Q7 covers them.) |
 | `outline_one_shape` | Is the yellow outline one closed shape per row, without islands or holes? |
 | `outline_in_box` | Top row: are the yellow lines inside the cyan box in all three views? |
 | `outline_changes_gradually` | Does the outline change gradually from row to row, and do the bars rise and fall once? |
 | `sequences_overlay` | In the checkerboard, do edges run on across the tile borders? |
 | `outline_free_of_fluid` | On ADC, is the inside of the outline free of a large, uniformly white area? |
-| `fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? An all-magenta row with an outline is a no. |
+| `fill_outside_outline` | Does the magenta area stay outside the outline (yes if nothing is magenta)? An all-magenta ADC/HBV row is a no. |
 
 None asks where an organ is (unit-tested). `unsure` is a proper answer and marks the study as
 needing an expert; a `no` needs a note. The check sorts every `no`: one the study's own warning

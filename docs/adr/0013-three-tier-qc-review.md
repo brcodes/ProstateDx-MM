@@ -360,12 +360,15 @@ on one end slice; all 13 carry `PARTIAL_DWI_COVERAGE` (merged sheet, project fil
 text already exempted a magenta area with a straight edge, but it did not say what to do when
 the whole panel is magenta. So it is now explicit:
 
-- **Not a Q1 `no`:** an all-magenta ADC or HBV panel on rows at the top or bottom of the stack,
-  in a study with `PARTIAL_DWI_COVERAGE`.
-- **Still a Q1 `no`:** an all-magenta T2W panel, one on a middle row, or one in a study without
-  that warning.
-- **Q7:** `fill_outside_outline` now says that such a row with an outline is a Q7 `no`. The
-  study's warning predicts it, so the check records it as confirming the warning.
+- **Not a Q1 `no`:** all-magenta ADC and HBV panels on rows that run unbroken from the first
+  or the last row of the figure, in a study with `PARTIAL_DWI_COVERAGE`. The figure's rows span
+  only the outlined slices, so its last row can be labelled e.g. "slice 14 of 20"; what counts
+  is the figure's first or last row. (Magenta is drawn on ADC and HBV only.)
+- **Still a Q1 `no`:** an all-magenta row with a normal row above and below it, or one in a
+  study without that warning.
+- **Q7:** `fill_outside_outline` now says that such a row is a Q7 `no` (its rows always have
+  an outline). The study's warning predicts it, so the check records it as confirming the
+  warning.
 
 No question was added, and no figure, sample or outcome rule changed. Reports drawn before
 this date carry the old wording in their manifest and page. B's 13 Q1 answers are changed to
