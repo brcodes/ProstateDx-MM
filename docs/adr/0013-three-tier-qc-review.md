@@ -352,6 +352,25 @@ incomplete.
 which flagged studies are drawn, because the seeded sample is never dropped). One notes column
 per question (seven more columns in a spreadsheet that is already wide).
 
+### Clarification of Q1 and Q7 (22 Dec 2026, after B had answered Q1 and Q2)
+
+B answered `images_complete` (Q1) "no" on 13 studies whose ADC and HBV panels are all magenta
+on one end slice; all 13 carry `PARTIAL_DWI_COVERAGE` (merged sheet, project files
+`qc-tier2/merged-2026-12-22/review.csv`). Q1 is meant for missing or broken images. Its "no"
+text already exempted a magenta area with a straight edge, but it did not say what to do when
+the whole panel is magenta. So it is now explicit:
+
+- **Not a Q1 `no`:** an all-magenta ADC or HBV panel on rows at the top or bottom of the stack,
+  in a study with `PARTIAL_DWI_COVERAGE`.
+- **Still a Q1 `no`:** an all-magenta T2W panel, one on a middle row, or one in a study without
+  that warning.
+- **Q7:** `fill_outside_outline` now says that such a row with an outline is a Q7 `no`. The
+  study's warning predicts it, so the check records it as confirming the warning.
+
+No question was added, and no figure, sample or outcome rule changed. Reports drawn before
+this date carry the old wording in their manifest and page. B's 13 Q1 answers are changed to
+`yes` only after B confirms, keeping B's notes; the change is recorded here.
+
 ## Sources
 
 - Montagne S, et al. Challenge of prostate MRI segmentation on T2-weighted images:

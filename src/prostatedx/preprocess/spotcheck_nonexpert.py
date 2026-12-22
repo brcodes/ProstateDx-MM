@@ -117,8 +117,11 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
         "images_complete",
         "Do T2W, ADC and HBV each show a picture on every row?",
         "a panel that is blank, all one grey, striped or scrambled. Not a 'no': a magenta area "
-        "with a straight edge (the diffusion scan ends there) or a black band across all "
-        "columns (the crop reaches past the scanned area and is padded)",
+        "with a straight edge (the diffusion scan ends there); an ADC or HBV panel that is all "
+        "magenta on rows at the top or bottom of the stack, in a study with the "
+        "PARTIAL_DWI_COVERAGE warning (the diffusion scan stopped short; Q7 asks about it); or a "
+        "black band across all columns (the crop reaches past the scanned area and is padded). "
+        "An all-magenta panel on T2W, on a middle row, or without that warning is a 'no'",
         "rows, columns T2W, ADC, HBV",
     ),
     (
@@ -164,7 +167,9 @@ QUESTIONS: tuple[tuple[str, str, str, str], ...] = (
         "fill_outside_outline",
         "Does the magenta area (no diffusion data) stay outside the yellow outline? Answer yes "
         "when nothing is magenta.",
-        "magenta inside the yellow outline",
+        "magenta inside the yellow outline, including a row where the ADC or HBV panel is all "
+        "magenta and the row has an outline (a PARTIAL_DWI_COVERAGE warning or FILL_IN_GLAND "
+        "flag predicts this)",
         "ADC and HBV columns",
     ),
 )
@@ -206,6 +211,9 @@ SPECIAL_CASES: tuple[str, ...] = (
     "padded with zeros. This is expected and is not a 'no' for images_complete.",
     "Magenta areas and flat tiles in the checkerboard: no diffusion data there (filled with a "
     "neutral value, ADR-0011). Judge sequences_overlay on the other tiles.",
+    "A whole ADC or HBV panel magenta on the top or bottom rows, with a PARTIAL_DWI_COVERAGE "
+    "warning: the diffusion scan stopped short of those slices. That is not a 'no' for "
+    "images_complete (Q1); answer fill_outside_outline (Q7) 'no' if the row has an outline.",
     "Brightness is scaled per study (1st to 99th percentile), so 'white' on ADC means the "
     "brightest part of this study, not a fixed fluid level. The blue dots on the bars are the "
     "measured fluid share from the automated checks.",
