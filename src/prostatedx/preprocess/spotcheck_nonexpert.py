@@ -1095,7 +1095,7 @@ def check_review(review_csv: Path) -> tuple[int, dict[str, Any]]:
     finding, a failed automated grid check or a study that was not drawn), 2 = incomplete or
     inconsistent.
 
-    A row with two or more ``no`` whose note names none of them (``Q4`` or the column
+    A row with two or more ``no`` whose note names none of them (``Q4`` or the question's
     name) gets a warning, which does not make the review incomplete.
     """
     folder = review_csv.parent
@@ -1272,6 +1272,10 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
 
     old_rows = {r.get("study_key", ""): r for r in read_review_csv(old_csv)}
     new_rows = read_review_csv(new_csv)
+    for path, rows in ((old_csv, list(old_rows.values())), (new_csv, new_rows)):
+        missing = [c for c in QUESTION_NAMES if not rows or c not in rows[0]]
+        if missing:  # merging would silently drop those answers
+            raise ValueError(f"{path} lacks the question columns {', '.join(missing)}")
     old_sha = {s["study_key"]: s["image_sha256"] for s in old_m["studies"]}
     new_sha = {s["study_key"]: s["image_sha256"] for s in new_m["studies"]}
     merged: list[str] = []

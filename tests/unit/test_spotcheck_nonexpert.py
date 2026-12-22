@@ -449,3 +449,13 @@ def test_question_columns_are_numbered_and_other_columns_are_refused(
     with pytest.raises(ValueError, match="draw a new report"):
         ne.check_review(review)
     assert ne.main(["--check-review", str(review)]) == 2
+    # the merge refuses such a sheet instead of silently dropping its answers
+    _draw(archive, tmp_path / "new", "--extra", "0")
+    new = tmp_path / "new" / "review.csv"
+    before = new.read_bytes()
+    _fill(review, {DEV[0]: {"notes": "Q1: blank"}})
+    review.write_text(re.sub(r"\bq\d_", "", review.read_text()))
+    for old, into in ((review, new), (new, review)):
+        with pytest.raises(ValueError, match="lacks the question columns"):
+            ne.merge_answers(old, into)
+    assert new.read_bytes() == before

@@ -396,7 +396,7 @@ requires a note on a `fail` either.
 The question columns are now `q1_images_complete` to `q7_fill_outside_outline`, so the sheet, the
 page and the `Q4:` style notes use the same number. The questions did not change. Reports drawn
 with the earlier unnumbered names are not supported: the check refuses them and asks for a new
-report.
+report, and `--merge-answers` refuses a sheet without the numbered columns.
 
 ## Sources
 
