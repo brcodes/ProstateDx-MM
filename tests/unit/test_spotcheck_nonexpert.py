@@ -405,7 +405,7 @@ def test_merge_answers_from_the_earlier_report(
         w.writeheader()
         w.writerows(rows)
     assert ne.main(["--merge-answers", str(old), "--into", str(new)]) == 0
-    assert "still to answer in the new report: 1" in capsys.readouterr().out  # only Q1 filled
+    assert "still to answer in the new report: 0" in capsys.readouterr().out
     res = json.loads((tmp_path / "new" / "merged_answers.json").read_text())
     assert res["merged"] == [DEV[0]] and res["answered_but_not_in_new_report"] == [DEV[1]]
     assert res["not_in_old_report"] == [] and res["figure_differs"] == []

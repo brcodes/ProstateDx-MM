@@ -197,8 +197,9 @@ def slice_form(mask: np.ndarray, min_slice_voxels: int) -> dict[str, Any]:
     slice border) as a share of the filled slice outline. Returns the lowest piece share
     (``min_slice_piece_share``), the highest hole share (``max_slice_hole_share``), both None
     when no slice is large enough, and the full-grid z indexes of slices that are in more than
-    one piece (``split_slices``) or have a hole (``holed_slices``): among the slices judged, however small the second piece
-    or the hole (the flags use the two shares, these lists only say where to look).
+    one piece (``split_slices``) or have a hole (``holed_slices``): among the slices judged,
+    however small the second piece or the hole (the flags use the two shares, these lists only
+    say where to look).
     """
     eight = np.ones((3, 3), dtype=bool)
     piece_shares: list[float] = []
