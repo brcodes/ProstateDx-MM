@@ -508,11 +508,11 @@ not read from the file.
   piece holding 60 % of the slice's outline (limit 98 %), and two slices have holes, up to
   2.4 % of the filled outline (limit 0.5 %). The rule was fixed before this run and was not
   adjusted after it.
-- The seven flags of version 2.0.0 are unchanged on every study (compared study by study
+- The flags of version 2.0.0 (five of its nine were raised) are unchanged on every study (compared study by study
   with the version 2.0.0 table). 36 studies raise a new flag; 33 of them had no flag before.
 - Of the three studies where B's review found an outline in two islands, all three raise
   `SLICE_FRAGMENTS`. One of them is at 97.9 % against the 98 % limit, so the rule only just
-  catches it; the limit stays where it was.
+  catches it; the limit stays where it was. That study gets no targeted place in the review.
 - Among the 31 `SLICE_FRAGMENTS` studies the largest piece holds a median of 76 % of the
   split slice; 27 have one split slice, 4 have two. Hole shares of the 6 `SLICE_HOLES` studies
   run from 0.6 % to 21.9 %.
