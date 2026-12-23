@@ -156,12 +156,18 @@ very large gland can raise one on a correct mask. The expert review (tier 3) has
 performed; see ADR-0013.
 
 **First full run** (version 2.0.0, 20 Dec 2026, code `149aabd`,
-`$DATA/qc_auto/v1.2.0/summary.json`): 1,203 studies measured, 0 not measured, 122 flagged
+`$DATA/qc_auto/v1.2.0/summary.json`, since the 2.1.0 run under `previous/autoqc-v2.0.0/`): 1,203 studies measured, 0 not measured, 122 flagged
 (`MASK_TOUCHES_VOLUME_EDGE` 101, all in the slice direction; `FILL_IN_GLAND` 28;
 `GLAND_ADC_IMPLAUSIBLE` 13; `VOLUME_VS_REPORT` 5; `VOLUME_IMPLAUSIBLE` 1). The known bad mask
 `11050_1001070` is **not** flagged: it is one piece of normal volume, only flat and wide.
 Tier 1 finds broken or implausibly sized masks, not a well-formed mask of the wrong shape or
 in the wrong place. Recorded as a limitation; no threshold was tuned on that case (ADR-0013).
+
+**Full run of version 2.1.0** (23 Dec 2026, `$DATA/qc_auto/v1.2.0/qc_auto.csv`): 1,203 measured,
+0 not measured, 155 flagged (the version 2.0.0 flags unchanged on every study, plus
+`SLICE_FRAGMENTS` 31 and `SLICE_HOLES` 6). `11050_1001070` is flagged by both per-slice flags;
+the rule was fixed before the run and not adjusted. A well-formed mask in the wrong place is
+still not found.
 
 **Guards.** Development folds only (fold-4 keys refused outright, Prostate158 never read).
 Label-blind: images, the whole-gland mask, the sidecar and, for `VOLUME_VS_REPORT` only, the
