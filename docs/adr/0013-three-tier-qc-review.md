@@ -398,9 +398,10 @@ requires a note on a `fail` either.
 ### Numbered question columns (22 Dec 2026)
 
 The question columns are now `q1_images_complete` to `q7_fill_outside_outline`, so the sheet, the
-page and the `Q4:` style notes use the same number. The questions did not change. Reports drawn
-with the earlier unnumbered names are not supported: the check refuses them and asks for a new
-report, and `--merge-answers` refuses a sheet without the numbered columns.
+page and the `Q4:` style notes use the same number. The questions did not change. Sheets
+with the earlier unnumbered names are not supported: the checks and `--merge-answers` refuse them.
+`--check-review` also refuses a report drawn with those names; `make qc-review-check` (below)
+accepts its figures and records the difference.
 
 ### Q4 is judged from the bars only (22 Dec 2026, before B had answered it)
 
@@ -434,7 +435,8 @@ What differed along the way:
 
 - **Figures.** For the 31 studies carried over, Q1 and Q2 were answered in report
   `20261221T150937Z-be53c7` and Q3 to Q6 in `20261221T174242Z-be05e9`. The figures of the studies
-  in both reports have identical hashes, so the sheet names the later one. The studies new to the
+  in both reports have identical hashes; the sheet, whose
+  figure columns were filled in by hand for these rows, names the later one. The studies new to the
   final sample are drawn in
   `20261223T183537Z-f83779` (not yet answered when this was written). Between the code of the last two reports,
   the drawing differs in one column title (`Q1 Q2 Q4  T2W` became `Q1 Q2  T2W`), and the

@@ -221,10 +221,12 @@ make qc-spotcheck-nonexpert ARGS="--merge-answers <old>/review.csv --into <new>/
 
 Each row of `review.csv` names the picture it was answered from: `image_sha256` and, right of it,
 `figure_run_id`, the folder name of the report that holds that picture. `--merge-answers` carries
-both along with the answers, so one sheet can hold answers given on several reports.
+both along with the answers, so one sheet can hold answers given on several reports. It lists rows
+that are only partly answered and whose new picture differs: finish those from the earlier picture.
 `review_completed` is the day the row was finished (the last day, if it took several).
 
-`make qc-review-check` finds the newest report with exactly the sheet's studies, checks that the
+`make qc-review-check` finds the report with exactly the sheet's studies (of several, the newest one
+that a row names), checks that the
 sheet is complete and that every row's picture is unchanged in the report the row names, and prints
 the totals and the reports used (`figure_runs` in the summary). A complete review
 exits normally even with findings; only an incomplete or altered one fails. For a `q3_outline_in_box`

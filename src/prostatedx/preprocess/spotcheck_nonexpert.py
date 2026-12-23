@@ -1358,27 +1358,29 @@ def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
 
 
 def find_report(rows: Sequence[Mapping[str, str]], reports_root: Path) -> Path:
-    """Folder of the newest non-expert report whose studies are exactly those of a review sheet's
-    ``rows``: the sample the sheet completes. The pictures themselves may come from earlier
-    reports (``figure_run_id``); :func:`check_review` checks each one.
+    """Folder of the non-expert report whose studies are exactly those of a review sheet's
+    ``rows``: the sample the sheet completes. Of several, the newest that a row names in
+    ``figure_run_id`` (a later redraw nobody answered does not take the result), else the newest.
+    The pictures may come from earlier reports; :func:`check_review` checks each one.
 
     ``reports_root`` is searched as ``v<version>/<run_id>/manifest.json``. Raises ``ValueError``
     when no report matches.
     """
     want = Counter(r.get("study_key", "") for r in rows)
-    found: list[tuple[str, Path]] = []
+    named = {r.get("figure_run_id", "") for r in rows}
+    found: list[tuple[bool, str, Path]] = []
     for path in reports_root.glob("*/*/manifest.json"):
         m = json.loads(path.read_text())
         if m.get("tier") != TIER:
             continue
         if want == Counter(s["study_key"] for s in m["studies"]):
-            found.append((str(m.get("created_utc", "")), path.parent))
+            found.append((m["run_id"] in named, str(m.get("created_utc", "")), path.parent))
     if not found:
         raise ValueError(
             f"no report under {reports_root} has exactly the studies of this sheet "
             "(column study_key): was a row added, removed or changed?"
         )
-    return max(found)[1]
+    return max(found)[2]
 
 
 def crop_warning_gap(
@@ -1493,8 +1495,9 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
     row that has no answer yet (nothing is overwritten). Both folders must be non-expert reports
     of the same preprocessing version. A study whose figure differs from the one that was
     answered (another sha256) is still copied and listed under ``figure_differs``, so the record
-    shows which answers were given on an earlier drawing. Writes ``merged_answers.json`` next to
-    ``new_csv`` and returns it.
+    shows which answers were given on an earlier drawing; those of them with a question still
+    open are listed under ``finish_on_earlier_figure``, because a row names one picture. Writes
+    ``merged_answers.json`` next to ``new_csv`` and returns it.
 
     A row counts as answered when a question or ``notes`` is filled (``reviewer`` and
     ``review_completed`` alone do not count). ``old_report`` is the earlier report's folder when
@@ -1523,6 +1526,7 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
     new_sha = {s["study_key"]: s["image_sha256"] for s in new_m["studies"]}
     merged: list[str] = []
     changed: list[str] = []
+    finish_earlier: list[str] = []
     skipped: list[str] = []
     for r in new_rows:
         key = r.get("study_key", "")
@@ -1534,6 +1538,8 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
             continue
         if old["image_sha256"] != new_sha.get(key):
             changed.append(key)
+            if any(not old.get(c, "").strip() for c in QUESTION_NAMES):
+                finish_earlier.append(key)
         r.update({c: old.get(c, "") for c in FIGURE_COLUMNS})
         r.update({c: old.get(c, "") for c in cols if old.get(c, "").strip() or c in answer_cols})
         merged.append(key)
@@ -1556,6 +1562,7 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
         "merged": sorted(merged),
         "already_answered": sorted(skipped),
         "figure_differs": sorted(changed),
+        "finish_on_earlier_figure": sorted(finish_earlier),
         "answered_but_not_in_new_report": sorted(
             answered_old - {r.get("study_key") for r in new_rows}
         ),
@@ -1683,6 +1690,8 @@ def main(argv: list[str] | None = None) -> int:
             f"  answered before but not in the new report: "
             f"{len(res['answered_but_not_in_new_report'])}\n"
             f"  in the new report but not drawn in the old one: {res['not_in_old_report']}\n"
+            f"  partly answered on another drawing (finish these from the report named in "
+            f"figure_run_id): {res['finish_on_earlier_figure']}\n"
         )
         with args.into.open(newline="") as f:
             left = [

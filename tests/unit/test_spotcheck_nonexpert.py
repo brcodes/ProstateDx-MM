@@ -417,6 +417,12 @@ def test_merge_answers_from_the_earlier_report(
     assert row["figure_run_id"] == json.loads((old.parent / "manifest.json").read_text())["run_id"]
     code, summary = ne.check_review(new)
     assert summary["complete"] and summary["answered_no"] == [DEV[0]] and code == 1
+    # partly answered on another drawing: the row keeps the earlier picture and is listed
+    _draw(archive, tmp_path / "new2", "--extra", "0", "--max-studies", "1", "--slices", "2")
+    _fill(old, {DEV[0]: {"q5_sequences_overlay": ""}})
+    res = ne.merge_answers(old, tmp_path / "new2" / "review.csv")
+    assert res["figure_differs"] == res["finish_on_earlier_figure"] == [DEV[0]]
+    _fill(old, {DEV[0]: {"q1_images_complete": "no", "notes": "Q1: ADC blank"}})
     # an answer already in the new sheet is never overwritten
     _fill(new, {DEV[0]: {"notes": "mine"}})
     ne.merge_answers(old, new)
@@ -547,6 +553,13 @@ def test_submit_checks_each_figure_in_the_report_its_row_names(
     assert s["q3_no_without_warning"] == {key: 0.004}
     assert (final / "final_review.csv").read_bytes() == sheet.read_bytes()
     assert not (early / "review_summary.json").exists()
+
+    # a later redraw of the same studies, which no row names, does not take the result
+    _draw(archive, folder / "redraw", "--all-candidates", "--slices", "1")
+    r_m = json.loads((folder / "redraw" / "manifest.json").read_text())
+    r_m["created_utc"] = "2099-01-01T00:00:00+00:00"
+    (folder / "redraw" / "manifest.json").write_text(json.dumps(r_m))
+    assert ne.find_report(ne.read_review_csv(sheet), folder.parent) == final
 
     # a different complete sheet keeps the first one; a missing QC table is "not recorded"
     good = sheet.read_text()
