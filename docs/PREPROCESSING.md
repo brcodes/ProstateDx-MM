@@ -219,14 +219,27 @@ make qc-review-check REVIEW=~/Downloads/review.csv         # check the finished 
 make qc-spotcheck-nonexpert ARGS="--merge-answers <old>/review.csv --into <new>/review.csv"  # carry answers over
 ```
 
-`make qc-review-check` finds the report the sheet answers by its study keys and figure hashes, checks
-that it is complete and that the figures are unchanged, and prints the totals. A complete review
+Each row of `review.csv` names the picture it was answered from: `image_sha256` and, right of it,
+`figure_run_id`, the folder name of the report that holds that picture. `--merge-answers` carries
+both along with the answers, so one sheet can hold answers given on several reports.
+`review_completed` is the day the row was finished (the last day, if it took several).
+
+`make qc-review-check` finds the newest report with exactly the sheet's studies, checks that the
+sheet is complete and that every row's picture is unchanged in the report the row names, and prints
+the totals and the reports used (`figure_runs` in the summary). A complete review
 exits normally even with findings; only an incomplete or altered one fails. For a `q3_outline_in_box`
 `no` without a crop warning it prints the share of the outline outside the crop: the warning needs
 more than 1 %, the question asks for any crossing. The sheet is kept as `final_review.csv` in that
 report's folder, with `review_summary.json`; an earlier, different final sheet is kept under its
-hash. The sheet needs the numbered columns; the report it
-matches may have been drawn before they were numbered (recorded as `report_question_names_differ`).
+hash. The sheet needs today's columns; a report it
+names may have been drawn before they were numbered (recorded as `question_names_differ` under `figure_runs`).
+
+**How the first review was done.** It ran over several days (from 21 Dec 2026) while the checks
+themselves were being engineered, so its answers come from more than one report; `figure_run_id`
+says which. Only minor differences are expected between the earlier figures and the final ones
+(a column title and header text). Some question wording also changed on the way, and Q7 was
+derived from the Q1 pass, not answered separately: see ADR-0013, "The review ran while the checks
+were being engineered".
 
 **The review sample** (ADR-0013 amendment 3; B's first review was drawn under amendment 2,
 with up to 60 candidates). A review has 40 places (`--max-studies`). Up to 33 go to requested
@@ -242,7 +255,7 @@ copies only for studies in both and only into rows with no answer yet (a reviewe
 don't count), keeps added columns, and records what it did in `merged_answers.json`, including any
 new study the earlier report did not draw (none, when the inputs are the same).
 After the merge it prints how many studies still have a question without an answer, and which. `--old-report <folder>` names the earlier report when its CSV was saved elsewhere. Both sheets need
-the numbered question columns; the merge refuses a sheet without them.
+today's columns; the merge refuses a sheet without them.
 
 **Notes.** One `notes` column serves all seven questions. Notes are
 optional; one on a `no` or `unsure` tells a later expert which slice to look at. The summary lists
