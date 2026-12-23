@@ -38,6 +38,7 @@ def measured(mask: np.ndarray, **extra: object) -> dict:
     m = {"study_key": DEV[0], "shift_inplane_mm": 0.0, "fluid_share": None}
     m.update(aq.mask_form(mask, SPACING))
     if m["n_voxels"]:
+        m.update(aq.slice_form(mask, THR.min_slice_voxels))
         m.update(aq.slice_profile(mask, SPACING, THR.peak_prominence))
     m.update(extra)
     return m
@@ -81,6 +82,58 @@ def test_each_mask_fault_raises_its_flag(fault: str, flag: str) -> None:
     elif fault == "empty":
         mask[:] = False
     assert flag in aq.flags_for(measured(mask), THR)
+
+
+def test_outline_split_within_a_slice_is_flagged_though_one_piece_in_3d() -> None:
+    mask = ellipsoid()
+    mask[12, :, 46:50] = False  # slice 12 is cut into a left and a right island
+    m = measured(mask)
+    assert m["n_pieces"] == 1 and m["largest_piece_share"] == 1.0  # joined through slice 11
+    assert m["split_slices"] == [12] and m["n_split_slices"] == 1
+    assert m["min_slice_piece_share"] == pytest.approx(0.5, abs=0.02)
+    flags = aq.flags_for(m, THR)
+    assert "SLICE_FRAGMENTS" in flags and "MASK_FRAGMENTS" not in flags
+
+
+def test_hole_within_a_slice_is_flagged_though_not_enclosed_in_3d() -> None:
+    mask = ellipsoid()
+    mask[:, 40:56, 40:56] = False  # a tunnel through every slice: open at both ends in 3-D
+    m = measured(mask)
+    assert m["hole_share"] == 0 and m["n_holed_slices"] == m["n_slices"]
+    flags = aq.flags_for(m, THR)
+    assert "SLICE_HOLES" in flags and "MASK_HOLES" not in flags
+
+
+def test_slice_check_ignores_specks_and_slices_too_small_to_judge() -> None:
+    mask = ellipsoid()
+    mask[10, 2, 2] = True  # one stray voxel next to a slice of thousands
+    mask[10, 47, 47] = False  # and a one-voxel pinhole
+    m = measured(mask)
+    assert m["split_slices"] == [10] and m["holed_slices"] == [10]  # measured ...
+    assert not {"SLICE_FRAGMENTS", "SLICE_HOLES"} & set(aq.flags_for(m, THR))  # ... not flagged
+    tip = np.zeros((4, 40, 40), dtype=bool)
+    tip[1, 5:10, 5:10] = tip[1, 20:25, 20:25] = True  # 50 voxels in two islands: below 100
+    form = aq.slice_form(tip, THR.min_slice_voxels)
+    assert form["min_slice_piece_share"] is None and form["split_slices"] == []
+    assert "SLICE_FRAGMENTS" not in aq.flags_for({**measured(ellipsoid()), **form}, THR)
+
+
+def test_outputs_of_another_tool_version_are_kept_once(tmp_path: Path) -> None:
+    out = tmp_path / "qc"
+    out.mkdir()
+    assert aq.keep_previous_outputs(out) is None  # first run: nothing to keep
+    (out / "summary.json").write_text(json.dumps({"autoqc_version": "2.0.0"}))
+    (out / "qc_auto.csv").write_text("study_key\n")
+    dest = aq.keep_previous_outputs(out)
+    assert dest == out / "previous" / "autoqc-v2.0.0"
+    assert (dest / "qc_auto.csv").read_text() == "study_key\n" and (dest / "summary.json").exists()
+    (out / "qc_auto.csv").write_text("changed\n")
+    assert aq.keep_previous_outputs(out) is None  # an existing copy is never overwritten
+    assert (dest / "qc_auto.csv").read_text() == "study_key\n"
+    (out / "summary.json").write_text(json.dumps({"autoqc_version": aq.AUTOQC_VERSION}))
+    assert aq.keep_previous_outputs(out) is None  # same version: a rerun, nothing to keep
+    (out / "summary.json").write_text(json.dumps({"autoqc_version": "../x"}))
+    assert aq.keep_previous_outputs(out) is None  # not a version string
 
 
 def test_slice_profile_fluid_and_shift_are_measured_but_raise_no_flag() -> None:
@@ -252,7 +305,7 @@ def test_run_measures_dev_studies_only_and_resumes(
     assert summary["flag_counts"] == {"FILL_IN_GLAND": 1, "VOLUME_VS_REPORT": 1}
     assert summary["n_with_report_volume"] == 3 and summary["label_blind"] is True
     assert summary["described"] == {} and summary["n_shift_not_estimated"] == 0  # 3 studies
-    assert summary["autoqc_version"] == "2.0.0" and summary["schema"] == 2
+    assert summary["autoqc_version"] == "2.1.0" and summary["schema"] == 2
     page = (out / "index.html").read_text()
     assert "carry no flag" in page and "outlier" not in page.lower()
     # a cache entry from another tool version is not used

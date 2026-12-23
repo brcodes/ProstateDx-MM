@@ -112,6 +112,7 @@ excludes nothing and changes no output; exclusions stay with ADR-0011.
 | Group | Flags | What is measured |
 |---|---|---|
 | Mask form | `MASK_EMPTY`, `MASK_FRAGMENTS`, `MASK_HOLES`, `MASK_SLICE_GAP`, `MASK_TOUCHES_VOLUME_EDGE` | pieces, enclosed holes, missing slices, contact with the scan volume's faces |
+| Mask form, slice by slice (since 2.1.0) | `SLICE_FRAGMENTS`, `SLICE_HOLES` | in any slice with at least 100 outlined voxels: the largest piece holds < 98 % of that slice's outline, or enclosed holes are > 0.5 % of the filled slice outline (the same two limits as the 3-D checks). An outline can be split within a slice and still be one body in 3-D |
 | Mask size | `VOLUME_IMPLAUSIBLE`, `VOLUME_VS_REPORT` | volume against 10–250 mL and against the radiology report's volume (ratio 0.5–2.0) |
 | ADC units | `GLAND_ADC_IMPLAUSIBLE` | the gland's median ADC against 500–2500 × 10⁻⁶ mm²/s |
 | Fill | `FILL_IN_GLAND` | share of the outline outside the ADC or HBV field of view (neutral-filled, ADR-0011) |
@@ -170,10 +171,10 @@ repository.
 
 ## Non-expert visual review (`make qc-spotcheck-nonexpert`, tier 2 of ADR-0013)
 For a reviewer who is not a radiologist. Run it after `make qc-auto`.
-`prostatedx.preprocess.spotcheck_nonexpert` selects as candidates the expert tool's seeded sample (same rule and
-seed, so both tiers look at the same studies) plus the QC-passed studies tier 1 flagged, rarest
-flag first (then most flags), up to 60 candidates (`--max-studies`), and draws the review sample
-of them (below; how many flagged studies were left out is in the manifest, the report and the
+`prostatedx.preprocess.spotcheck_nonexpert` draws a review of 40 studies (`--max-studies`): requested keys, then the
+QC-passed studies tier 1 flagged, rarest flag first (then most flags), for up to 33 places, and
+studies without a flag from the expert tool's seeded sample (same rule and seed) for the rest
+(below; how many flagged studies were left out is in the manifest, the report and the
 review summary). It writes under
 `$DATA/qc_review_nonexpert/v<version>/<run_id>/`: `index.html` (self-contained: instructions,
 every question with a drawn yes/no example, the situations met on real data, every figure),
@@ -212,7 +213,8 @@ shape (`q2_outline_one_shape`, `q4_outline_changes_gradually`, `q6_outline_free_
 
 ```bash
 # from the repo on the host (each make target starts its own container)
-make qc-spotcheck-nonexpert ARGS="--keys 11050_1001070"   # adds the known failed mask
+make qc-spotcheck-nonexpert                                 # the review of 40 studies
+make qc-spotcheck-nonexpert ARGS="--keys <key>"            # one-off: also draw a named study
 make qc-review-check REVIEW=~/Downloads/review.csv         # check the finished sheet, wherever it is saved
 make qc-spotcheck-nonexpert ARGS="--merge-answers <old>/review.csv --into <new>/review.csv"  # carry answers over
 ```
@@ -226,16 +228,20 @@ report's folder, with `review_summary.json`; an earlier, different final sheet i
 hash. The sheet needs the numbered columns; the report it
 matches may have been drawn before they were numbered (recorded as `report_question_names_differ`).
 
-**The review sample** (ADR-0013 amendment 2). The tool first selects candidates as described
-above, up to 60. It then draws every requested or flagged candidate plus 7 others (`--extra`):
-one at random from each sample group, then the rest at random (seed 20261221, ranked by
-sha256, so it is the same on every machine). The files are the usual ones, with fewer rows.
+**The review sample** (ADR-0013 amendment 3; B's first review was drawn under amendment 2,
+with up to 60 candidates). A review has 40 places (`--max-studies`). Up to 33 go to requested
+keys and then to flagged studies from the whole table, rarest flag first. The rest (7,
+`--extra`, or more when fewer studies are flagged) go to studies without a flag from the seeded
+sample: one at random from each sample group, then the rest at random (seed 20261221, ranked
+by sha256, so it is the same on every machine). When more than 33 studies are flagged, some
+flagged studies are not in the review; the report says how many, and they stay in
+`qc_auto.csv`. The files are the usual ones, with fewer rows.
 `manifest.json` lists the candidates under `review_sample`, and `--all-candidates` draws them
 all. `--merge-answers` copies answers from an earlier report's `review.csv` into a new one. It
 copies only for studies in both and only into rows with no answer yet (a reviewer and date alone
 don't count), keeps added columns, and records what it did in `merged_answers.json`, including any
 new study the earlier report did not draw (none, when the inputs are the same).
-`--old-report <folder>` names the earlier report when its CSV was saved elsewhere. Both sheets need
+After the merge it prints how many studies still have a question without an answer, and which. `--old-report <folder>` names the earlier report when its CSV was saved elsewhere. Both sheets need
 the numbered question columns; the merge refuses a sheet without them.
 
 **Notes.** One `notes` column serves all seven questions. Notes are
@@ -352,8 +358,10 @@ when outputs change on purpose).
   ADR-0011).
 - Gland-mask QC in three tiers (ADR-0013). Tier 1 `make qc-auto` is built (synthetic data
   only before); the first full run is done (20 Dec 2026: 122 of 1,203 flagged; the acceptance
-  case `11050_1001070` is not flagged, a recorded limitation). Tier 2 (`make qc-spotcheck-nonexpert`) is built; open: B's review of the review sample
-  (requested + flagged + 7 others, ADR-0013 amendment 2) and its summary. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
+  case `11050_1001070` is not flagged, a recorded limitation). Tier 2 (`make qc-spotcheck-nonexpert`) is built; B's first review of 40 studies
+  is finished (22 Dec 2026, drawn under ADR-0013 amendment 2); open: the review of the sample
+  drawn after the `make qc-auto` 2.1.0 run (40 places, amendment 3), with the earlier answers
+  carried over. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
   radiologist.
 - Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
   SEQUENCE_MAPPING.md); run it on the Mac, then verify `prostatex.yaml`.

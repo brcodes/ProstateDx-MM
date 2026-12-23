@@ -10,10 +10,11 @@ the no-diffusion-data area stay outside it. Answers are ``yes``, ``no`` or ``uns
 :mod:`prostatedx.preprocess.spotcheck`). Whether the outline is on the prostate, and whether
 the whole gland is in the crop, is **not** asked here and is not established by this review.
 
-The candidates are the expert tool's seeded sample (same rule and seed, so both tiers look at
-the same studies) plus the studies that ``make qc-auto`` flagged, rarest flag first, up to
-``--max-studies``. The report draws every requested or flagged candidate plus ``--extra`` (7)
-others chosen by a fixed rule (ADR-0013 amendment 2); ``--all-candidates`` draws them all.
+A review has ``--max-studies`` (40) places (ADR-0013 amendment 3). Requested keys come first,
+then the studies that ``make qc-auto`` flagged, rarest flag first, up to 40 minus ``--extra``
+(7) places; the other places go to studies without a flag from the expert tool's seeded sample
+(same rule and seed), chosen by a fixed rule. ``--all-candidates`` draws the whole seeded sample
+with the targeted studies instead.
 Each figure shows the full T2W with the crop box in three planes, crop
 slices (always including the first and the last outlined slice) as T2W, ADC and HBV with the
 outline and a T2W/ADC checkerboard, and the outlined area and the tier 1 fluid share per slice.
@@ -97,10 +98,11 @@ log = get_logger(__name__)
 
 SCHEMA = 1
 TIER = "nonexpert"
-DEFAULT_MAX_STUDIES = 60  # candidates: the seeded sample + flagged studies, before the reduction
-#: The review sample (ADR-0013 amendment 2): of the candidates, every targeted study (requested
-#: by key or flagged by tier 1, whatever group drew it) plus ``DEFAULT_EXTRA`` others, chosen by
-#: :func:`reduce_to_review` with ``EXTRA_SEED``. Fixed before any review.
+#: Studies in a review (ADR-0013 amendment 3; it was a cap of 60 candidates under amendment 2).
+DEFAULT_MAX_STUDIES = 40
+#: Places of a review kept for studies without a flag (the others go to requested and flagged
+#: studies, :func:`select_nonexpert`); they are chosen by :func:`reduce_to_review` with
+#: ``EXTRA_SEED``. Fixed before any review.
 DEFAULT_EXTRA = 7
 EXTRA_SEED = 20261221
 #: The expert sample's groups, in the order the extra studies take one from each.
@@ -343,38 +345,46 @@ def select_nonexpert(
     explicit_keys: Sequence[str] = (),
     max_studies: int = DEFAULT_MAX_STUDIES,
     dev_keys: frozenset[str] | None = None,
-) -> tuple[list[Selection], dict[str, int]]:
-    """The expert tool's sample, then tier 1 flagged studies up to ``max_studies`` in total.
+    n_extra: int = DEFAULT_EXTRA,
+) -> tuple[list[Selection], dict[str, int], frozenset[str]]:
+    """The candidates of a review of ``max_studies`` studies, and which of them are targeted
+    (ADR-0013 amendment 3).
 
-    Flagged studies are added **rarest flag first**: a study is ranked by how many flagged
-    studies share its rarest flag (fewest first), then by its number of flags (most first), then
-    by study key. So studies with a flag that few studies raise are seen first, before a
-    common flag fills the cap. Skipped: studies already chosen and studies that are not QC-passed
-    development rows of ``qc_rows`` (a stale tier 1 table can name a study that no longer
-    passes). Explicit keys and the seeded sample are
-    never dropped, even above ``max_studies``. Deterministic for a given QC table, tier 1
-    table, rule and seed.
+    Candidates = the requested keys and the expert tool's seeded sample, then the targeted
+    flagged studies that sample did not already draw. Targeted = every requested key, plus
+    tier 1 flagged studies for the places left of ``max_studies - n_extra`` (33 of 40 by
+    default), taken from **all** flagged QC-passed development studies, **rarest flag first**:
+    a study is ranked by how many flagged studies share its rarest flag (fewest first), then by
+    its number of flags (most first), then by study key. So a flag that few studies raise is
+    seen before a common flag fills the places, and the review never grows with the number of
+    flagged studies. A study that is not a QC-passed development row of ``qc_rows`` is never
+    taken (a stale tier 1 table can name one). Requested keys are never dropped, even when
+    there are more of them than places. Deterministic for a given QC table, tier 1 table, rule
+    and seed.
 
-    Returns the selection and the flagged-study counts: ``n_flagged_total`` (QC-passed
-    development studies with a flag), ``n_flagged_in_sample`` (of those, how many are drawn,
-    whatever group drew them) and ``n_flagged_left_out`` (flagged but not drawn, because of
-    the cap).
+    Returns the candidates, the flagged-study counts over the candidates (``n_flagged_total``,
+    ``n_flagged_in_sample``, ``n_flagged_left_out``) and the targeted keys.
     """
+    if n_extra < 0:
+        raise ValueError("n_extra must be >= 0")
     chosen = select_sample(qc_rows, rule, explicit_keys, dev_keys)
+    requested = [s.key for s in chosen if s.group == "requested"]
     counts = {"n_flagged_total": 0, "n_flagged_in_sample": 0, "n_flagged_left_out": 0}
     if not tier1:
-        return chosen, counts
+        return chosen, counts, frozenset(requested)
     passed = {r["study_key"]: r for r in qc_rows if _passed(r)}
     flagged_all = {k for k, flags in tier1.items() if flags and k in passed}
-    taken = {s.key for s in chosen}
     freq = Counter(f for k in flagged_all for f in set(tier1[k]))
-    flagged = sorted(
-        flagged_all - taken,
+    ranked = sorted(
+        flagged_all - set(requested),
         key=lambda k: (min(freq[f] for f in tier1[k]), -len(tier1[k]), k),
     )
-    for key in flagged[: max(0, max_studies - len(chosen))]:
-        reason = f"flagged by the automated checks ({len(tier1[key])}): " + ";".join(tier1[key])
-        chosen.append(Selection(key, "auto_flagged", reason, passed[key]))
+    top = ranked[: max(0, max_studies - n_extra - len(requested))]
+    taken = {s.key for s in chosen}
+    for key in top:
+        if key not in taken:
+            reason = f"flagged by the automated checks ({len(tier1[key])}): " + ";".join(tier1[key])
+            chosen.append(Selection(key, "auto_flagged", reason, passed[key]))
     require_dev_keys([s.key for s in chosen], dev_keys)
     in_sample = len(flagged_all & {s.key for s in chosen})
     counts.update(
@@ -382,7 +392,7 @@ def select_nonexpert(
         n_flagged_in_sample=in_sample,
         n_flagged_left_out=len(flagged_all) - in_sample,
     )
-    return chosen, counts
+    return chosen, counts, frozenset(requested) | frozenset(top)
 
 
 def _ranked(keys: Sequence[str], seed: int, stage: int) -> list[str]:
@@ -396,12 +406,21 @@ def reduce_to_review(
     tier1: Mapping[str, Sequence[str]] | None,
     n_extra: int = DEFAULT_EXTRA,
     seed: int = EXTRA_SEED,
+    targeted_keys: frozenset[str] | None = None,
+    size: int | None = None,
 ) -> list[Selection]:
-    """The review sample (ADR-0013 amendment 2): every targeted candidate plus ``n_extra``
-    others, label-blind, in candidate order.
+    """The review sample: every targeted candidate plus some others, label-blind, in candidate
+    order.
 
-    Targeted = requested by key (group ``requested``) or flagged by tier 1, whatever group drew
-    it. The others: first one from each group present (``SEEDED_GROUPS`` order, then any other
+    With ``targeted_keys`` and ``size`` (ADR-0013 amendment 3, the rule in use): targeted = those
+    keys (from :func:`select_nonexpert`), the others are drawn only from candidates **without**
+    a tier 1 flag, and there are ``size`` minus the targeted count of them, so the review has
+    ``size`` studies whenever the candidates allow (7 others of 40 when 33 are targeted, more
+    when fewer studies are flagged; ``n_extra`` is then not used here, it set the targeted
+    places). Without them (amendment 2, the rule B's first review was drawn by): targeted =
+    requested by key or flagged by tier 1, whatever group drew it, plus ``n_extra`` others.
+
+    The others: first one from each group present (``SEEDED_GROUPS`` order, then any other
     group by name), the first key of that group ranked by :func:`_ranked` with stage ``i``
     (its position in that order); then the first of the keys left, ranked with stage
     ``n_groups``. A hash, not a random generator, so the draw is the same on every machine and
@@ -411,10 +430,19 @@ def reduce_to_review(
     if n_extra < 0:
         raise ValueError("n_extra must be >= 0")
 
+    def flagged(sel: Selection) -> bool:
+        return bool(tier1 and tier1.get(sel.key))
+
     def targeted(sel: Selection) -> bool:
-        return sel.group == "requested" or bool(tier1 and tier1.get(sel.key))
+        if targeted_keys is not None:
+            return sel.key in targeted_keys
+        return sel.group == "requested" or flagged(sel)
 
     rest = [c for c in candidates if not targeted(c)]
+    if targeted_keys is not None:
+        rest = [c for c in rest if not flagged(c)]
+    if size is not None:
+        n_extra = max(0, size - sum(1 for c in candidates if targeted(c)))
     groups = [g for g in SEEDED_GROUPS if any(c.group == g for c in rest)]
     groups += sorted({c.group for c in rest} - set(groups))
     extra: list[str] = []
@@ -797,9 +825,10 @@ def _review_note(manifest: Mapping[str, Any]) -> str:
     if not red:
         return "All candidates are shown."
     return (
-        f"Of the {red['n_candidates']} candidates, this report shows every requested or flagged "
-        f"one ({red['n_targeted']}) and {red['n_extra']} others: one at random from each sample "
-        f"group, then the rest at random (seed {red['seed']}, ADR-0013 amendment 2)."
+        f"Of the {red['n_candidates']} candidates, this report shows the requested and flagged "
+        f"studies that were given a place ({red['n_targeted']}) and {red['n_extra']} others "
+        f"without a flag: one at random from each sample group, then the rest at random (seed "
+        f"{red['seed']}, ADR-0013 amendment {red.get('amendment', 2)})."
     )
 
 
@@ -822,7 +851,7 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         if fl is None
         else f"Tier 1 flagged {_e(fl['n_flagged_total'])} QC-passed development studies; "
         f"{_e(fl['n_flagged_in_sample'])} are in this report and {_e(fl['n_flagged_left_out'])} "
-        f"are not (the cap of {_e(manifest['max_studies'])} candidates, <code>--only-keys</code>, "
+        f"are not (a review has {_e(manifest['max_studies'])} places, <code>--only-keys</code>, "
         "or a study that could not be drawn)."
     )
     parts = [
@@ -864,7 +893,7 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         f"{_e(manifest['rule']['n_partial_dwi'])} partial DWI, "
         f"{_e(manifest['rule']['n_oblique'])} oblique, {_e(manifest['rule']['n_other'])} other), "
         "plus requested keys, then the studies tier 1 flagged, rarest flag first (then most flags, "
-        f"then study key), up to {_e(manifest['max_studies'])} candidates. {tier1_note} "
+        f"then study key), for a review of {_e(manifest['max_studies'])} studies. {tier1_note} "
         f"{_e(_review_note(manifest))}</p>",
         "<h2>Studies</h2><table><tr><th>#</th><th>Study</th><th>Group</th>"
         "<th>Tier 1 flags</th><th>Automated grid checks</th></tr>",
@@ -965,19 +994,31 @@ def run_nonexpert(
                 "make qc-auto again"
             )
         tier1 = read_tier1(tier1_csv, dev)
-    chosen, _ = select_nonexpert(
-        qc_rows, tier1, rule, explicit_keys, 0 if only_requested else max_studies, dev
+    chosen, _, targeted_keys = select_nonexpert(
+        qc_rows,
+        tier1,
+        rule,
+        explicit_keys,
+        0 if only_requested else max_studies,
+        dev,
+        DEFAULT_EXTRA if n_extra is None else n_extra,
     )
     if not chosen:
         raise ValueError("the sample is empty (no QC-passed development studies match)")
     review_sample = None
     if n_extra is not None and not only_requested:
         candidates = chosen
-        chosen = reduce_to_review(candidates, tier1, n_extra)
-        n_targeted = sum(1 for c in chosen if c.group == "requested" or (tier1 or {}).get(c.key))
+        chosen = reduce_to_review(
+            candidates, tier1, n_extra, targeted_keys=targeted_keys, size=max_studies
+        )
+        n_targeted = sum(1 for c in chosen if c.key in targeted_keys)
         review_sample = {
-            "rule": "every requested or flagged candidate, plus n_extra others: one from each "
-            "sample group, then the rest, ranked by sha256(seed:stage:key) (ADR-0013 amendment 2)",
+            "rule": "max_studies places: every requested key, then flagged studies (rarest "
+            "flag first) up to max_studies - extra places; the other places go to unflagged "
+            "studies of the seeded sample: one from each sample group, then the rest, ranked "
+            "by sha256(seed:stage:key) (ADR-0013 amendment 3)",
+            "amendment": 3,
+            "places_for_others": n_extra,
             "n_candidates": len(candidates),
             "n_targeted": n_targeted,
             "n_extra": len(chosen) - n_targeted,
@@ -1518,7 +1559,7 @@ def main(argv: list[str] | None = None) -> int:
         "--max-studies",
         type=int,
         default=DEFAULT_MAX_STUDIES,
-        help=f"cap after adding flagged studies (default {DEFAULT_MAX_STUDIES})",
+        help=f"studies in the review (default {DEFAULT_MAX_STUDIES})",
     )
     ap.add_argument(
         "--slices", type=int, default=DEFAULT_SLICES, help="crop slices drawn per study"
@@ -1541,12 +1582,12 @@ def main(argv: list[str] | None = None) -> int:
         "--extra",
         type=int,
         default=DEFAULT_EXTRA,
-        help=f"other studies kept besides the requested and flagged ones (default {DEFAULT_EXTRA})",
+        help=f"places kept for studies without a flag (default {DEFAULT_EXTRA})",
     )
     ap.add_argument(
         "--all-candidates",
         action="store_true",
-        help="draw every candidate (the seeded sample + flagged, up to --max-studies)",
+        help="draw every candidate (the seeded sample + the flagged studies given a place)",
     )
     ap.add_argument(
         "--merge-answers",
@@ -1579,6 +1620,16 @@ def main(argv: list[str] | None = None) -> int:
             f"  answered before but not in the new report: "
             f"{len(res['answered_but_not_in_new_report'])}\n"
             f"  in the new report but not drawn in the old one: {res['not_in_old_report']}\n"
+        )
+        with args.into.open(newline="") as f:
+            left = [
+                r["study_key"]
+                for r in csv.DictReader(f)
+                if not all((r.get(q) or "").strip() for q in QUESTION_NAMES)
+            ]
+        sys.stdout.write(
+            f"studies with a question still to answer in the new report: {len(left)}"
+            + (f"\n  {' '.join(left)}\n" if left else " (nothing left to do)\n")
         )
         return EXIT_OK
     if args.submit is not None:
