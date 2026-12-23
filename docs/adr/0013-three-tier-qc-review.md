@@ -491,6 +491,40 @@ is drawn; `--merge-answers` carries the answers over for studies in both and lis
 studies that still have a question to answer. The finished sheet is then checked with
 `make qc-review-check`, as before.
 
+### First full run of version 2.1.0: the acceptance case is flagged (23 Dec 2026)
+
+Run: B's Mac, 23 Dec 2026, finished 17:18 UTC, `make qc-auto ARGS="--workers 4"` after the
+merge of amendment 3 (master `f21e850`). Numbers from the run's printed output and from
+`$DATA/qc_auto/v1.2.0/qc_auto.csv` (sha256
+`c4d6d8da36f6948328448daf16e43017c73cfeead09dc72f1b381a2fcdfcd2c1`, not committed). I have
+not seen this run's `summary.json`, so the code version is taken from the order of events,
+not read from the file.
+
+1,203 studies measured, 0 not measured, 155 flagged (12.9 %): `MASK_TOUCHES_VOLUME_EDGE` 101,
+`SLICE_FRAGMENTS` 31, `FILL_IN_GLAND` 28, `GLAND_ADC_IMPLAUSIBLE` 13, `SLICE_HOLES` 6,
+`VOLUME_VS_REPORT` 5, `VOLUME_IMPLAUSIBLE` 1.
+
+- **`11050_1001070` is flagged**, by both new flags: two slices are split, with the largest
+  piece holding 60 % of the slice's outline (limit 98 %), and two slices have holes, up to
+  2.4 % of the filled outline (limit 0.5 %). The rule was fixed before this run and was not
+  adjusted after it.
+- The seven flags of version 2.0.0 are unchanged on every study (compared study by study
+  with the version 2.0.0 table). 36 studies raise a new flag; 33 of them had no flag before.
+- Of the three studies where B's review found an outline in two islands, all three raise
+  `SLICE_FRAGMENTS`. One of them is at 97.9 % against the 98 % limit, so the rule only just
+  catches it; the limit stays where it was.
+- Among the 31 `SLICE_FRAGMENTS` studies the largest piece holds a median of 76 % of the
+  split slice; 27 have one split slice, 4 have two. Hole shares of the 6 `SLICE_HOLES` studies
+  run from 0.6 % to 21.9 %.
+- What this does not show: that the 36 studies have wrong masks, or that masks without a flag
+  are right. One known faulty mask is one case; it is not a sensitivity estimate. Tier 1 still
+  cannot find a well-formed mask in the wrong place.
+- For the review of 40 places (decision 2): `11050_1001070` ranks 7th of the 155 flagged
+  studies, through `SLICE_HOLES`, and takes a targeted place by the rule. The 33 targeted
+  places go to 13 ADC, 8 fill, 6 hole, 5 volume-vs-report and 1 volume study (by rarest
+  flag); 122 flagged studies are not in the review, among them most `SLICE_FRAGMENTS`
+  studies and all that have only the edge flag. They are in `qc_auto.csv`.
+
 ## Sources
 
 - Montagne S, et al. Challenge of prostate MRI segmentation on T2-weighted images:

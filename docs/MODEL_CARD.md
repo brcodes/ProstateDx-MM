@@ -138,8 +138,10 @@ convention and b-value) and are not csPCa validation.
   plausibility flags on every QC-passed development study (`make qc-auto`) and a review of a
   sample by a non-radiologist limited to questions that need no anatomy
   (`make qc-spotcheck-nonexpert`). The automated flags ran on all 1,203 studies (20 Dec 2026:
-  122 flagged) and did **not** flag `11050_1001070`, a mask its maintainers call wrong: they
-  find broken or implausibly sized masks, not a well-formed mask of the wrong shape. The
+  122 flagged) and did **not** flag `11050_1001070`, a mask its maintainers name as faulty. A
+  per-slice piece and hole check, added afterwards with its rule fixed before it was run
+  (23 Dec 2026: 155 flagged), does flag it. The flags find broken or implausibly sized masks,
+  not a well-formed mask in the wrong place. The
   non-expert review is pending (`STATUS.md`). Neither can show that an outline is on the prostate (ADR-0013). The expert review
   (`make qc-spotcheck-expert`) is not performed.
 - Prostate158 has no PSA, so the multimodal path is not externally tested.
