@@ -23,6 +23,7 @@ data:
   crop_zyx: null                  # optional centre sub-crop for bring-up, e.g. [16, 128, 128]
   limit_train: null
   limit_val: null
+  local_copy: null                # copy the files to this local folder first (network Volume only)
   synthetic: {n: 8, shape_zyx: [8, 64, 64], seed: 0}
   augment:                        # ADR-0010: departures from the PI-CAI baseline
     enabled: true

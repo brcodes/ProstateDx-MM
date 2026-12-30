@@ -270,7 +270,7 @@ def train(cfg: DictConfig, experiment: str) -> Path:
     # Before the predictions, which can be interrupted too. A restart that had no epochs left to
     # train keeps the earlier measurement; otherwise the numbers are those since the restart.
     if timer.durations or not (out / "timing.json").exists():
-        write_json(out / "timing.json", timer.summary())
+        write_json(out / "timing.json", {**timer.summary(), "data_setup_seconds": dm.setup_seconds})
 
     rows: list[dict[str, Any]] = []
     if dm.val_ds is not None:
@@ -286,7 +286,13 @@ def train(cfg: DictConfig, experiment: str) -> Path:
             if (out / name).exists():
                 logger.experiment.log_artifact(run_id, str(out / name))
     log.info(
-        "training run done", extra=log_fields(out=str(out), n_oof=len(rows), **timer.summary())
+        "training run done",
+        extra=log_fields(
+            out=str(out),
+            n_oof=len(rows),
+            data_setup_seconds=dm.setup_seconds,
+            **timer.summary(),
+        ),
     )
     return out
 

@@ -1,7 +1,7 @@
 # Training (WS3)
 
 Status: Mac bring-up on real development-fold data ran end to end on 30 Dec 2026 (run
-`bringup/20261230T150634Z_266bada`, CPU, small crops and a small network); no GPU run yet. GPU
+`bringup/20261230T150634Z_266bada`, CPU, small crops and a small network); the first GPU timing run finished the same day. GPU
 runs need the cost ask in hard rule 11. Design and
 recipe: ADR-0010. No results are reported here.
 
@@ -69,6 +69,17 @@ detached: they continue if the Mac disconnects.
 refuses to continue if the code, data or config changed. The job stops if a weight
 becomes NaN or infinite, or after 20 batches in a row without a finite loss.
 
+**Data loading speed.** The first `gpu_timing` run (`20261230T163133Z_4b5e31c`, L40S, one epoch)
+measured 0.47 s for the training step itself but 2.79 s from step to step: the GPU waited for data
+most of the time. The likely cause is the time to open each file on the Modal Volume. With 8 workers
+and batches of 8, 2.79 s per step is 2.79 s per study for five files, while the same work takes
+about 0.2 s from a local disk (synthetic files of the same size). Building the study list, which
+opens small files one by one, took about 9 minutes. GPU experiments therefore set
+`data.local_copy`: all files of the run are first copied, unchanged and many at once, to the
+container's own disk. The dataset fingerprint must come out the same. `timing.json` records
+`data_setup_seconds` (copy plus study list). The effect on Modal is not measured yet: repeat
+`gpu_timing` before pricing a full run.
+
 `train` is a dry run unless `--no-dry-run` is given. Above 1 GPU-hour or $5 it also needs
 `--confirm-cost`, given only after the user agreed to the printed estimate. The job's `timeout`
 is 1.5 × the estimate. The estimate's s/step is a guess (0.8 s) until replaced by
@@ -83,4 +94,4 @@ is 1.5 × the estimate. The estimate's s/step is a guess (0.8 s) until replaced 
   `gland_fraction_outside`; QC warns above 1 %).
 - Lesion-map summary uses differentiable proxies; connected-component counts come from
   `picai_eval` lesion extraction in WS4.
-- Data loading reads compressed NIfTI per step; caching is a WS4 throughput decision.
+- Data loading decompresses NIfTI per step on the CPU workers (see *Data loading speed*).

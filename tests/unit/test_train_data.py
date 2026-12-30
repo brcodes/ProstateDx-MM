@@ -21,6 +21,7 @@ from prostatedx.train.data import (
     SyntheticSpec,
     build_records,
     center_crop,
+    copy_inputs,
     dataset_fingerprint,
     train_transform,
 )
@@ -223,3 +224,48 @@ def test_datamodule_preprocessed_requires_paths() -> None:
     dm = ProstateDataModule(DataConfig(source="preprocessed"))
     with pytest.raises(ValueError, match="required"):
         dm.setup()
+
+
+def test_local_copy_gives_the_same_records_and_drops_old_files(
+    layout: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    pre, tgt, ms = layout
+    dest = tmp_path / "local"
+    (dest / "preprocessed").mkdir(parents=True)
+    (dest / "preprocessed" / "stale.json").write_text("{}")
+    lpre, ltgt = copy_inputs(DEV_KEYS, pre, tgt, dest, threads=4)
+    assert not (lpre / "stale.json").exists()
+    here, ex_here = build_records(DEV_KEYS, pre, tgt, ms)
+    there, ex_there = build_records(DEV_KEYS, lpre, ltgt, ms)
+    assert ex_here == ex_there and dataset_fingerprint(here) == dataset_fingerprint(there)
+    assert all(p.parent == lpre for r in there for p in (*r.image_paths, r.gland_path))
+    a, b = CaseDataset(here)[1], CaseDataset(there)[1]
+    assert all(torch.equal(a[k], b[k]) for k in ("image", "lesion", "gland"))
+
+
+def test_local_copy_refuses_locked_fold(layout: tuple[Path, Path, Path], tmp_path: Path) -> None:
+    pre, tgt, _ = layout
+    with pytest.raises(TestSetLockedError):
+        copy_inputs([sorted(locked_study_keys())[0]], pre, tgt, tmp_path / "local")
+    assert not (tmp_path / "local").exists()
+
+
+def test_datamodule_reads_from_the_local_copy(
+    layout: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    pre, tgt, ms = layout
+    dm = ProstateDataModule(
+        DataConfig(
+            source="preprocessed",
+            preprocessed_dir=str(pre),
+            targets_dir=str(tgt),
+            marksheet=str(ms),
+            val_fold=1,  # the fixture's studies are fold 0, so they train
+            local_copy=str(tmp_path / "local"),
+        )
+    )
+    # only the fixture's three studies are in this marksheet; the rest are counted, not read
+    dm.setup()
+    assert isinstance(dm.train_ds, CaseDataset) and len(dm.train_ds) == 2
+    assert dm.train_ds.records[0].gland_path.is_relative_to(tmp_path / "local")
+    assert dm.setup_seconds is not None and dm.setup_seconds > 0

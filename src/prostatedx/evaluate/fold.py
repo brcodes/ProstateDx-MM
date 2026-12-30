@@ -279,7 +279,7 @@ def _data_config(prov: Mapping[str, Any]) -> DataConfig:
     data = dict(prov["config"]["data"])
     if data["source"] != "preprocessed" or data["val_fold"] not in DEV_FOLDS:
         raise ValueError("only runs with a held-out development fold (0-3) can be scored")
-    return DataConfig.from_dict({**data, "num_workers": 0})
+    return DataConfig.from_dict({**data, "num_workers": 0, "local_copy": None})
 
 
 def evaluate_run(run_dir: Path, compare: Path | None = None, n_boot: int = N_BOOT_DEFAULT) -> Path:
