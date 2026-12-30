@@ -13,7 +13,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
 | WS2 | Imaging I/O, preprocessing, DICOM conformance | 60% | in progress | GATE 0 (passed) | GATE 2 | `claude/project-thread-vm2i5c` (`make qc-spotcheck-nonexpert`, ADR-0013 tier 2) | 2026-12-21 |
-| WS3 | Model and training | 40% | provisional | GATE 2 for real-data runs and GPU spend beyond hello-world | GATE 3 | `ws3-model` | 2026-12-17 |
+| WS3 | Model and training | 50% | in progress | GATE 2 | GATE 3 | `claude/project-thread-lctkf1` | 2026-12-30 |
 | WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS6 | Serving and deployment | 60% | provisional | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serving` | 2026-12-17 |
@@ -84,9 +84,13 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   (`make train-targets`, parity-tested against the pipeline), Platt calibration, Hydra configs +
   experiments, MLflow (SQLite) + provenance + dataset fingerprint, Modal `train` entrypoint
   (dry run by default, cost guardrail, timeout) and dev-only data upload. `fast_dev_run` on
-  synthetic data runs in CI. ADR-0010 (architecture + recipe) accepted by B. Open: after GATE 2 run
-  `make train-targets` and `make train-bringup` on the Mac (measure s/step), upload dev-fold data
-  to Modal, then ask for cost approval for `mm_fold0` + `img_fold0`; GATE 3 review (recipe,
+  synthetic data runs in CI. ADR-0010 (architecture + recipe) accepted by B. 30 Dec 2026, on the Mac:
+  `make train-targets` (1,204 studies, 1,203 usable) and `make train-bringup`
+  (`$DATA/runs/train/bringup/20261230T150634Z_266bada`, finished). Launch path fixed before any
+  paid run: Modal built the torch-free `serve` stage, mid-run checkpoints were never written, and
+  preempted jobs restarted from zero (docs/TRAINING.md). Open: upload dev-fold data to Modal and
+  the `gpu_timing` run, then `mm_fold0` + `img_fold0`, each after B's approval; a fold evaluation
+  command (lesion AP, volume agreement) for GATE 3; GATE 3 review (recipe,
   gland-volume tolerance in ADR-0003, multimodal vs image-only on fold 0).
 - **WS4 / WS5** — done (provisional on GATE 3 for real predictions, GATE 4 for any test
   number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):

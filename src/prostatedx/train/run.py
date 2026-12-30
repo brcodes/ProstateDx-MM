@@ -7,11 +7,14 @@ Modal launcher (``infra/modal_app.py``), which composes the same config to estim
 from __future__ import annotations
 
 import csv
+import json
+import math
 import time
 from pathlib import Path
 from typing import Any
 
 import lightning as L  # noqa: N812
+import torch
 from hydra import compose, initialize_config_dir
 from lightning.pytorch.callbacks import Callback, ModelCheckpoint
 from omegaconf import DictConfig, OmegaConf
@@ -48,12 +51,37 @@ def compose_config(experiment: str, overrides: list[str] | None = None) -> DictC
     return cfg
 
 
+class NonFiniteLossError(RuntimeError):
+    """The training loss became NaN or infinite; the run is stopped instead of billed further."""
+
+
+class StopOnNonFiniteLoss(Callback):
+    """Fail at the end of an epoch whose mean training loss is not finite."""
+
+    def on_train_epoch_end(self, trainer: L.Trainer, pl_module: L.LightningModule) -> None:
+        loss = trainer.callback_metrics.get("train/loss")
+        if loss is not None and not math.isfinite(float(loss)):
+            raise NonFiniteLossError(
+                f"train/loss is {float(loss)} at epoch {trainer.current_epoch}"
+            )
+
+
 class StepTimer(Callback):
-    """Measures wall seconds per training step (excluding the first, warm-up step)."""
+    """Measures wall seconds per training step (excluding the first, warm-up step).
+
+    ``sec_per_step_median`` times the step alone. ``sec_per_step_wall`` is the mean time from the
+    end of one step to the end of the next within an epoch, so it includes waiting for data and
+    is the number to use in cost estimates.
+    """
 
     def __init__(self) -> None:
         self.t0: float | None = None
         self.durations: list[float] = []
+        self.t_end: float | None = None
+        self.intervals: list[float] = []
+
+    def on_train_epoch_start(self, trainer: L.Trainer, pl_module: L.LightningModule) -> None:
+        self.t_end = None
 
     def on_train_batch_start(
         self, trainer: L.Trainer, pl_module: L.LightningModule, batch: Any, batch_idx: int
@@ -69,14 +97,24 @@ class StepTimer(Callback):
         batch_idx: int,
     ) -> None:
         if self.t0 is not None:
-            self.durations.append(time.perf_counter() - self.t0)
+            now = time.perf_counter()
+            self.durations.append(now - self.t0)
+            if self.t_end is not None:
+                self.intervals.append(now - self.t_end)
+            self.t_end = now
 
     def summary(self) -> dict[str, Any]:
-        """Median seconds per step after warm-up (None if fewer than 2 steps ran)."""
+        """Seconds per step after warm-up (None if fewer than 2 steps ran) and peak GPU memory."""
         d = sorted(self.durations[1:])
+        cuda = torch.cuda.is_available()
         return {
             "n_steps": len(self.durations),
             "sec_per_step_median": d[len(d) // 2] if d else None,
+            "sec_per_step_wall": sum(self.intervals) / len(self.intervals)
+            if self.intervals
+            else None,
+            "device": torch.cuda.get_device_name() if cuda else "cpu",
+            "peak_gpu_memory_gb": torch.cuda.max_memory_allocated() / 1e9 if cuda else None,
         }
 
 
@@ -112,7 +150,11 @@ def _trainer_kwargs(cfg: DictConfig) -> dict[str, Any]:
 def train(cfg: DictConfig, experiment: str) -> Path:
     """Fit one model; write checkpoints, ``oof.csv``, ``provenance.json`` and ``timing.json``.
 
-    Returns the run directory ``<paths.runs>/train/<experiment>/<UTC stamp>_<sha7>``.
+    Returns the run directory ``<paths.runs>/train/<experiment>/<UTC stamp>_<sha7>`` (or
+    ``.../<run_name>``). If ``run_name`` is set and that directory holds ``last.ckpt`` (a Modal
+    job restarted after preemption), training continues from it; ``provenance.json`` then lists
+    the restart under ``resumed``. A resumed run is not bit-identical to an uninterrupted one
+    (shuffling and augmentation streams restart).
     """
     provenance.require_clean_tree(experiment)
     seed = int(cfg.seed)
@@ -129,7 +171,12 @@ def train(cfg: DictConfig, experiment: str) -> Path:
     _check_shape(dm, module)
 
     prov = run_provenance(experiment, seed, resolved, dm.summary, dm.fingerprint)
-    out = provenance.run_dir(Path(cfg.paths.runs) / "train", experiment, prov["git_sha"])
+    out = provenance.run_dir(
+        Path(cfg.paths.runs) / "train", experiment, prov["git_sha"], cfg.run_name
+    )
+    last = out / "checkpoints" / "last.ckpt"
+    resume = last if last.exists() else None
+    prov["resumed"] = _resume_history(out / "provenance.json", prov, resume)
     write_json(out / "provenance.json", prov)
 
     logger: Any = False
@@ -141,17 +188,28 @@ def train(cfg: DictConfig, experiment: str) -> Path:
         logger.log_hyperparams(flatten({k: v for k, v in resolved.items() if k != "paths"}))
 
     timer = StepTimer()
-    callbacks: list[Callback] = [timer]
+    callbacks: list[Callback] = [timer, StopOnNonFiniteLoss()]
     if not cfg.trainer.fast_dev_run:
         callbacks.append(
+            # Keep one file, last.ckpt, overwritten every N epochs for restarts. (save_last=True
+            # with save_top_k=0 writes only when training ends in Lightning 2.6, so a preempted
+            # job would have nothing to continue from.)
             ModelCheckpoint(
-                dirpath=out / "checkpoints", save_last=True, save_top_k=0, every_n_epochs=1
+                dirpath=last.parent,
+                filename=last.stem,
+                monitor=None,
+                save_top_k=1,
+                every_n_epochs=int(cfg.checkpoint.every_n_epochs),
+                save_on_train_epoch_end=True,
+                enable_version_counter=False,
             )
         )
     trainer = L.Trainer(
         **_trainer_kwargs(cfg), logger=logger, callbacks=callbacks, default_root_dir=str(out)
     )
-    trainer.fit(module, datamodule=dm)
+    trainer.fit(module, datamodule=dm, ckpt_path=str(resume) if resume else None)
+    if not cfg.trainer.fast_dev_run:
+        trainer.save_checkpoint(last)  # the fold model: always the final epoch (ADR-0010)
 
     rows: list[dict[str, Any]] = []
     if dm.val_ds is not None:
@@ -172,6 +230,22 @@ def train(cfg: DictConfig, experiment: str) -> Path:
         "training run done", extra=log_fields(out=str(out), n_oof=len(rows), **timer.summary())
     )
     return out
+
+
+def _resume_history(path: Path, prov: dict[str, Any], resume: Path | None) -> list[dict[str, Any]]:
+    """Earlier restarts recorded in ``path`` plus this one; ``[]`` for a run that starts fresh.
+
+    Refuses to continue a checkpoint made from other code, data or configuration.
+    """
+    if not path.exists():
+        return []
+    old = json.loads(path.read_text())
+    now = json.loads(json.dumps(prov, default=str))
+    changed = [k for k in ("git_sha", "seed", "dataset_fingerprint", "config") if old[k] != now[k]]
+    if changed:
+        raise ValueError(f"run directory {path.parent} belongs to another run: {changed} differ")
+    entry = {"at_utc": prov["created_utc"], "from_checkpoint": resume is not None}
+    return [*old.get("resumed", []), entry]
 
 
 def _check_shape(dm: ProstateDataModule, module: ProstateDxModule) -> None:

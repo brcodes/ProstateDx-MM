@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import re
+import sqlite3
 from pathlib import Path
 from types import ModuleType
 
@@ -45,3 +47,47 @@ def test_big_job_without_confirmation_is_refused(monkeypatch: pytest.MonkeyPatch
     )
     with pytest.raises(CostGuardrailError):
         mod.train.info.raw_f(experiment="mm_fold0", dry_run=False, confirm_cost=False)
+
+
+def test_dev_is_the_last_docker_stage() -> None:
+    """Modal builds the last stage; `serve` has no torch, so training there cannot start."""
+    text = (REPO / "docker" / "Dockerfile").read_text()
+    stages = re.findall(r"^FROM\s+\S+\s+AS\s+(\S+)", text, flags=re.MULTILINE)
+    assert stages[-1] == "dev" and "serve" in stages
+
+
+def test_reserved_cpu_and_memory_match_the_cost_estimate(monkeypatch: pytest.MonkeyPatch) -> None:
+    import modal
+
+    from prostatedx.train.cost import TRAIN_CPU_CORES, TRAIN_MEMORY_GIB
+
+    seen: dict[str, dict[str, object]] = {}
+    real = modal.App.function
+
+    def spy(self: object, *a: object, **kw: object) -> object:
+        wrap = real(self, *a, **kw)  # type: ignore[arg-type]
+
+        def inner(f: object) -> object:
+            seen[f.__name__] = kw  # type: ignore[attr-defined]
+            return wrap(f)  # type: ignore[arg-type]
+
+        return inner
+
+    monkeypatch.setattr(modal.App, "function", spy)
+    _load()
+    assert seen["train_remote"]["cpu"] == TRAIN_CPU_CORES
+    assert seen["train_remote"]["memory"] == TRAIN_MEMORY_GIB * 1024
+
+
+def test_live_mlflow_db_backup_is_readable(tmp_path: Path) -> None:
+    mod = _load()
+    src, dest = tmp_path / "a.db", tmp_path / "vol" / "b.db"
+    mod._backup_db(src, dest)  # not created yet: nothing to do
+    assert not dest.exists()
+    con = sqlite3.connect(src)
+    con.execute("create table t (x int)")
+    con.execute("insert into t values (7)")
+    con.commit()
+    mod._backup_db(src, dest)  # while the writer is still open
+    con.close()
+    assert sqlite3.connect(dest).execute("select x from t").fetchall() == [(7,)]

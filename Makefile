@@ -10,7 +10,8 @@ DATA       ?= $(PROSTATEDX_DATA)
 MODAL_TOML := $(HOME)/.modal.toml
 # .env (secrets, e.g. MODAL_TOKEN_ID/SECRET) and ~/.modal.toml (from `make modal-setup`) are
 # passed into the container; neither is ever baked into the image or committed.
-DOCKER_RUN := docker run --rm -it --platform $(PLATFORM) \
+# --shm-size: DataLoader workers pass batches through /dev/shm (Docker's default is 64 MB).
+DOCKER_RUN := docker run --rm -it --platform $(PLATFORM) --shm-size=4g \
               -v $(CURDIR):/workspace \
               $(if $(wildcard .env),--env-file .env,) \
               -v $(MODAL_TOML):/root/.modal.toml \
@@ -29,7 +30,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train modal-fetch-runs modal-upload-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -149,6 +150,18 @@ train-bringup:  ## Mac CPU bring-up on real dev-fold data: tiny crops, 2 batches
 
 modal-train-dry:  ## dry-run cost estimate for a Modal training job: EXP=mm_fold0
 	$(RUN) modal run infra/modal_app.py::train --experiment=$(EXP) --dry-run
+
+modal-train:  ## PAID GPU job on Modal, only after B approved the dry-run estimate: EXP=mm_fold0 (ARGS="--confirm-cost" above 1 GPU-h or $$5); keeps running if this Mac disconnects
+	$(RUN) modal run --detach infra/modal_app.py::train --experiment=$(EXP) --no-dry-run $(ARGS)
+
+modal-fetch-runs:  ## copy finished Modal runs of EXP to $$DATA/runs/train/<EXP>/ (ARGS="--force" to overwrite)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	@test -n "$(EXP)" || (echo "Set EXP=<experiment>, e.g. EXP=mm_fold0" && exit 1)
+	$(RUN) bash -c 'mkdir -p /data/runs/train && modal volume get $(ARGS) prostatedx-data runs/train/$(EXP) /data/runs/train/'
+
+modal-upload-dry:  ## count and size of what modal-upload-data would send; uploads nothing
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) modal run infra/modal_app.py::upload_data --dry-run
 
 modal-upload-data:  ## upload dev-fold preprocessed data + targets + dev-only marksheet to the Modal Volume (ask first)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

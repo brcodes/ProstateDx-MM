@@ -1,0 +1,15 @@
+# @package _global_
+# Short paid run on the real GPU, data and recipe of mm_fold0: one epoch, 40 validation studies.
+# It measures seconds per step (data loading included) and peak GPU memory for the cost estimate
+# of the full runs, and proves the Modal path end to end. Its metrics are never cited.
+data:
+  val_fold: 0
+  num_workers: 8
+  limit_val: 40
+trainer:
+  accelerator: gpu
+  precision: 16-mixed
+  max_epochs: 1
+  check_val_every_n_epoch: 1
+modal:
+  gpu: L40S
