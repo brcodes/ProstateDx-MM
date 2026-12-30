@@ -553,6 +553,15 @@ not read from the file.
   flag); 122 flagged studies are not in the review, among them most `SLICE_FRAGMENTS`
   studies and all that have only the edge flag. They are in `qc_auto.csv`.
 
+### Tier 2 result (30 Dec 2026)
+
+The review of the 40 places is finished and `make qc-review-check` accepted the sheet: 31 studies
+carried over from the first review, 9 answered from the new report. Totals, what they do and do not
+show, and how the sheet was assembled: `docs/QC_REVIEW_RECORD.md`. Nothing was
+changed after the 9 new studies were answered. Earlier answers did lead to changes: the per-slice
+flags (amendment 3) and the wording of Q1 and Q7. No threshold value changed and no study was
+excluded. Tier 3 stays not performed.
+
 ## Sources
 
 - Montagne S, et al. Challenge of prostate MRI segmentation on T2-weighted images:

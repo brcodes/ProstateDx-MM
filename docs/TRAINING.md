@@ -1,7 +1,7 @@
 # Training (WS3)
 
-Status: **provisional** (built and tested on synthetic data only; real-data runs wait for
-GATE 2, GPU runs beyond bring-up wait for GATE 2 and the cost ask in hard rule 11). Design and
+Status: built and tested on synthetic data only. GATE 2 passed on 30 Dec 2026, so real-data runs may
+start; GPU runs beyond bring-up still wait for the cost ask in hard rule 11. Design and
 recipe: ADR-0010. No results are reported here.
 
 ## Pipeline
