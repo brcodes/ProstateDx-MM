@@ -90,7 +90,8 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   paid run: Modal built the torch-free `serve` stage, mid-run checkpoints were never written, and
   preempted jobs restarted from zero (docs/TRAINING.md). Dev-fold data uploaded to Modal and the first
   `gpu_timing` run done (`20261230T163133Z_4b5e31c`): the GPU waited for data (2.79 s between steps, 0.47 s per step), so
-  GPU runs now copy the files to local disk first. Open: repeat `gpu_timing`, then `mm_fold0` + `img_fold0`, each after B's approval; GATE 3 limits (ADR-0014, accepted) and
+  GPU runs now copy the files to local disk first (0.49 s between steps in the second run,
+  `20261230T181158Z_38b99cc`). Open: `mm_fold0` + `img_fold0`, each after B's approval; GATE 3 limits (ADR-0014, accepted) and
   `make eval-fold`, which scores a run against them, are in place before any result; GATE 3 review (recipe,
   gland-volume tolerance in ADR-0014, multimodal vs image-only on fold 0).
 - **WS4 / WS5** — done (provisional on GATE 3 for real predictions, GATE 4 for any test

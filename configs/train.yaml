@@ -96,8 +96,8 @@ modal:
   gpu: L40S
 
 cost:                             # dry-run estimate inputs (prostatedx.train.cost)
-  sec_per_step: 0.8               # GUESS until measured on the GPU (gpu_timing, timing.json)
-  sec_per_step_measured: false
+  sec_per_step: 0.4915            # L40S, gpu_timing run 20261230T181158Z_38b99cc (sec_per_step_wall)
+  sec_per_step_measured: true
   overhead_min: 10
 
 hydra:
