@@ -21,6 +21,7 @@ before any unlock.
 | `prostate158` | ADR-0007 analyses only: gland vs reader-1 whole gland, PI-RADS ≥ 4 lesion detection (reader 1; reader 2 secondary), the inter-reader ceiling, and the conditional case-level analysis that refuses to run unless the 102-mask audit gate passed | external test |
 | `case_level` | One-call bundle per model (AUROC/AUPRC with clustered and DeLong CIs, frozen operating points, calibration) and pairwise model comparisons | case level |
 | `plots` | ROC (with bootstrap band), PR, reliability, decision curve, forest, Bland–Altman PNGs | figures |
+| `fold` | GATE 3 scoring of one trained fold (`make eval-fold`): case AUROC, lesion AP, gland Dice and volume agreement, paired ΔAUROC to another run, checked against the limits in ADR-0014 | GATE 3 |
 | `metrics` | WS1 helpers kept for the clinical baseline; `cluster_bootstrap_ci` now delegates to `bootstrap` (same random draws, same output) | — |
 
 ## Conventions

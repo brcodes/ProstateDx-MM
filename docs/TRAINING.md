@@ -54,6 +54,9 @@ make modal-train EXP=mm_fold0 ARGS="--confirm-cost"
 make modal-fetch-run EXP=mm_fold0 NAME=<run name the launch printed>   # copy it back to $DATA
 ```
 
+After fetching a run, `make eval-fold RUN_DIR=runs/train/<exp>/<run>` scores it on the Mac against
+the GATE 3 limits (ADR-0014).
+
 `make modal-upload-dry` prints the number and size of the files first and uploads nothing.
 Modal builds the **last** stage of `docker/Dockerfile` (it has no `target` option), so `dev` must
 stay last. Jobs reserve 8 CPU cores and 24 GiB (billed on top of the GPU, in the estimate) and run
