@@ -1,10 +1,11 @@
 """Dry-run GPU cost estimate and the spend guardrail (CLAUDE.md hard rule 11).
 
 The estimate is ``steps x seconds/step`` plus validation and a fixed start-up overhead, times
-the GPU's hourly rate. Two inputs are assumptions until measured and are labelled as such in
-every printout: the hourly rates (PROJECT_PLAN §3.2 "indicative, verify at launch") and
-``sec_per_step`` (replace it with the value measured on the first bring-up run). Any job whose
-estimate exceeds 1 GPU-hour or $5 needs an explicit ``--confirm-cost`` from the user.
+the hourly rate of the GPU plus the reserved CPU cores and memory. Two inputs are assumptions
+until measured and are labelled as such in every printout: the hourly rates (modal.com/pricing on
+the date below; verify at launch) and ``sec_per_step`` (replace it with ``sec_per_step_wall`` from
+the ``gpu_timing`` run). Any job whose estimate exceeds 1 GPU-hour or $5 needs an explicit
+``--confirm-cost`` from the user.
 """
 
 from __future__ import annotations
@@ -13,8 +14,15 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Any
 
-#: USD per GPU-hour, PROJECT_PLAN §3.2 (indicative; check modal.com/pricing before launch).
-GPU_RATES_USD_PER_H: dict[str, float] = {"L4": 0.80, "A10": 1.10, "L40S": 1.95, "A100-40GB": 2.10}
+#: USD per GPU-hour from modal.com/pricing, read 30 Dec 2026 (L40S $0.000553/s, L4 $0.000206/s,
+#: A100-40GB $0.000608/s); A10 is still the PROJECT_PLAN §3.2 figure. Check before launch.
+GPU_RATES_USD_PER_H: dict[str, float] = {"L4": 0.74, "A10": 1.10, "L40S": 1.99, "A100-40GB": 2.19}
+#: Modal bills CPU and memory on top of the GPU: $0.0000131 per core-s, $0.00000222 per GiB-s.
+CPU_USD_PER_CORE_H = 0.0000131 * 3600
+MEMORY_USD_PER_GIB_H = 0.00000222 * 3600
+#: What the training function reserves (``infra/modal_app.py``): data loading needs real cores.
+TRAIN_CPU_CORES = 8
+TRAIN_MEMORY_GIB = 24
 CONFIRM_ABOVE_GPU_HOURS = 1.0
 CONFIRM_ABOVE_USD = 5.0
 MAX_TIMEOUT_S = 24 * 3600  # Modal's per-call ceiling
@@ -75,6 +83,8 @@ def estimate(
     val_cost_fraction: float = 0.35,
     overhead_min: float = 10.0,
     timeout_margin: float = 1.5,
+    cpu_cores: float = TRAIN_CPU_CORES,
+    memory_gib: float = TRAIN_MEMORY_GIB,
 ) -> CostEstimate:
     """Estimate GPU time and cost for one training job.
 
@@ -91,16 +101,19 @@ def estimate(
     seconds = (train_steps + val_steps * n_val_runs * val_cost_fraction) * sec_per_step
     seconds += overhead_min * 60
     hours = seconds / 3600
-    usd = hours * GPU_RATES_USD_PER_H[gpu]
+    host_rate = cpu_cores * CPU_USD_PER_CORE_H + memory_gib * MEMORY_USD_PER_GIB_H
+    usd = hours * (GPU_RATES_USD_PER_H[gpu] + host_rate)
     timeout = int(min(MAX_TIMEOUT_S, max(MIN_TIMEOUT_S, seconds * timeout_margin)))
     assumptions = [
-        f"{gpu} rate ${GPU_RATES_USD_PER_H[gpu]:.2f}/h from PROJECT_PLAN §3.2 "
-        "(indicative; check current Modal pricing)"
+        f"{gpu} ${GPU_RATES_USD_PER_H[gpu]:.2f}/h + {cpu_cores:g} CPU cores and "
+        f"{memory_gib:g} GiB memory ${host_rate:.2f}/h (modal.com/pricing, 30 Dec 2026)",
+        "Modal can preempt a GPU job; it restarts from the last checkpoint, and the epochs since "
+        "then (checkpoint.every_n_epochs) are repeated and billed again",
     ]
     if not sec_per_step_measured:
         assumptions.append(
             f"{sec_per_step:g} s/step is a guess, not measured; replace it with "
-            "the bring-up measurement (cost.sec_per_step_measured=true)"
+            "the gpu_timing measurement (cost.sec_per_step_measured=true)"
         )
     return CostEstimate(
         gpu=gpu,

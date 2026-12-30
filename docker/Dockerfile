@@ -23,16 +23,6 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 
-FROM base AS dev
-# Dependencies first (cached layer), then the project. No BuildKit-only syntax, so Modal's
-# image builder (Image.from_dockerfile) can build this same file.
-COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-install-project
-COPY . .
-RUN uv sync --frozen
-RUN git config --global --add safe.directory /workspace
-CMD ["bash"]
-
 # ------------------------------------------------------------------------------------- serve
 FROM python:${PYTHON_VERSION}-slim-bookworm AS serve-build
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_NO_CACHE=1 UV_PROJECT_ENVIRONMENT=/opt/venv
@@ -62,3 +52,16 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import urllib.request,sys; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4).status != 200)"]
 CMD ["python", "-m", "prostatedx.serve"]
+
+# --------------------------------------------------------------------------------------- dev
+# KEEP THIS STAGE LAST: Modal's Image.from_dockerfile has no `target` option, so it runs jobs in
+# the final stage (tests/unit/test_modal_app.py checks this).
+FROM base AS dev
+# Dependencies first (cached layer), then the project. No BuildKit-only syntax, so Modal's
+# image builder (Image.from_dockerfile) can build this same file.
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-install-project
+COPY . .
+RUN uv sync --frozen
+RUN git config --global --add safe.directory /workspace
+CMD ["bash"]

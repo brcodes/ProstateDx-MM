@@ -181,11 +181,21 @@ def check_aggregate_text(text: str, name: str) -> None:
 
 
 def run_id_from(prov: dict[str, Any]) -> str:
-    """``<created_utc as YYYYMMDDTHHMMSSZ>_<sha7>`` from a provenance record."""
+    """The run directory's name (``run_name``) if recorded, else built from ``created_utc``.
+
+    Both have the form ``<YYYYMMDDTHHMMSSZ>_<sha7>``. Training runs record ``run_name``: on Modal
+    the directory is named before the job starts, so its stamp differs from ``created_utc``.
+    """
     created = str(prov.get("created_utc", ""))
     if not _STAMP.match(created):
         raise PublishError(f"provenance created_utc {created!r} is not YYYY-MM-DDTHH:MM:SSZ")
-    return f"{created.replace('-', '').replace(':', '')}_{prov['git_sha'][:7]}"
+    sha7 = prov["git_sha"][:7]
+    name = prov.get("run_name")
+    if name is not None:
+        if not re.fullmatch(rf"\d{{8}}T\d{{6}}Z_{re.escape(sha7)}", str(name)):
+            raise PublishError(f"provenance run_name {name!r} is not <UTC stamp>_{sha7}")
+        return str(name)
+    return f"{created.replace('-', '').replace(':', '')}_{sha7}"
 
 
 def _published_locked(results_root: Path) -> dict[str, Path]:

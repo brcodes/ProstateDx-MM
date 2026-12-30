@@ -10,6 +10,7 @@ paths:
   runs: ${paths.data}/runs
 
 seed: 20261217
+run_name: null                    # set by the Modal launcher; same name + a last.ckpt = resume
 
 data:
   source: preprocessed            # preprocessed (WS2 outputs) | synthetic
@@ -88,13 +89,13 @@ tracking:
   artifact_location: ${paths.data}/mlflow/artifacts
 
 checkpoint:
-  save_last: true                 # the fold model is the LAST epoch (ADR-0010: no selection on the OOF fold)
+  every_n_epochs: 5               # restart point; the fold model is the LAST epoch (ADR-0010: no selection on the OOF fold)
 
 modal:
   gpu: L40S
 
 cost:                             # dry-run estimate inputs (prostatedx.train.cost)
-  sec_per_step: 0.8               # GUESS until measured by bring-up (timing.json)
+  sec_per_step: 0.8               # GUESS until measured on the GPU (gpu_timing, timing.json)
   sec_per_step_measured: false
   overhead_min: 10
 

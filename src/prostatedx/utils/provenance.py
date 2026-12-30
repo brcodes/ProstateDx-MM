@@ -92,8 +92,16 @@ def collect(experiment: str, seed: int, extra: dict[str, Any] | None = None) -> 
     }
 
 
-def run_dir(base: Path, name: str, sha: str) -> Path:
-    """A fresh, timestamped run directory ``<base>/<name>/<UTC stamp>_<sha7>``."""
+def run_dir(base: Path, name: str, sha: str, run_name: str | None = None) -> Path:
+    """A fresh, timestamped run directory ``<base>/<name>/<UTC stamp>_<sha7>``.
+
+    With ``run_name`` (set by the Modal launcher) the directory is ``<base>/<name>/<run_name>``
+    and may already exist: a preempted job restarts with the same name and continues there.
+    """
+    if run_name:
+        d = base / name / run_name
+        d.mkdir(parents=True, exist_ok=True)
+        return d
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     d = base / name / f"{stamp}_{sha[:7]}"
     d.mkdir(parents=True, exist_ok=False)

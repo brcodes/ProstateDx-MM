@@ -333,3 +333,12 @@ def test_collect_records_lock_state(monkeypatch: pytest.MonkeyPatch) -> None:
     assert provenance.collect("u", 1, {"locked_cohorts": ["prostate158"]})["locked_cohorts"] == [
         "prostate158"
     ]
+
+
+def test_run_id_is_the_run_directory_name_when_recorded() -> None:
+    prov = {"created_utc": "2026-12-30T16:05:00Z", "git_sha": "b1b7ad9" + "0" * 33}
+    assert pub.run_id_from(prov) == "20261230T160500Z_b1b7ad9"
+    named = {**prov, "run_name": "20261230T160000Z_b1b7ad9"}
+    assert pub.run_id_from(named) == named["run_name"]
+    with pytest.raises(pub.PublishError, match="run_name"):
+        pub.run_id_from({**prov, "run_name": "../elsewhere"})

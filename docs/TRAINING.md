@@ -1,7 +1,8 @@
 # Training (WS3)
 
-Status: built and tested on synthetic data only. GATE 2 passed on 30 Dec 2026, so real-data runs may
-start; GPU runs beyond bring-up still wait for the cost ask in hard rule 11. Design and
+Status: Mac bring-up on real development-fold data ran end to end on 30 Dec 2026 (run
+`bringup/20261230T150634Z_266bada`, CPU, small crops and a small network); no GPU run yet. GPU
+runs need the cost ask in hard rule 11. Design and
 recipe: ADR-0010. No results are reported here.
 
 ## Pipeline
@@ -23,6 +24,7 @@ MLflow: `sqlite:///$DATA/mlflow/mlflow.db`, artifacts in `$DATA/mlflow/artifacts
 |---|---|---|---|
 | `scratch` | synthetic | CPU | `fast_dev_run`; the only experiment allowed from a dirty tree; never cited |
 | `bringup` | real dev folds, 16×128×128 centre sub-crops, 2+2 batches | Mac CPU | prove the loop on real data; `timing.json` gives CPU s/step |
+| `gpu_timing` | val = 40 studies of fold 0, 1 epoch | Modal L40S | s/step and peak GPU memory for the cost estimate; never cited |
 | `mm_fold0` | val = fold 0 | Modal L40S | recipe run, multimodal |
 | `img_fold0` | val = fold 0 | Modal L40S | recipe run, image-only comparator (`model.clinical=false`) |
 
@@ -47,13 +49,29 @@ folds 0–3 (WS4), never on fold 4 or Prostate158.
 ```
 make modal-upload-data                          # dev folds only; fold-4 files and marksheet rows never leave the Mac
 make modal-train-dry EXP=mm_fold0               # always first: prints the cost estimate
-modal run infra/modal_app.py::train --experiment=mm_fold0 --no-dry-run [--confirm-cost]
+make modal-train EXP=gpu_timing                 # short paid run: measures s/step on the GPU
+make modal-train EXP=mm_fold0 ARGS="--confirm-cost"
+make modal-fetch-run EXP=mm_fold0 NAME=<run name the launch printed>   # copy it back to $DATA
 ```
+
+`make modal-upload-dry` prints the number and size of the files first and uploads nothing.
+Modal builds the **last** stage of `docker/Dockerfile` (it has no `target` option), so `dev` must
+stay last. Jobs reserve 8 CPU cores and 24 GiB (billed on top of the GPU, in the estimate) and run
+detached: they continue if the Mac disconnects.
+
+**Preemption.** Modal can stop any GPU job and restart it with the same input. The launcher fixes
+`run_name`, so the restart continues from `checkpoints/last.ckpt` (written every
+`checkpoint.every_n_epochs` = 5 epochs and once more after the last epoch) and lists the restart in
+`provenance.json` under `resumed`. A resumed run is not bit-identical to an uninterrupted one. It
+refuses to continue if the code, data or config changed. The job stops if a weight
+becomes NaN or infinite, or after 20 batches in a row without a finite loss.
 
 `train` is a dry run unless `--no-dry-run` is given. Above 1 GPU-hour or $5 it also needs
 `--confirm-cost`, given only after the user agreed to the printed estimate. The job's `timeout`
-is 1.5 × the estimate. The estimate's s/step is a guess (0.8 s) until replaced by a measured
-value (`cost.sec_per_step=<x> cost.sec_per_step_measured=true`). Log every paid run in
+is 1.5 × the estimate. The estimate's s/step is a guess (0.8 s) until replaced by
+`sec_per_step_wall` from the `gpu_timing` run's `timing.json`, passed as
+`ARGS='--overrides "cost.sec_per_step=<x> cost.sec_per_step_measured=true"'` to both
+`make modal-train-dry` and `make modal-train`. Log every paid run in
 `COST_LEDGER.md`.
 
 ## Known limits (provisional)
