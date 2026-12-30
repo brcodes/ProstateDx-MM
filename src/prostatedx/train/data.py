@@ -16,6 +16,7 @@ import csv
 import hashlib
 import json
 import shutil
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -145,7 +146,7 @@ def copy_inputs(
     dest: Path,
     threads: int = COPY_THREADS,
 ) -> tuple[Path, Path]:
-    """Copy the training files of ``keys`` to ``dest``; returns the two folders of the copy.
+    """Copy the training files of ``keys`` into new folders in ``dest``; returns those folders.
 
     For jobs whose data is on a network Volume: opening one file there takes a sizeable part of a
     second, and training opens five per study and epoch. The files are copied unchanged, many at
@@ -160,8 +161,7 @@ def copy_inputs(
         jobs += [(preprocessed_dir / f"{k}_{n}", pre) for n in names]
         jobs += [(preprocessed_dir / f"{k}.json", pre), (targets_dir / f"{k}_lesion.nii.gz", tgt)]
     for d in (pre, tgt):
-        shutil.rmtree(d, ignore_errors=True)  # a reused container may hold another run's copy
-        d.mkdir(parents=True)
+        d.mkdir(parents=True)  # must be new: never delete or mix with what is already there
 
     def copy(job: tuple[Path, Path]) -> int:
         src, folder = job
@@ -420,8 +420,9 @@ class DataConfig:
             train on all four development folds (final refit; no validation).
         crop_zyx: optional centre sub-crop (bring-up on tiny crops); ``None`` = full crop.
         limit_train / limit_val: use only the first N records (bring-up).
-        local_copy: folder on the machine's own disk to copy the files to before training
-            (:func:`copy_inputs`), for data on a network Volume; ``None`` = read in place.
+        local_copy: folder on the machine's own disk; the files are copied to a new temporary
+            subfolder of it before training (:func:`copy_inputs`), for data on a network Volume.
+            Each run has its own copy, removed when the run ends. ``None`` = read in place.
     """
 
     source: str = "synthetic"
@@ -466,6 +467,7 @@ class ProstateDataModule(L.LightningDataModule):
         self.fingerprint = ""
         self.summary: dict[str, Any] = {}
         self.setup_seconds: float | None = None  # local copy + reading the records
+        self._copy: tempfile.TemporaryDirectory[str] | None = None
 
     def setup(self, stage: str | None = None) -> None:
         """Build datasets (idempotent)."""
@@ -500,7 +502,9 @@ class ProstateDataModule(L.LightningDataModule):
         pre, tgt, ms = Path(c.preprocessed_dir), Path(c.targets_dir), Path(c.marksheet)
         t0 = time.perf_counter()
         if c.local_copy:
-            pre, tgt = copy_inputs([*train_keys, *val_keys], pre, tgt, Path(c.local_copy))
+            Path(c.local_copy).mkdir(parents=True, exist_ok=True)
+            self._copy = tempfile.TemporaryDirectory(prefix="run-", dir=c.local_copy)
+            pre, tgt = copy_inputs([*train_keys, *val_keys], pre, tgt, Path(self._copy.name))
         train, ex_t = build_records(train_keys, pre, tgt, ms)
         val, ex_v = build_records(val_keys, pre, tgt, ms)
         self.setup_seconds = time.perf_counter() - t0

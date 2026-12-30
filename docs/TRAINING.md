@@ -75,8 +75,8 @@ most of the time. The likely cause is the time to open each file on the Modal Vo
 and batches of 8, 2.79 s per step is 2.79 s per study for five files, while the same work takes
 about 0.2 s from a local disk (synthetic files of the same size). Building the study list, which
 opens small files one by one, took about 9 minutes. GPU experiments therefore set
-`data.local_copy`: all files of the run are first copied, unchanged and many at once, to the
-container's own disk. The dataset fingerprint must come out the same. `timing.json` records
+`data.local_copy`: all files of the run are first copied, unchanged and many at once, to a
+temporary folder of this run on the container's own disk. The dataset fingerprint must come out the same. `timing.json` records
 `data_setup_seconds` (copy plus study list). The effect on Modal is not measured yet: repeat
 `gpu_timing` before pricing a full run.
 
