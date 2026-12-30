@@ -2,8 +2,8 @@
 
 One code path for training (PI-CAI MHA) and serving (DICOM): both readers return a `RawStudy`
 (`prostatedx.io.study`), and `prostatedx.preprocess.pipeline.preprocess_study` does the rest
-(CLAUDE.md hard rule 8). Status: **provisional** (built and tested on synthetic data only;
-not yet run on PI-CAI — GATE 0/GATE 2).
+(CLAUDE.md hard rule 8). Status: run on all of PI-CAI (v1.2.0);
+GATE 2 passed on 30 Dec 2026 (STATUS.md gate log).
 
 ## Steps
 1. **Read.** MHA: `<images>/<pid>/<pid>_<sid>_{t2w,adc,hbv}.mha` (`io.mha`). DICOM: site sequence
@@ -371,7 +371,7 @@ test on synthetic data, and a golden hash (`test_golden_hash.py`; bump `PREPROCE
 when outputs change on purpose).
 
 ## Open (WS2)
-- Run on all PI-CAI studies with v1.2.0; review `qc_table.csv` (GATE 2 needs ≥ 98 % pass).
+- Done: full v1.2.0 run, 1499/1500 passed (19–20 Dec 2026; GATE 2 passed 30 Dec, STATUS.md gate log).
   v1.1.0 full run (19 Dec 2026, run `20261219T214126112335Z-cb6bea`,
   `$DATA/preprocessed/v1.1.0/qc_progress.csv`): 1481/1500 passed, 18 `NOT_AXIAL` (all
   oblique-axial; fixed in v1.2.0), 1 `FOV_MISMATCH`.
@@ -380,11 +380,11 @@ when outputs change on purpose).
 - Gland-mask QC in three tiers (ADR-0013). Tier 1 `make qc-auto` is built (synthetic data
   only before); the first full run is done (20 Dec 2026: 122 of 1,203 flagged; the acceptance
   case `11050_1001070` is not flagged, a recorded limitation). Tier 2 (`make qc-spotcheck-nonexpert`) is built; B's first review of 40 studies
-  is finished (22 Dec 2026, drawn under ADR-0013 amendment 2); open: the review of the sample
-  drawn after the `make qc-auto` 2.1.0 run (40 places, amendment 3), with the earlier answers
-  carried over. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
+  is finished (22 Dec 2026, drawn under ADR-0013 amendment 2), and so is the review of the sample
+  drawn after the `make qc-auto` 2.1.0 run (40 places, amendment 3; 30 Dec 2026), with 31 studies
+  carried over. Totals: `QC_REVIEW_RECORD.md`. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
   radiologist.
-- Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
-  SEQUENCE_MAPPING.md); run it on the Mac, then verify `prostatex.yaml`.
+- Real DICOM↔MHA conformance on ProstateX: done, passed on 20 Dec 2026 (`make test-conformance`,
+  SEQUENCE_MAPPING.md; ADR-0012).
 
 Sidecars record the git SHA from `git rev-parse`; images built without `.git` (the serve image) take it from `PROSTATEDX_GIT_SHA`, set at build time.
