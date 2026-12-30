@@ -37,7 +37,7 @@ import torch
 
 from prostatedx.data.marksheet import report_volumes
 from prostatedx.data.splits import DEV_FOLDS, patient_of
-from prostatedx.evaluate.bootstrap import N_BOOT_DEFAULT
+from prostatedx.evaluate.bootstrap import N_BOOT_DEFAULT, bootstrap_metric
 from prostatedx.evaluate.case_level import compare_models
 from prostatedx.evaluate.detection import (
     bootstrap_detection,
@@ -46,6 +46,7 @@ from prostatedx.evaluate.detection import (
     summarize,
 )
 from prostatedx.evaluate.gland import bland_altman, dice, volume_ml
+from prostatedx.evaluate.metrics import METRICS
 from prostatedx.models.prostatedx_mm import GLAND_CH, LESION_CH
 from prostatedx.train.data import DataConfig, ProstateDataModule
 from prostatedx.train.module import ProstateDxModule
@@ -192,6 +193,10 @@ def score_fold(
         "n_pos": int(y.sum()),
         "n_patients": int(np.unique(groups).size),
         "n_without_lesion_target": len(cases) - len(scored),
+        # All studies; `detection` covers only those with a usable lesion target.
+        "case_auroc": bootstrap_metric(
+            y, logit, groups, METRICS["auroc"], np.random.default_rng(seed), n_boot
+        ).as_dict(),
         "detection": summarize(metrics, case_score_source="case_head").as_dict(),
         "detection_ci": {k: v.as_dict() for k, v in ci.items()},
         "gland": {
@@ -230,7 +235,7 @@ def gate3_checks(m: Mapping[str, Any]) -> dict[str, Any]:
         return {"value": value, "limit": limit, "passed": ok}
 
     checks: dict[str, Any] = {
-        "case_auroc": at_least(det["case_auroc"], GATE3_MIN_CASE_AUROC),
+        "case_auroc": at_least(m["case_auroc"]["estimate"], GATE3_MIN_CASE_AUROC),
         "lesion_ap": at_least(det["lesion_ap"], GATE3_MIN_LESION_AP),
     }
     if vs_report is None or ceiling is None:

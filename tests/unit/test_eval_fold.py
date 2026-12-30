@@ -49,6 +49,16 @@ def test_perfect_fold_passes_every_check_and_is_publishable(tmp_path: Path) -> N
     check_aggregate(tmp_path / "metrics.json")  # no study keys or per-study values
 
 
+def test_gate_auroc_counts_studies_without_a_lesion_target() -> None:
+    p = _preds()
+    worst = p.cases[1]  # a positive scored below every negative, with no usable target
+    p.cases[1] = CaseResult(**{**worst.__dict__, "case_logit": -9.0, "has_lesion_target": 0})
+    del p.det_maps[worst.study_key], p.lesions[worst.study_key]
+    m = fold.score_fold(p, seed=0, n_boot=5)
+    assert m["n_without_lesion_target"] == 1 and m["detection"]["case_auroc"] == 1.0
+    assert fold.gate3_checks(m)["case_auroc"]["value"] == pytest.approx(5 / 6)
+
+
 def test_volume_bias_fails_only_the_bias_check() -> None:
     c = fold.gate3_checks(fold.score_fold(_preds(shift_ml=6.0), seed=0, n_boot=5))
     assert c["volume_bias_ml"]["value"] == pytest.approx(6.0)
