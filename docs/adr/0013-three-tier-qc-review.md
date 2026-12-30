@@ -398,9 +398,10 @@ requires a note on a `fail` either.
 ### Numbered question columns (22 Dec 2026)
 
 The question columns are now `q1_images_complete` to `q7_fill_outside_outline`, so the sheet, the
-page and the `Q4:` style notes use the same number. The questions did not change. Reports drawn
-with the earlier unnumbered names are not supported: the check refuses them and asks for a new
-report, and `--merge-answers` refuses a sheet without the numbered columns.
+page and the `Q4:` style notes use the same number. The questions did not change. Sheets
+with the earlier unnumbered names are not supported: the checks and `--merge-answers` refuse them.
+`--check-review` also refuses a report drawn with those names; `make qc-review-check` (below)
+accepts its figures and records the difference.
 
 ### Q4 is judged from the bars only (22 Dec 2026, before B had answered it)
 
@@ -419,9 +420,36 @@ outlined area of all 20 crop slices.
 ### One command to check a finished sheet (22 Dec 2026)
 
 `make qc-review-check REVIEW=<sheet>` replaces the redraw, merge and check steps (B: "no clinician
-would paste that"). It matches the sheet to its report by study and figure hash, so the check runs
+would paste that"). It matches the sheet to its report by study and figure hash (since 23 Dec by
+study, with each figure checked in the report its row names), so the check runs
 against the pictures that were actually answered, also when that report was drawn with the earlier
 question names. A complete review with findings exits 0, because findings are results.
+### The review ran while the checks were being engineered (23 Dec 2026)
+
+The non-expert review was carried out over several days (from 21 Dec 2026) while the QC checks and
+the review report were still being built. So its sheet mixes answers given on different reports.
+Each row now names its picture: `image_sha256` and `figure_run_id` (the report's folder name).
+`reviewed_on` became `review_completed`, one date per row, the most recent. `make qc-review-check`
+checks every row's picture in the report it names, and `--merge-answers` keeps both columns.
+What differed along the way:
+
+- **Figures.** For the 31 studies carried over, Q1 and Q2 were answered in report
+  `20261221T150937Z-be53c7` and Q3 to Q6 in `20261221T174242Z-be05e9`. The figures of the studies
+  in both reports have identical hashes; the sheet, whose
+  figure columns were filled in by hand for these rows, names the later one. The studies new to the
+  final sample are drawn in
+  `20261223T183537Z-f83779` (not yet answered when this was written). Between the code of the last two reports,
+  the drawing differs in one column title (`Q1 Q2 Q4  T2W` became `Q1 Q2  T2W`), and the
+  header text differs where a study gained a flag or its selection reason was counted anew.
+- **Question wording.** Q1 and Q7 were reworded for all-magenta rows after Q1 and Q2 had been
+  answered, and Q4 was reworded to use the bars only (sections above). The sheet used for
+  Q3 to Q6 belongs to a report whose page still shows the earlier text; the reviewer had been told
+  the new Q4 rule before sending it and, partway through Q5, to judge only the main outlined organ's border: `unsure`
+  for a break at one or two tiles, `no` for a break at most tiles or a shift of the whole picture.
+- **Q7 was derived, not answered separately,** for the carried studies: the all-magenta slices
+  noted in the Q1 pass became Q7 "no", and Q1 became "yes", at the reviewer's instruction.
+- **Blanks** in finished columns were filled with "yes", as the reviewer stated.
+
 ## Amendment 3 (22 Dec 2026): piece and hole checks slice by slice; a review has 40 places
 
 - Status: accepted (B, 22 Dec 2026: "should'nt we fix qc though so it can find the weird case

@@ -108,7 +108,10 @@ EXTRA_SEED = 20261221
 #: The expert sample's groups, in the order the extra studies take one from each.
 SEEDED_GROUPS = ("truncated", "partial_dwi", "oblique", "other")
 #: Answer columns, copied by --merge-answers.
-ANSWER_COLUMNS_EXTRA = ("notes", "reviewer", "reviewed_on")
+ANSWER_COLUMNS_EXTRA = ("notes", "reviewer", "review_completed")
+#: Which picture a row was answered from: carried along with its answers, so one sheet can mix
+#: reports. ``figure_run_id`` is the report's run id, which is also its folder name.
+FIGURE_COLUMNS = ("image_file", "image_sha256", "figure_run_id")
 NOTE_RULE = (
     "There is one notes column for all questions: start each part with its question number, "
     "for example 'Q4: bar much shorter at slice 12; Q6: bright blob top left'."
@@ -199,11 +202,14 @@ REVIEW_COLUMNS = (
     "automated_checks",
     "image_file",
     "image_sha256",
+    "figure_run_id",
     *QUESTION_NAMES,
     "notes",
     "reviewer",
-    "reviewed_on",
+    "review_completed",
 )
+#: Columns a sheet must have to be checked or merged.
+REQUIRED_COLUMNS = (*QUESTION_NAMES, "image_sha256", "figure_run_id", "review_completed")
 NOT_ESTABLISHED = (
     "This review does not establish that the outline is on the prostate or that the whole gland "
     "is inside the crop. Those questions need a radiologist (tier 3, expert review: not "
@@ -797,6 +803,7 @@ def review_row(
     image: Path,
     out_dir: Path,
     flags: Sequence[str] | None,
+    run_id: str,
     tier1_used: bool = True,
 ) -> dict[str, str]:
     """One ``review.csv`` row: facts filled in, the reviewer's columns left empty."""
@@ -816,6 +823,7 @@ def review_row(
         automated_checks=_auto_text(view),
         image_file=image.relative_to(out_dir).as_posix(),
         image_sha256=file_sha256(image),
+        figure_run_id=run_id,
     )
     return row
 
@@ -876,8 +884,9 @@ def write_html(path: Path, manifest: Mapping[str, Any], rows: Sequence[Mapping[s
         "an expert. When in doubt, answer <code>unsure</code>.</li>"
         "<li>Notes are optional. One on a <code>no</code> or <code>unsure</code> (which slice, "
         f"what you saw) helps a later expert find it. {_e(NOTE_RULE)}</li>"
-        "<li>Fill in <code>reviewer</code> and <code>reviewed_on</code> (YYYY-MM-DD) on every "
-        "row, save as CSV, then run the check command at the end of this page.</li></ol>",
+        "<li>Fill in <code>reviewer</code> and <code>review_completed</code> (the day you "
+        "finished the row, YYYY-MM-DD) on every row, save as CSV, then run the check command at "
+        "the end of this page.</li></ol>",
         "<table><tr><th>#</th><th>Column</th><th>Question (yes = fine)</th>"
         "<th>Answer no when you see</th><th>Drawn example (not patient data)</th></tr>"
         f"{q_rows}</table>",
@@ -1061,7 +1070,7 @@ def run_nonexpert(
             not_drawn.append({"study_key": sel.key, "group": sel.group, "error": str(e)[:300]})
             log.error("non-expert figure not drawn", extra=log_fields(study=sel.key, n=n))
             continue
-        row = review_row(view, sel, image, out_dir, flags, tier1 is not None)
+        row = review_row(view, sel, image, out_dir, flags, run_id, tier1 is not None)
         review.append(row)
         studies.append(
             {
@@ -1123,11 +1132,51 @@ def _answer(value: str) -> str:
     return _ALIASES.get(v, v)
 
 
+def _require_columns(rows: Sequence[Mapping[str, str]], what: str) -> None:
+    missing = [c for c in REQUIRED_COLUMNS if not rows or c not in rows[0]]
+    if missing:
+        raise ValueError(f"{what} lacks the columns {', '.join(missing)}")
+
+
+def _sibling_reports(folder: Path) -> dict[str, tuple[Path, dict[str, Any]]]:
+    """``{run_id: (folder, manifest)}`` of the non-expert reports next to ``folder`` (the same
+    preprocessing version), itself included."""
+    out: dict[str, tuple[Path, dict[str, Any]]] = {}
+    for path in [folder / "manifest.json", *sorted(folder.parent.glob("*/manifest.json"))]:
+        m = json.loads(path.read_text())
+        if m.get("tier") == TIER:
+            out.setdefault(str(m["run_id"]), (path.parent, m))
+    return out
+
+
+def _figure_problem(
+    row: Mapping[str, str], reports: Mapping[str, tuple[Path, Mapping[str, Any]]]
+) -> str | None:
+    """What is wrong with the picture a row names (``figure_run_id``, ``image_sha256``), or None:
+    that report must have drawn the study, with this hash, and the file must be unchanged."""
+    run_id = row.get("figure_run_id", "")
+    if run_id not in reports:
+        return f"figure_run_id is '{run_id}', which is not a non-expert report folder here"
+    folder, manifest = reports[run_id]
+    drawn = {s["study_key"]: s for s in manifest["studies"]}.get(row.get("study_key", ""))
+    if drawn is None:
+        return f"report {run_id} did not draw this study"
+    if row.get("image_sha256", "") != drawn["image_sha256"]:
+        return f"image_sha256 is not the one report {run_id} recorded"
+    image = folder / drawn["image_file"]
+    if not image.exists() or file_sha256(image) != drawn["image_sha256"]:
+        return f"figure is missing or changed since report {run_id} was made"
+    return None
+
+
 def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dict[str, Any]]:
     """Validate a filled-in non-expert ``review.csv`` against its manifest and figures.
 
     Complete means: exactly the manifest's studies, every figure unchanged (sha256), every
-    question ``yes``/``no``/``unsure``, a reviewer and a YYYY-MM-DD date. Notes are optional; a
+    question ``yes``/``no``/``unsure``, a reviewer and a YYYY-MM-DD ``review_completed``. Each
+    row names the report its figure came from (``figure_run_id``), so a sheet can hold answers
+    given on earlier reports; each figure is checked in its own report's folder, next to this
+    one, and ``figure_runs`` in the summary counts them. Notes are optional; a
     row with a ``no`` and no note is listed under ``answered_no_without_note``. Every ``no`` is
     sorted into one of three lists:
 
@@ -1144,7 +1193,7 @@ def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dic
     inconsistent.
 
     ``report`` is the report's folder when the sheet is stored elsewhere (:func:`submit_review`
-    matched it by study and figure hash). The report may then have been drawn with other question
+    matched it by its studies). The report may then have been drawn with other question
     names, which is recorded as ``report_question_names_differ``; the sheet itself still needs
     today's columns. With ``report`` nothing is written: :func:`submit_review` does that.
 
@@ -1162,6 +1211,8 @@ def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dic
     if names_differ and report is None:
         raise ValueError("this report has other question columns: draw a new report")
     rows = read_review_csv(review_csv)
+    _require_columns(rows, "the sheet")
+    reports = _sibling_reports(folder)
     problems: list[str] = []
     warnings: list[str] = []
     seen = Counter(r.get("study_key", "") for r in rows)
@@ -1193,12 +1244,12 @@ def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dic
             all_yes.add(key)
         if not r.get("reviewer", ""):
             problems.append(f"{key}: no reviewer")
-        when = r.get("reviewed_on", "")
+        when = r.get("review_completed", "")
         try:
             datetime.strptime(when, "%Y-%m-%d")
         except ValueError:
             problems.append(
-                f"{key}: reviewed_on is '{when}', expected YYYY-MM-DD (a spreadsheet may have "
+                f"{key}: review_completed is '{when}', expected YYYY-MM-DD (a spreadsheet may have "
                 "reformatted it: format the column as text)"
             )
         if "no" in vals.values():
@@ -1230,14 +1281,24 @@ def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dic
                 findings.add(key)
         if "unsure" in vals.values():
             unsure.add(key)
-        image = folder / expected[key]["image_file"]
-        if not image.exists() or file_sha256(image) != expected[key]["image_sha256"]:
-            problems.append(f"{key}: figure is missing or changed since the report was made")
+        problem = _figure_problem(r, reports)
+        if problem:
+            problems.append(f"{key}: {problem}")
     auto_failed = sorted(
         k for k, s in expected.items() if any(not c["ok"] for c in s.get("checks", {}).values())
     )
     not_drawn = sorted(d["study_key"] for d in manifest.get("not_drawn", []))
     complete = not problems
+    figure_runs = {
+        run_id: {
+            "n_studies": n,
+            "git_sha": reports[run_id][1].get("code", {}).get("git_sha"),
+            "question_names_differ": [q["name"] for q in reports[run_id][1].get("questions", [])]
+            != names,
+        }
+        for run_id, n in sorted(Counter(r["figure_run_id"] for r in rows).items())
+        if run_id in reports
+    }
     summary = {
         "schema": SCHEMA,
         "tier": TIER,
@@ -1246,6 +1307,7 @@ def check_review(review_csv: Path, report: Path | None = None) -> tuple[int, dic
         "review_sha256": file_sha256(review_csv),
         "manifest_sha256": file_sha256(folder / "manifest.json"),
         "report_question_names_differ": names_differ,
+        "figure_runs": figure_runs,
         "n_studies": len(expected),
         "complete": complete,
         "n_all_yes": len(all_yes),
@@ -1296,26 +1358,29 @@ def print_review_summary(summary: Mapping[str, Any], review_csv: Path) -> None:
 
 
 def find_report(rows: Sequence[Mapping[str, str]], reports_root: Path) -> Path:
-    """Folder of the newest non-expert report whose studies **and** figure hashes are exactly
-    those of a review sheet's ``rows``: the pictures the reviewer answered about.
+    """Folder of the non-expert report whose studies are exactly those of a review sheet's
+    ``rows``: the sample the sheet completes. Of several, the newest that a row names in
+    ``figure_run_id`` (a later redraw nobody answered does not take the result), else the newest.
+    The pictures may come from earlier reports; :func:`check_review` checks each one.
 
     ``reports_root`` is searched as ``v<version>/<run_id>/manifest.json``. Raises ``ValueError``
     when no report matches.
     """
-    want = Counter((r.get("study_key", ""), r.get("image_sha256", "")) for r in rows)
-    found: list[tuple[str, Path]] = []
+    want = Counter(r.get("study_key", "") for r in rows)
+    named = {r.get("figure_run_id", "") for r in rows}
+    found: list[tuple[bool, str, Path]] = []
     for path in reports_root.glob("*/*/manifest.json"):
         m = json.loads(path.read_text())
         if m.get("tier") != TIER:
             continue
-        if want == Counter((s["study_key"], s["image_sha256"]) for s in m["studies"]):
-            found.append((str(m.get("created_utc", "")), path.parent))
+        if want == Counter(s["study_key"] for s in m["studies"]):
+            found.append((m["run_id"] in named, str(m.get("created_utc", "")), path.parent))
     if not found:
         raise ValueError(
-            f"no report under {reports_root} has exactly the studies and figures of this sheet "
-            "(columns study_key and image_sha256): was a row or one of those columns changed?"
+            f"no report under {reports_root} has exactly the studies of this sheet "
+            "(column study_key): was a row added, removed or changed?"
         )
-    return max(found)[1]
+    return max(found)[2]
 
 
 def crop_warning_gap(
@@ -1352,9 +1417,7 @@ def submit_review(review_csv: Path, root: Path) -> tuple[int, dict[str, Any]]:
     findings** (they are results, not errors), else 2.
     """
     rows = read_review_csv(review_csv)
-    missing = [c for c in QUESTION_NAMES if not rows or c not in rows[0]]
-    if missing:
-        raise ValueError(f"the sheet lacks the question columns {', '.join(missing)}")
+    _require_columns(rows, "the sheet")
     require_dev_keys([r.get("study_key", "") for r in rows])
     report = find_report(rows, root / "qc_review_nonexpert")
     _, summary = check_review(review_csv, report)
@@ -1384,7 +1447,10 @@ def print_submitted(summary: Mapping[str, Any]) -> None:
         return
     out(
         f"\nReview complete and valid: {summary['n_studies']} studies, reviewer "
-        f"{', '.join(summary['reviewers'])}. All figures are unchanged.\n\n"
+        f"{', '.join(summary['reviewers'])}. All figures are unchanged.\n"
+        "Figures answered from: "
+        + ", ".join(f"{k} ({v['n_studies']})" for k, v in summary["figure_runs"].items())
+        + "\n\n"
         f"{'question':<32}{'yes':>5}{'no':>5}{'unsure':>8}\n"
     )
     for name, c in summary["by_question"].items():
@@ -1424,15 +1490,17 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
     """Copy a reviewer's answers from an earlier non-expert ``review.csv`` into a new one, for
     studies in both; ``new_csv`` is rewritten in place (same name), the rest is left alone.
 
-    Copied: the seven questions, ``notes``, ``reviewer`` and ``reviewed_on``, and only into a
-    new row that has no answer yet (nothing is overwritten). Both folders must be non-expert
-    reports of the same preprocessing version. A study whose figure differs from the one that
-    was answered (another sha256) is still copied and listed under ``figure_differs``, so the
-    record shows which answers were given on an earlier drawing. Writes
+    Copied: the seven questions, ``notes``, ``reviewer``, ``review_completed`` and the picture
+    that was answered (``image_file``, ``image_sha256``, ``figure_run_id``), and only into a new
+    row that has no answer yet (nothing is overwritten). Both folders must be non-expert reports
+    of the same preprocessing version. A study whose figure differs from the one that was
+    answered (another sha256) is still copied and listed under ``figure_differs``, so the record
+    shows which answers were given on an earlier drawing; those of them with a question still
+    open are listed under ``finish_on_earlier_figure``, because a row names one picture. Writes
     ``merged_answers.json`` next to ``new_csv`` and returns it.
 
     A row counts as answered when a question or ``notes`` is filled (``reviewer`` and
-    ``reviewed_on`` alone do not count). ``old_report`` is the earlier report's folder when
+    ``review_completed`` alone do not count). ``old_report`` is the earlier report's folder when
     ``old_csv`` was saved elsewhere (default: the folder of ``old_csv``). New-report studies that
     the earlier report did not draw are listed under ``not_in_old_report``: if the inputs (QC
     table, tier 1 table, keys) are the same, that list is empty.
@@ -1454,13 +1522,11 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
     old_rows = {r.get("study_key", ""): r for r in read_review_csv(old_csv)}
     new_rows = read_review_csv(new_csv)
     for path, rows in ((old_csv, list(old_rows.values())), (new_csv, new_rows)):
-        missing = [c for c in QUESTION_NAMES if not rows or c not in rows[0]]
-        if missing:  # merging would silently drop those answers
-            raise ValueError(f"{path} lacks the question columns {', '.join(missing)}")
-    old_sha = {s["study_key"]: s["image_sha256"] for s in old_m["studies"]}
+        _require_columns(rows, str(path))  # merging would silently drop those answers
     new_sha = {s["study_key"]: s["image_sha256"] for s in new_m["studies"]}
     merged: list[str] = []
     changed: list[str] = []
+    finish_earlier: list[str] = []
     skipped: list[str] = []
     for r in new_rows:
         key = r.get("study_key", "")
@@ -1470,8 +1536,11 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
         if answered(r):
             skipped.append(key)  # already answered in the new sheet
             continue
-        if old_sha.get(key) != new_sha.get(key):
+        if old["image_sha256"] != new_sha.get(key):
             changed.append(key)
+            if any(not old.get(c, "").strip() for c in QUESTION_NAMES):
+                finish_earlier.append(key)
+        r.update({c: old.get(c, "") for c in FIGURE_COLUMNS})
         r.update({c: old.get(c, "") for c in cols if old.get(c, "").strip() or c in answer_cols})
         merged.append(key)
     tmp = new_csv.with_suffix(".csv.tmp")
@@ -1493,6 +1562,7 @@ def merge_answers(old_csv: Path, new_csv: Path, old_report: Path | None = None) 
         "merged": sorted(merged),
         "already_answered": sorted(skipped),
         "figure_differs": sorted(changed),
+        "finish_on_earlier_figure": sorted(finish_earlier),
         "answered_but_not_in_new_report": sorted(
             answered_old - {r.get("study_key") for r in new_rows}
         ),
@@ -1620,6 +1690,8 @@ def main(argv: list[str] | None = None) -> int:
             f"  answered before but not in the new report: "
             f"{len(res['answered_but_not_in_new_report'])}\n"
             f"  in the new report but not drawn in the old one: {res['not_in_old_report']}\n"
+            f"  partly answered on another drawing (finish these from the report named in "
+            f"figure_run_id): {res['finish_on_earlier_figure']}\n"
         )
         with args.into.open(newline="") as f:
             left = [

@@ -162,7 +162,7 @@ def _fill(review: Path, answers: dict[str, dict[str, str]]) -> None:
     rows = list(csv.DictReader(review.open()))
     for r in rows:
         r.update({name: "yes" for name in ne.QUESTION_NAMES})
-        r.update(reviewer="tester", reviewed_on="2026-12-20")
+        r.update(reviewer="tester", review_completed="2026-12-20")
         r.update(answers.get(r["study_key"], {}))
     with review.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ne.REVIEW_COLUMNS)
@@ -399,7 +399,7 @@ def test_merge_answers_from_the_earlier_report(
     # the new sheet: reviewer and date filled down and an added column; neither blocks the merge
     rows = list(csv.DictReader(new.open()))
     for r in rows:
-        r.update(reviewer="tester", reviewed_on="2026-12-21", my_col="x")
+        r.update(reviewer="tester", review_completed="2026-12-21", my_col="x")
     with new.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=[*ne.REVIEW_COLUMNS, "my_col"])
         w.writeheader()
@@ -413,8 +413,16 @@ def test_merge_answers_from_the_earlier_report(
     row = next(csv.DictReader(new.open()))
     assert row["q1_images_complete"] == "no" and row["notes"] == "Q1: ADC blank"
     assert row["reviewer"] == "tester" and row["image_file"]  # facts kept
+    # the row still names the picture it was answered from
+    assert row["figure_run_id"] == json.loads((old.parent / "manifest.json").read_text())["run_id"]
     code, summary = ne.check_review(new)
     assert summary["complete"] and summary["answered_no"] == [DEV[0]] and code == 1
+    # partly answered on another drawing: the row keeps the earlier picture and is listed
+    _draw(archive, tmp_path / "new2", "--extra", "0", "--max-studies", "1", "--slices", "2")
+    _fill(old, {DEV[0]: {"q5_sequences_overlay": ""}})
+    res = ne.merge_answers(old, tmp_path / "new2" / "review.csv")
+    assert res["figure_differs"] == res["finish_on_earlier_figure"] == [DEV[0]]
+    _fill(old, {DEV[0]: {"q1_images_complete": "no", "notes": "Q1: ADC blank"}})
     # an answer already in the new sheet is never overwritten
     _fill(new, {DEV[0]: {"notes": "mine"}})
     ne.merge_answers(old, new)
@@ -484,12 +492,12 @@ def test_question_columns_are_numbered_and_other_columns_are_refused(
     _fill(review, {DEV[0]: {"notes": "Q1: blank"}})
     review.write_text(re.sub(r"\bq\d_", "", review.read_text()))
     for old, into in ((review, new), (new, review)):
-        with pytest.raises(ValueError, match="lacks the question columns"):
+        with pytest.raises(ValueError, match="lacks the columns"):
             ne.merge_answers(old, into)
     assert new.read_bytes() == before
 
 
-def test_submit_finds_the_report_and_findings_are_not_an_error(
+def test_submit_checks_each_figure_in_the_report_its_row_names(
     archive: dict[str, Path],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -498,33 +506,60 @@ def test_submit_finds_the_report_and_findings_are_not_an_error(
     root = tmp_path / "data"
     monkeypatch.setenv("PROSTATEDX_DATA", str(root))
     folder = root / "qc_review_nonexpert" / "v1"
-    _draw(archive, folder / "answered", "--extra", "0")
-    _draw(archive, folder / "other", "--extra", "0", "--slices", "2")  # other figures
-    m = json.loads((folder / "answered" / "manifest.json").read_text())
-    # drawn with the earlier question names: the sheet is still checked against its figures
+    early, final = folder / "early", folder / "final"
+    _draw(archive, early, "--all-candidates")
+    _draw(archive, final, "--all-candidates", "--slices", "2")  # same studies, other figures
+    m = json.loads((early / "manifest.json").read_text())
+    # an earlier report, drawn with the earlier question names
     m["questions"][0]["name"] = "images_complete"
-    (folder / "answered" / "manifest.json").write_text(json.dumps(m))
+    m["created_utc"] = "2026-01-01T00:00:00+00:00"
+    (early / "manifest.json").write_text(json.dumps(m))
+    run_final = json.loads((final / "manifest.json").read_text())["run_id"]
     table = root / "preprocessed" / f"v{m['preprocess_version']}" / "qc_table.csv"
     table.parent.mkdir(parents=True)
     key = m["studies"][0]["study_key"]
+    sha = m["studies"][0]["image_sha256"]
     table.write_text(f"study_key,gland_fraction_outside\n{key},0.004\n{LOCKED_KEY},0.5\n")
+
+    # the first study was answered on the earlier report, the rest on the final one
+    rows = list(csv.DictReader((final / "review.csv").open()))
+    assert {r["figure_run_id"] for r in rows} == {run_final} and len(rows) == 2
+    header = list(rows[0])
+    assert header.index("figure_run_id") == header.index("image_sha256") + 1
+    rows = [
+        {**r, "image_sha256": sha, "figure_run_id": m["run_id"]} if r["study_key"] == key else r
+        for r in rows
+    ]
     sheet = tmp_path / "Downloads" / "my review.csv"
     sheet.parent.mkdir()
-    sheet.write_bytes((folder / "answered" / "review.csv").read_bytes())
+    with sheet.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=header)
+        w.writeheader()
+        w.writerows(rows)
     assert ne.main(["--submit", str(sheet)]) == 2  # blank answers
     assert "NOT complete" in capsys.readouterr().out
-    assert not (folder / "answered" / "final_review.csv").exists()
-    assert not (folder / "answered" / "review_summary.json").exists()
+    assert not (final / "final_review.csv").exists()
+    assert not (final / "review_summary.json").exists()
 
     _fill(sheet, {key: {"q3_outline_in_box": "no"}})
     assert ne.main(["--submit", str(sheet)]) == 0  # a finding is a result
     text = capsys.readouterr().out
     assert "complete and valid" in text and f"{key}  0.400%" in text
-    s = json.loads((folder / "answered" / "review_summary.json").read_text())
-    assert s["pipeline_findings"] == [key] and s["report_question_names_differ"] is True
+    assert f"{m['run_id']} (1)" in text and f"{run_final} (1)" in text
+    s = json.loads((final / "review_summary.json").read_text())
+    assert s["pipeline_findings"] == [key] and s["report_question_names_differ"] is False
+    assert s["figure_runs"][m["run_id"]]["question_names_differ"] is True
+    assert s["figure_runs"][run_final]["question_names_differ"] is False
     assert s["q3_no_without_warning"] == {key: 0.004}
-    assert (folder / "answered" / "final_review.csv").read_bytes() == sheet.read_bytes()
-    assert not (folder / "other" / "review_summary.json").exists()
+    assert (final / "final_review.csv").read_bytes() == sheet.read_bytes()
+    assert not (early / "review_summary.json").exists()
+
+    # a later redraw of the same studies, which no row names, does not take the result
+    _draw(archive, folder / "redraw", "--all-candidates", "--slices", "1")
+    r_m = json.loads((folder / "redraw" / "manifest.json").read_text())
+    r_m["created_utc"] = "2099-01-01T00:00:00+00:00"
+    (folder / "redraw" / "manifest.json").write_text(json.dumps(r_m))
+    assert ne.find_report(ne.read_review_csv(sheet), folder.parent) == final
 
     # a different complete sheet keeps the first one; a missing QC table is "not recorded"
     good = sheet.read_text()
@@ -532,19 +567,29 @@ def test_submit_finds_the_report_and_findings_are_not_an_error(
     sheet.write_text(good.replace("tester", "second"))
     assert ne.main(["--submit", str(sheet)]) == 0
     assert "not recorded" in capsys.readouterr().out
-    (kept,) = (folder / "answered").glob("final_review_*.csv")
+    (kept,) = final.glob("final_review_*.csv")
     assert kept.read_text() == good
-    (old,) = (folder / "answered").glob("review_summary_*.json")
+    (old,) = final.glob("review_summary_*.json")
     assert json.loads(old.read_text())["reviewers"] == ["tester"]
-    sheet.write_text(good.replace("q1_images_complete", "images_complete"))
-    assert ne.main(["--submit", str(sheet)]) == 2  # old headers stay unsupported
-    assert "lacks the question columns" in capsys.readouterr().err
-    sheet.write_text(good.replace(m["studies"][0]["image_sha256"], "0" * 64))
+
+    for column in ("q1_images_complete", "figure_run_id", "review_completed"):
+        sheet.write_text(good.replace(column, "other_name"))
+        assert ne.main(["--submit", str(sheet)]) == 2  # earlier formats stay unsupported
+        assert f"lacks the columns {column}" in capsys.readouterr().err
+    for before, after, message in (
+        (sha, "0" * 64, "image_sha256 is not the one report"),
+        (m["run_id"], "../elsewhere", "not a non-expert report folder"),
+        (m["run_id"], run_final, "image_sha256 is not the one report"),
+    ):
+        sheet.write_text(good.replace(before, after))
+        assert ne.main(["--submit", str(sheet)]) == 2
+        assert message in capsys.readouterr().out
+    sheet.write_text("\n".join(good.splitlines()[:-1]) + "\n")  # a row removed
     assert ne.main(["--submit", str(sheet)]) == 2
     assert "no report under" in capsys.readouterr().err
     sheet.write_text(good.replace(key, LOCKED_KEY))
     assert ne.main(["--submit", str(sheet)]) == 2
-    (folder / "answered" / m["studies"][0]["image_file"]).write_bytes(b"x")
+    (early / m["studies"][0]["image_file"]).write_bytes(b"x")
     sheet.write_text(good)
     assert ne.main(["--submit", str(sheet)]) == 2
     assert "missing or changed" in capsys.readouterr().out
