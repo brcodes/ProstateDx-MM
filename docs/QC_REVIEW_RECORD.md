@@ -69,8 +69,8 @@ and the sheet together, so the answers in the first 9 rows describe items 1 to 9
 the studies named in those rows. The reviewer noticed that the study keys differed for items 4 to 6
 and reported it. No key or hash in the sheet was wrong, and the 31 earlier rows came back unchanged.
 
-- The 9 returned rows are not used as labelled. A draft made from them was withdrawn, and so were the questions
-  Claude had raised from them.
+- The 9 returned rows are not used as labelled. A draft made from them was withdrawn, and so were
+  the questions Claude had raised from them.
 - Items 1 to 8 had already been answered on 22 Dec, so the reviewer looked at them twice. Counting
   blanks as `yes`, the two passes agree in 49 of 56 answers and differ in 7, all in Q4 to Q6. The
   22 Dec answers stay the record.
@@ -105,7 +105,7 @@ These SHA-256 hashes identify them:
 | `final-review.csv` of 22 Dec (step 2) | `af2854e1602d77d31e6a1d4ed92a148be6fa209d712a77b1617215afeb68eabb` |
 | `f83779` sheet, blank | `35c8e4371a027543218c3127f397fea853b48bc435d76e9f27c4f3ec6553e6b6` |
 | `review-to-finish-v2.csv` as sent (step 3) | `6913f549af2aceb11a380ca10f9a3f8db516afeb8be62905d535f5e62e2b3e7b` |
-| `review-to-finish-v2.csv` as returned, first 9 rows void | `93b6797d9d9dc017f83afbe37f95c6269406d6f17b1307b955dd92bba100cffd` |
+| `review-to-finish-v2.csv` as returned, first 9 rows mislabelled (step 4) | `93b6797d9d9dc017f83afbe37f95c6269406d6f17b1307b955dd92bba100cffd` |
 | Draft made from the returned sheet, withdrawn (step 4) | `1292b69102e74a1a3cd97fb05c2556e7cd8ca654e87951a51d237137635685ef` |
 | `review-to-finish-v3.csv` as sent (step 5) | `57959df60b0689ec612cdd9b6da6b1badc2ab042711cb376e545c23802d2142f` |
 | `review-to-finish-v3.csv` as returned | `d1631cf4abd14780b86147f3f26dfdd1df8b8adbf7903014dd8b61863e9796b2` |
