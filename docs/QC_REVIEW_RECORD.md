@@ -1,8 +1,8 @@
 # Non-expert QC review: how the review sheet was made
 
 How the sheet of the non-expert QC review (tier 2, ADR-0013) was put together, what Claude (an AI
-assistant) did, and how to rebuild it. Research use only. No study's answers are listed in this
-file or in git, only totals.
+assistant) did, and how to rebuild it. Research use only. This file lists no
+study's answers, only totals; the filled sheets are not in git.
 
 **Status (30 Dec 2026):** finished. `make qc-review-check` accepted the final sheet: 40 studies,
 reviewer BR, every figure unchanged.
@@ -29,7 +29,7 @@ Folder names under `$PROSTATEDX_DATA/qc_review_nonexpert/v1.2.0/`:
 | `20261222T154921Z-543cc3` | 40 | drawn, no answers used |
 | `20261223T183537Z-f83779` | 40, of which 31 are in `be05e9` | the final sample; its 9 new studies are answered here |
 
-Two expert reports drawn on 20 Dec hold no answers.
+Expert reports drawn on 20 Dec were not answered.
 
 ## Steps
 
@@ -84,12 +84,14 @@ of item 9: the answers and note from the returned sheet's ninth row, lower-cased
 reviewer.
 
 **6. `final-review.csv` (30 Dec).** The reviewer returned the v3 sheet with the 8 studies answered and
-the other 32 rows unchanged. This time some `yes` answers were typed too. In those 8 rows only, `No`
+the other 32 rows unchanged. Some `yes` answers were typed too. In those 8 rows only, `No`
 was lower-cased, 24 blanks became `yes`, one typing error (`sunsure`) was read as `unsure`, and
 reviewer `BR` and date 2026-12-30 were filled in. Notes are as typed. This is the final sheet.
 
 The sheets of steps 1 to 3, 5 and 6 were checked by script against the files (23 and 30 Dec 2026):
-every cell follows from the rules above. The CSV files use CRLF line endings.
+every cell follows from the rules above.
+Line endings differ: the withdrawn draft, the v3 sheet as sent and the final sheet use LF, the other CSV
+files CRLF. The hashes are of the files as stored.
 
 ## Result
 

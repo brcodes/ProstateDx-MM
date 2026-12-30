@@ -557,8 +557,10 @@ not read from the file.
 
 The review of the 40 places is finished and `make qc-review-check` accepted the sheet: 31 studies
 carried over from the first review, 9 answered from the new report. Totals, what they do and do not
-show, and how the sheet was assembled: `docs/QC_REVIEW_RECORD.md`. No threshold, question or
-exclusion changed because of the answers. Tier 3 stays not performed.
+show, and how the sheet was assembled: `docs/QC_REVIEW_RECORD.md`. Nothing was
+changed after the 9 new studies were answered. Earlier answers did lead to changes: the per-slice
+flags (amendment 3) and the wording of Q1 and Q7. No threshold value changed and no study was
+excluded. Tier 3 stays not performed.
 
 ## Sources
 
