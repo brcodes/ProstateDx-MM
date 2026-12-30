@@ -4,9 +4,8 @@ How the sheet of the non-expert QC review (tier 2, ADR-0013) was put together, w
 assistant) did, and how to rebuild it. Research use only. No study's answers are listed in this
 file or in git, and the review's totals are not reported here.
 
-**Status (23 Dec 2026):** not finished. 32 of the 40 studies are answered. The answers first returned
-for the 9 new studies were typed in the wrong rows because of an error by Claude (step 4). One of
-the 9 could be recovered; the other 8 are still to be answered.
+**Status (30 Dec 2026):** all 40 studies are answered and the final sheet is made (step 6).
+`make qc-review-check` has not been run on it yet; the totals will come from that run.
 
 ## Who did what
 
@@ -15,7 +14,7 @@ the 9 could be recovered; the other 8 are still to be answered.
 - **Claude:** joined the reviewer's partial sheets, filled blanks by the reviewer's rule, moved
   answers between questions when told to, and carried answers over to the final sample. It worked
   from the CSV files only. It looked at no figure for this and gave no answer of its own.
-- **Model:** the 23 Dec sheets were assembled by Claude Opus 5.6. The model for the 22 Dec steps
+- **Model:** the 23 and 30 Dec sheets were assembled by Claude Opus 5.6. The model for the 22 Dec steps
   was not recorded at the time. Commits made in the same working session name Claude Opus 5.5
   shortly after step 1 and Claude Opus 5.6 before and after step 2, so those are the likely ones.
 
@@ -81,10 +80,16 @@ and reported it. No key or hash in the sheet was wrong, and the 31 earlier rows 
 **5. `review-to-finish-v3.csv` (23 Dec).** The v2 sheet as sent, with the rows back in the
 order of the `f83779` report's own `review.csv` and `index.html`. The only cells changed are those
 of item 9: the answers and note from the returned sheet's ninth row, lower-cased, two blanks set to
-`yes`, reviewer `BR` and date 2026-12-23. Items 11, 12, 18 to 22 and 40 are still blank.
+`yes`, reviewer `BR` and date 2026-12-23. Items 11, 12, 18 to 22 and 40 stayed blank for the
+reviewer.
 
-The sheets of steps 1 to 3 and 5 were checked by script against the files (23 Dec 2026): every cell
-follows from the rules above. The CSV files use CRLF line endings.
+**6. `final-review.csv` (30 Dec).** The reviewer returned the v3 sheet with the 8 studies answered and
+the other 32 rows unchanged. This time some `yes` answers were typed too. In those 8 rows only, `No`
+was lower-cased, 24 blanks became `yes`, one typing error (`sunsure`) was read as `unsure`, and
+reviewer `BR` and date 2026-12-30 were filled in. Notes are as typed. This is the final sheet.
+
+The sheets of steps 1 to 3, 5 and 6 were checked by script against the files (23 and 30 Dec 2026):
+every cell follows from the rules above. The CSV files use CRLF line endings.
 
 ## Files
 
@@ -97,12 +102,14 @@ These SHA-256 hashes identify them:
 | `be05e9` sheet, blank | `7edffe6bcd255aa1d6955d553e90acf700f9e973104d95eb4dda91a1b8726ec7` |
 | Step 1 result (`merged-2026-12-22/review.csv`) | `feea12c795c649a3d8f4071a71f26251ab89883fed6839afbcc5c722e8f9c3e3` |
 | `be05e9` sheet, Q3 to Q6 answered | `0613a89fe2c5fe6597dce4d82d47c1ef6ffc2874e3261458c96509816a5327b9` |
-| `final-review.csv` (step 2) | `af2854e1602d77d31e6a1d4ed92a148be6fa209d712a77b1617215afeb68eabb` |
+| `final-review.csv` of 22 Dec (step 2) | `af2854e1602d77d31e6a1d4ed92a148be6fa209d712a77b1617215afeb68eabb` |
 | `f83779` sheet, blank | `35c8e4371a027543218c3127f397fea853b48bc435d76e9f27c4f3ec6553e6b6` |
 | `review-to-finish-v2.csv` as sent (step 3) | `6913f549af2aceb11a380ca10f9a3f8db516afeb8be62905d535f5e62e2b3e7b` |
 | `review-to-finish-v2.csv` as returned, first 9 rows void | `93b6797d9d9dc017f83afbe37f95c6269406d6f17b1307b955dd92bba100cffd` |
 | Draft made from the returned sheet, withdrawn (step 4) | `1292b69102e74a1a3cd97fb05c2556e7cd8ca654e87951a51d237137635685ef` |
-| `review-to-finish-v3.csv` (step 5) | `57959df60b0689ec612cdd9b6da6b1badc2ab042711cb376e545c23802d2142f` |
+| `review-to-finish-v3.csv` as sent (step 5) | `57959df60b0689ec612cdd9b6da6b1badc2ab042711cb376e545c23802d2142f` |
+| `review-to-finish-v3.csv` as returned | `d1631cf4abd14780b86147f3f26dfdd1df8b8adbf7903014dd8b61863e9796b2` |
+| `final-review.csv` of 30 Dec, **the final sheet** (step 6) | `dd7c59b047e0700b3fd1da69bcec638f4dcfa501a4e1d9e5adbfd64ea0b3f1ab` |
 
 ## How to read a Q3 "no"
 
@@ -114,10 +121,10 @@ lines coincide in the sagittal and coronal views, and touching looks like crossi
 To see which it is, use `gland_fraction_outside` in `qc_table.csv`: 0 means that no voxel of the
 mask is outside the crop. `CROP_TRUNCATES_GLAND` is raised above 1 %.
 
-For the 31 studies answered on 22 Dec, the crop was recomputed from the published masks
-(`picai_labels` at `ce4a4723`) with the pipeline's own geometry functions on 23 Dec 2026. Every
+The crop of all 40 studies was recomputed from the published masks (`picai_labels` at `ce4a4723`)
+with the pipeline's own geometry functions, and compared with the final sheet on 30 Dec 2026. Every
 `no` is explained: the mask is either more than 1 % outside the crop, with the warning raised, or
-wholly inside and touching the crop's first or last slice. Every `yes` is a mask that is inside and
-touches nothing. The answers stay as given. Script and output are in the project's working files,
-`qc-tier2/new-sample-2026-12-23/q3-crop-check/` (`output.txt` SHA-256
-`03c8bb330d593f8bb53d924f384f42bd2ed17255f76413faeb023c0b635d1bf4`).
+wholly inside and touching the crop's first or last slice. The one `unsure` is also a mask that
+touches. Every `yes` is a mask that is inside and touches nothing. The answers stay as given. Script
+and output are in the project's working files, `qc-tier2/new-sample-2026-12-23/q3-crop-check/`
+(`output.txt` SHA-256 `3e420e1dc42f8927f79a205afca9e5ed0818ac03697a263116605bc46d456ec3`).
