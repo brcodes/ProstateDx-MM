@@ -1,8 +1,7 @@
 # 0014 — GATE 3 limits, set before any trained model exists
 
-- Status: partly accepted. B accepted the case AUROC and lesion AP limits on 30 Dec 2026, before any
-  trained model or result existed. The two gland-volume limits and the rule 4 use of
-  `prostate_volume` are still proposed.
+- Status: accepted by B on 30 Dec 2026 (all four limits and the rule 4 use of `prostate_volume`),
+  before any trained model or result existed
 - Date: 2026-12-30
 
 ## Context
@@ -34,19 +33,19 @@ estimate, carries that much disagreement with any correct outline.
 ## Decision
 For `mm_fold0`, scored by `make eval-fold` (`prostatedx.evaluate.fold`; the constants live there):
 
-| Check | Limit | State | Reason |
-|---|---|---|---|
-| Case AUROC | ≥ 0.80 | accepted | the lowest credible baseline value above, rounded |
-| Lesion AP | ≥ 0.34 | accepted | the lowest baseline value on this fold, rounded |
-| Mean volume difference, model − report | within ±5 mL | proposed | a little more than the ellipsoid offset above |
-| 95 % limits of agreement, model vs report | half-width at most 5 mL more than that of the training masks vs report on the same studies | proposed | separates the head's own error from the report's |
+| Check | Limit | Reason |
+|---|---|---|
+| Case AUROC | ≥ 0.80 | the lowest credible baseline value above, rounded |
+| Lesion AP | ≥ 0.34 | the lowest baseline value on this fold, rounded |
+| Mean volume difference, model − report | within ±5 mL | a little more than the ellipsoid offset above |
+| 95 % limits of agreement, model vs report | half-width at most 5 mL more than that of the training masks vs report on the same studies | separates the head's own error from the report's |
 
 Multimodal minus image-only AUROC is recorded with its paired CI and has no limit: one fold and one
 seed cannot settle it. All point estimates are judged as they are; CIs are reported beside them.
 The limits do not change after a result is seen. If a check fails, the options are a recipe change
 recorded in ADR-0010 and a new run, or B accepting the miss in the gate log with the reason.
 
-Proposed: the marksheet's `prostate_volume` is read as a **reference value** for this check, development folds
+The marksheet's `prostate_volume` is read as a **reference value** for this check, development folds
 only, through `data.marksheet.report_volumes`. It is not a model input. This extends the uses listed
 in hard rule 4.
 

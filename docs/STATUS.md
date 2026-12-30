@@ -89,9 +89,9 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   (`$DATA/runs/train/bringup/20261230T150634Z_266bada`, finished). Launch path fixed before any
   paid run: Modal built the torch-free `serve` stage, mid-run checkpoints were never written, and
   preempted jobs restarted from zero (docs/TRAINING.md). Open: upload dev-fold data to Modal and
-  the `gpu_timing` run, then `mm_fold0` + `img_fold0`, each after B's approval; GATE 3 limits (ADR-0014: AUROC and AP accepted, gland volume proposed) and
+  the `gpu_timing` run, then `mm_fold0` + `img_fold0`, each after B's approval; GATE 3 limits (ADR-0014, accepted) and
   `make eval-fold`, which scores a run against them, are in place before any result; GATE 3 review (recipe,
-  gland-volume tolerance in ADR-0003, multimodal vs image-only on fold 0).
+  gland-volume tolerance in ADR-0014, multimodal vs image-only on fold 0).
 - **WS4 / WS5** — done (provisional on GATE 3 for real predictions, GATE 4 for any test
   number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):
   patient-clustered bootstrap, DeLong, `picai_eval` wrappers (AP, ranking score, lesion
