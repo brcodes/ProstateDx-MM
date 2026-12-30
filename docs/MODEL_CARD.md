@@ -143,8 +143,9 @@ convention and b-value) and are not csPCa validation.
   review saw; its rule was fixed before it was run (23 Dec 2026: 155 flagged) and it flags
   that mask. One known case is not a sensitivity estimate. The flags find broken or implausibly sized masks,
   not a well-formed mask in the wrong place. The
-  first non-expert review (40 studies) is done; the review of the sample drawn after the
-  new check is pending (`STATUS.md`). Neither can show that an outline is on the prostate (ADR-0013). The expert review
+  non-expert review of 40 studies is finished (30 Dec 2026, `QC_REVIEW_RECORD.md`): no broken
+  images; T2W and ADC did not clearly line up in 20 of the 40, a sample made mostly of flagged
+  studies. Neither can show that an outline is on the prostate (ADR-0013). The expert review
   (`make qc-spotcheck-expert`) is not performed.
 - Prostate158 has no PSA, so the multimodal path is not externally tested.
 - No reader study; human–AI team performance unknown.

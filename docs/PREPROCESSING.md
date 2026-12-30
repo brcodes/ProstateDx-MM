@@ -380,9 +380,9 @@ when outputs change on purpose).
 - Gland-mask QC in three tiers (ADR-0013). Tier 1 `make qc-auto` is built (synthetic data
   only before); the first full run is done (20 Dec 2026: 122 of 1,203 flagged; the acceptance
   case `11050_1001070` is not flagged, a recorded limitation). Tier 2 (`make qc-spotcheck-nonexpert`) is built; B's first review of 40 studies
-  is finished (22 Dec 2026, drawn under ADR-0013 amendment 2); open: the review of the sample
-  drawn after the `make qc-auto` 2.1.0 run (40 places, amendment 3), with the earlier answers
-  carried over. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
+  is finished (22 Dec 2026, drawn under ADR-0013 amendment 2), and so is the review of the sample
+  drawn after the `make qc-auto` 2.1.0 run (40 places, amendment 3; 30 Dec 2026), with 31 studies
+  carried over. Totals: `QC_REVIEW_RECORD.md`. Tier 3 (expert review of the `make qc-spotcheck-expert` sample) is not performed: B is not a
   radiologist.
 - Real DICOM↔MHA conformance on ProstateX: the test is built (`make test-conformance`,
   SEQUENCE_MAPPING.md); run it on the Mac, then verify `prostatex.yaml`.

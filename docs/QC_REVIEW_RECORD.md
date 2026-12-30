@@ -2,10 +2,10 @@
 
 How the sheet of the non-expert QC review (tier 2, ADR-0013) was put together, what Claude (an AI
 assistant) did, and how to rebuild it. Research use only. No study's answers are listed in this
-file or in git, and the review's totals are not reported here.
+file or in git, only totals.
 
-**Status (30 Dec 2026):** all 40 studies are answered and the final sheet is made (step 6).
-`make qc-review-check` has not been run on it yet; the totals will come from that run.
+**Status (30 Dec 2026):** finished. `make qc-review-check` accepted the final sheet: 40 studies,
+reviewer BR, every figure unchanged.
 
 ## Who did what
 
@@ -90,6 +90,51 @@ reviewer `BR` and date 2026-12-30 were filled in. Notes are as typed. This is th
 
 The sheets of steps 1 to 3, 5 and 6 were checked by script against the files (23 and 30 Dec 2026):
 every cell follows from the rules above. The CSV files use CRLF line endings.
+
+## Result
+
+`make qc-review-check` on the final sheet, 30 Dec 2026, on the reviewer's Mac. Source: the command's
+printed output; it also writes `review_summary.json` into the report's folder
+(`$PROSTATEDX_DATA/qc_review_nonexpert/v1.2.0/20261223T183537Z-f83779/`). 31 studies were answered
+from figures in `be05e9` and 9 from figures in `f83779`.
+
+| Question | yes | no | unsure |
+|---|---|---|---|
+| Q1 images complete | 40 | 0 | 0 |
+| Q2 outline is one shape | 33 | 7 | 0 |
+| Q3 outline inside the crop box | 22 | 17 | 1 |
+| Q4 outline changes gradually | 34 | 0 | 6 |
+| Q5 T2W and ADC line up | 20 | 6 | 14 |
+| Q6 outline free of fluid | 20 | 9 | 11 |
+| Q7 missing diffusion data stays outside the outline | 32 | 8 | 0 |
+
+The check also sorts the studies. A study can be in more than one of the last three groups:
+
+| Group | Studies |
+|---|---|
+| every answer `yes` | 3 |
+| a `no` that the study's own warning predicts | 11 |
+| an answer that only an expert could settle (any `unsure`, or a `no` on Q2, Q4 or Q6) | 29 |
+| a `no` that no warning predicts (Q3 or Q5) | 13 |
+
+What the answers say:
+
+- **Images (Q1).** No missing or broken picture in the 40 studies.
+- **Outline shape (Q2).** The 7 `no` are exactly the 7 studies in the sample with a tier 1 per-slice
+  flag (`SLICE_FRAGMENTS` or `SLICE_HOLES`). This is not independent confirmation for all of them:
+  the sheet shows the flags, and only 2 of the 7 were answered before those flags existed.
+- **Crop (Q3).** 6 `no` are masks that the crop really cuts, all with the warning. The other 11 have
+  0 % of the mask outside the crop: they only touch its edge (last section).
+- **Alignment (Q5).** Half of the studies are not a clear `yes`. Misalignment between T2W and
+  diffusion images is known in this dataset (ADR-0013, sources). Nothing was corrected or excluded.
+- **Fluid (Q6).** Bright areas inside the outline were seen in 9 studies and suspected in 11. Whether
+  they are bladder, cysts or normal tissue needs an expert.
+- **Missing diffusion data (Q7).** All 8 `no` carry the warning `PARTIAL_DWI_COVERAGE` or the tier 1
+  flag `FILL_IN_GLAND`.
+
+The sample is mostly flagged studies on purpose, so these shares do not describe the dataset. No study
+was excluded because of the review. It does not show that an outline is on the prostate or that the
+whole gland is inside the crop. That needs a radiologist (tier 3, not performed).
 
 ## Files
 
