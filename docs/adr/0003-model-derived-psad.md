@@ -16,6 +16,8 @@ receives only age and PSA from the marksheet. Report PSAD and volume are used on
 report-based ablation and the clinical-only comparator (`FeatureSet` in
 `prostatedx.data.marksheet`).
 
+The gland-volume tolerance for GATE 3 is set in ADR-0014.
+
 ## Alternatives considered
 - Use report PSAD/volume as inputs: high missingness, not available at deployment.
 - Ellipsoid volume from gland mask bounding box: kept as a QC cross-check only.

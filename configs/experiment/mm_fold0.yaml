@@ -4,6 +4,7 @@
 data:
   val_fold: 0
   num_workers: 8
+  local_copy: /tmp/prostatedx-data   # the Volume is slow per file; container disk is not
 trainer:
   accelerator: gpu
   precision: 16-mixed

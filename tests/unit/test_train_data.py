@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from prostatedx.train.data import (
     SyntheticSpec,
     build_records,
     center_crop,
+    copy_inputs,
     dataset_fingerprint,
     train_transform,
 )
@@ -223,3 +225,57 @@ def test_datamodule_preprocessed_requires_paths() -> None:
     dm = ProstateDataModule(DataConfig(source="preprocessed"))
     with pytest.raises(ValueError, match="required"):
         dm.setup()
+
+
+def test_local_copy_gives_the_same_records(layout: tuple[Path, Path, Path], tmp_path: Path) -> None:
+    pre, tgt, ms = layout
+    dest = tmp_path / "local"
+    lpre, ltgt = copy_inputs(DEV_KEYS, pre, tgt, dest, threads=4)
+    here, ex_here = build_records(DEV_KEYS, pre, tgt, ms)
+    there, ex_there = build_records(DEV_KEYS, lpre, ltgt, ms)
+    assert ex_here == ex_there and dataset_fingerprint(here) == dataset_fingerprint(there)
+    assert all(p.parent == lpre for r in there for p in (*r.image_paths, r.gland_path))
+    a, b = CaseDataset(here)[1], CaseDataset(there)[1]
+    assert all(torch.equal(a[k], b[k]) for k in ("image", "lesion", "gland"))
+    with pytest.raises(FileExistsError):  # an existing folder is never replaced
+        copy_inputs(DEV_KEYS, pre, tgt, dest)
+
+
+def test_local_copy_refuses_locked_fold(layout: tuple[Path, Path, Path], tmp_path: Path) -> None:
+    pre, tgt, _ = layout
+    with pytest.raises(TestSetLockedError):
+        copy_inputs([sorted(locked_study_keys())[0]], pre, tgt, tmp_path / "local")
+    assert not (tmp_path / "local").exists()
+
+
+def test_datamodule_reads_from_the_local_copy(
+    layout: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    pre, tgt, ms = layout
+    root = tmp_path / "root"  # the data root itself: its folders have the names of the copy's
+    (root / "targets").mkdir(parents=True)
+    (root / "targets" / "keep").touch()
+    dm = ProstateDataModule(
+        DataConfig(
+            source="preprocessed",
+            batch_size=2,
+            num_workers=2,
+            preprocessed_dir=str(pre),
+            targets_dir=str(tgt),
+            marksheet=str(ms),
+            val_fold=1,  # the fixture's studies are fold 0, so they train
+            local_copy=str(root),
+        )
+    )
+    # only the fixture's three studies are in this marksheet; the rest are counted, not read
+    dm.setup()
+    assert isinstance(dm.train_ds, CaseDataset) and len(dm.train_ds) == 2
+    copy = dm.train_ds.records[0].gland_path.parents[1]
+    assert copy.parent == root
+    for _ in range(2):  # worker processes do not remove the copy
+        assert len(next(iter(dm.train_dataloader()))["key"]) == 2
+    assert copy.exists()
+    assert dm.setup_seconds is not None and dm.setup_seconds > 0
+    del dm
+    gc.collect()
+    assert not copy.exists() and (root / "targets" / "keep").exists()

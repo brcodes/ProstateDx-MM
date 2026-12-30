@@ -15,7 +15,11 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import shutil
+import tempfile
+import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,6 +39,7 @@ from prostatedx.utils.test_lock import assert_none_locked
 
 log = get_logger(__name__)
 SEQUENCES = ("t2w", "adc", "hbv")
+COPY_THREADS = 64  # threads only wait on the network; a Modal Volume is slow per file, not per byte
 Item = dict[str, Any]
 
 
@@ -132,6 +137,51 @@ def build_records(
             )
         )
     return out, excluded
+
+
+def copy_inputs(
+    keys: Sequence[str],
+    preprocessed_dir: Path,
+    targets_dir: Path,
+    dest: Path,
+    threads: int = COPY_THREADS,
+) -> tuple[Path, Path]:
+    """Copy the training files of ``keys`` into new folders in ``dest``; returns those folders.
+
+    For jobs whose data is on a network Volume: opening one file there takes a sizeable part of a
+    second, and training opens five per study and epoch. The files are copied unchanged, many at
+    once, so everything downstream reads the same bytes. Files a study does not have are skipped
+    (:func:`build_records` counts them); any other error is raised.
+    """
+    assert_none_locked(keys, "local training copy")
+    pre, tgt = dest / "preprocessed", dest / "targets"
+    names = [f"{s}.nii.gz" for s in (*SEQUENCES, "gland")]
+    jobs = [(targets_dir / "lesion_targets.csv", tgt)]
+    for k in keys:
+        jobs += [(preprocessed_dir / f"{k}_{n}", pre) for n in names]
+        jobs += [(preprocessed_dir / f"{k}.json", pre), (targets_dir / f"{k}_lesion.nii.gz", tgt)]
+    for d in (pre, tgt):
+        d.mkdir(parents=True)  # must be new: never delete or mix with what is already there
+
+    def copy(job: tuple[Path, Path]) -> int:
+        src, folder = job
+        try:
+            return Path(shutil.copyfile(src, folder / src.name)).stat().st_size
+        except FileNotFoundError:
+            return -1
+
+    t0 = time.perf_counter()
+    with ThreadPoolExecutor(threads) as pool:
+        sizes = [n for n in pool.map(copy, jobs) if n >= 0]
+    log.info(
+        "training files copied to local disk",
+        extra=log_fields(
+            files=len(sizes),
+            gb=round(sum(sizes) / 1e9, 2),
+            seconds=round(time.perf_counter() - t0, 1),
+        ),
+    )
+    return pre, tgt
 
 
 def dataset_fingerprint(records: Sequence[CaseRecord]) -> str:
@@ -370,6 +420,9 @@ class DataConfig:
             train on all four development folds (final refit; no validation).
         crop_zyx: optional centre sub-crop (bring-up on tiny crops); ``None`` = full crop.
         limit_train / limit_val: use only the first N records (bring-up).
+        local_copy: folder on the machine's own disk; the files are copied to a new temporary
+            subfolder of it before training (:func:`copy_inputs`), for data on a network Volume.
+            Each run has its own copy, removed when the run ends. ``None`` = read in place.
     """
 
     source: str = "synthetic"
@@ -382,6 +435,7 @@ class DataConfig:
     crop_zyx: tuple[int, int, int] | None = None
     limit_train: int | None = None
     limit_val: int | None = None
+    local_copy: str | None = None
     synthetic: SyntheticSpec = field(default_factory=SyntheticSpec)
     augment: AugmentConfig = field(default_factory=AugmentConfig)
 
@@ -412,6 +466,8 @@ class ProstateDataModule(L.LightningDataModule):
         self.val_ds: Dataset[Item] | None = None
         self.fingerprint = ""
         self.summary: dict[str, Any] = {}
+        self.setup_seconds: float | None = None  # local copy + reading the records
+        self._copy: tempfile.TemporaryDirectory[str] | None = None
 
     def setup(self, stage: str | None = None) -> None:
         """Build datasets (idempotent)."""
@@ -444,8 +500,14 @@ class ProstateDataModule(L.LightningDataModule):
             split = next(s for s in cv_splits() if s.val_fold == c.val_fold)
             train_keys, val_keys = list(split.train), list(split.val)
         pre, tgt, ms = Path(c.preprocessed_dir), Path(c.targets_dir), Path(c.marksheet)
+        t0 = time.perf_counter()
+        if c.local_copy:
+            Path(c.local_copy).mkdir(parents=True, exist_ok=True)
+            self._copy = tempfile.TemporaryDirectory(prefix="run-", dir=c.local_copy)
+            pre, tgt = copy_inputs([*train_keys, *val_keys], pre, tgt, Path(self._copy.name))
         train, ex_t = build_records(train_keys, pre, tgt, ms)
         val, ex_v = build_records(val_keys, pre, tgt, ms)
+        self.setup_seconds = time.perf_counter() - t0
         train = train[: c.limit_train] if c.limit_train else train
         val = val[: c.limit_val] if c.limit_val else val
         if not train:
@@ -481,6 +543,7 @@ class ProstateDataModule(L.LightningDataModule):
             num_workers=self.cfg.num_workers,
             drop_last=len(self.train_ds) > self.cfg.batch_size,  # type: ignore[arg-type]
             persistent_workers=self.cfg.num_workers > 0,
+            pin_memory=torch.cuda.is_available(),
         )
 
     def val_dataloader(self) -> DataLoader | list[Any]:
@@ -492,6 +555,7 @@ class ProstateDataModule(L.LightningDataModule):
             batch_size=self.cfg.batch_size,
             shuffle=False,
             num_workers=self.cfg.num_workers,
+            pin_memory=torch.cuda.is_available(),
         )
 
     def predict_dataloader(self) -> DataLoader | list[Any]:
