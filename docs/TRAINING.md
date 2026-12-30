@@ -51,7 +51,7 @@ make modal-upload-data                          # dev folds only; fold-4 files a
 make modal-train-dry EXP=mm_fold0               # always first: prints the cost estimate
 make modal-train EXP=gpu_timing                 # short paid run: measures s/step on the GPU
 make modal-train EXP=mm_fold0 ARGS="--confirm-cost"
-make modal-fetch-runs EXP=mm_fold0              # copy the run back to $DATA/runs/train/mm_fold0/
+make modal-fetch-run EXP=mm_fold0 NAME=<run name the launch printed>   # copy it back to $DATA
 ```
 
 `make modal-upload-dry` prints the number and size of the files first and uploads nothing.
@@ -63,13 +63,15 @@ detached: they continue if the Mac disconnects.
 `run_name`, so the restart continues from `checkpoints/last.ckpt` (written every
 `checkpoint.every_n_epochs` = 5 epochs and once more after the last epoch) and lists the restart in
 `provenance.json` under `resumed`. A resumed run is not bit-identical to an uninterrupted one. It
-refuses to continue if the code, data or config changed. A NaN or infinite epoch loss stops the job.
+refuses to continue if the code, data or config changed. The job stops if a weight
+becomes NaN or infinite, or after 20 batches in a row without a finite loss.
 
 `train` is a dry run unless `--no-dry-run` is given. Above 1 GPU-hour or $5 it also needs
 `--confirm-cost`, given only after the user agreed to the printed estimate. The job's `timeout`
 is 1.5 × the estimate. The estimate's s/step is a guess (0.8 s) until replaced by
 `sec_per_step_wall` from the `gpu_timing` run's `timing.json`, passed as
-`--overrides "cost.sec_per_step=<x> cost.sec_per_step_measured=true"`. Log every paid run in
+`ARGS='--overrides "cost.sec_per_step=<x> cost.sec_per_step_measured=true"'` to both
+`make modal-train-dry` and `make modal-train`. Log every paid run in
 `COST_LEDGER.md`.
 
 ## Known limits (provisional)

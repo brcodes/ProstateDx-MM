@@ -161,8 +161,8 @@ def train(
     res = fn.remote(experiment, extra, sha, run_name)
     hours = float(res["wall_seconds"]) / 3600
     print(  # noqa: T201
-        f"done in {hours:.2f} h (since the last restart, if any). Next: make modal-fetch-runs "
-        f"EXP={experiment}, then add to docs/COST_LEDGER.md (cost from the Modal dashboard):\n"
+        f"done in {hours:.2f} h (since the last restart, if any). Next: make modal-fetch-run "
+        f"EXP={experiment} NAME={run_name}, then add to docs/COST_LEDGER.md (cost from the Modal dashboard):\n"
         f"| {time.strftime('%Y-%m-%d')} | train {experiment} @ {sha[:7]} | {cfg.modal.gpu} | "
         f"{hours:.2f} h | <USD> | {run_name} | <total> |"
     )

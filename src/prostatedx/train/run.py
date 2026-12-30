@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import csv
 import json
-import math
 import time
 from pathlib import Path
 from typing import Any
@@ -16,6 +15,7 @@ from typing import Any
 import lightning as L  # noqa: N812
 import torch
 from hydra import compose, initialize_config_dir
+from lightning.fabric.plugins.io.torch_io import TorchCheckpointIO
 from lightning.pytorch.callbacks import Callback, ModelCheckpoint
 from omegaconf import DictConfig, OmegaConf
 
@@ -52,18 +52,66 @@ def compose_config(experiment: str, overrides: list[str] | None = None) -> DictC
 
 
 class NonFiniteLossError(RuntimeError):
-    """The training loss became NaN or infinite; the run is stopped instead of billed further."""
+    """Training has diverged; the run is stopped instead of billed further."""
 
 
 class StopOnNonFiniteLoss(Callback):
-    """Fail at the end of an epoch whose mean training loss is not finite."""
+    """Stop a diverged run at the end of an epoch.
+
+    A single overflowing batch is normal in mixed precision (the gradient scaler skips its
+    update), so isolated ones are only logged. The run stops if a weight is NaN or infinite, or
+    after ``max_consecutive`` batches in a row without a finite loss. Counting stays on the
+    device, so it does not slow the steps down.
+    """
+
+    def __init__(self, max_consecutive: int = 20) -> None:
+        self.max_consecutive = max_consecutive
+        self._reset()
+
+    def _reset(self) -> None:
+        self.n_bad = self.streak = self.longest = torch.zeros((), dtype=torch.long)
+
+    def on_train_epoch_start(self, trainer: L.Trainer, pl_module: L.LightningModule) -> None:
+        self._reset()
+
+    def on_train_batch_end(
+        self,
+        trainer: L.Trainer,
+        pl_module: L.LightningModule,
+        outputs: Any,
+        batch: Any,
+        batch_idx: int,
+    ) -> None:
+        bad = (~torch.isfinite(outputs["loss"].detach())).long()
+        self.n_bad = self.n_bad.to(bad.device) + bad
+        self.streak = (self.streak.to(bad.device) + 1) * bad
+        self.longest = torch.maximum(self.longest.to(bad.device), self.streak)
 
     def on_train_epoch_end(self, trainer: L.Trainer, pl_module: L.LightningModule) -> None:
-        loss = trainer.callback_metrics.get("train/loss")
-        if loss is not None and not math.isfinite(float(loss)):
-            raise NonFiniteLossError(
-                f"train/loss is {float(loss)} at epoch {trainer.current_epoch}"
-            )
+        epoch = trainer.current_epoch
+        n_bad, longest = int(self.n_bad), int(self.longest)
+        if not all(bool(torch.isfinite(p).all()) for p in pl_module.parameters()):
+            raise NonFiniteLossError(f"non-finite weights after epoch {epoch}")
+        if longest >= self.max_consecutive:
+            raise NonFiniteLossError(f"{longest} batches in a row without a finite loss, {epoch=}")
+        if n_bad:
+            log.warning("non-finite loss", extra=log_fields(epoch=epoch, n_batches=n_bad))
+
+
+class ReplaceCheckpointIO(TorchCheckpointIO):
+    """Write next to the target, then rename onto it.
+
+    Lightning's own save moves a file from ``/tmp``; onto a Modal Volume that is a plain copy, so
+    an interruption could leave ``last.ckpt``, the only restart point, truncated.
+    """
+
+    def save_checkpoint(
+        self, checkpoint: dict[str, Any], path: Any, storage_options: Any | None = None
+    ) -> None:
+        """Save to ``<path>.tmp`` and rename."""
+        tmp = Path(f"{path}.tmp")
+        super().save_checkpoint(checkpoint, tmp, storage_options)
+        tmp.replace(path)
 
 
 class StepTimer(Callback):
@@ -176,7 +224,7 @@ def train(cfg: DictConfig, experiment: str) -> Path:
     )
     last = out / "checkpoints" / "last.ckpt"
     resume = last if last.exists() else None
-    prov["resumed"] = _resume_history(out / "provenance.json", prov, resume)
+    prov = _continue_provenance(out, prov, resume)
     write_json(out / "provenance.json", prov)
 
     logger: Any = False
@@ -184,7 +232,12 @@ def train(cfg: DictConfig, experiment: str) -> Path:
         uri = str(cfg.tracking.uri)
         if uri.startswith("sqlite:///"):
             Path(uri.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
-        logger = make_logger(uri, cfg.tracking.artifact_location, experiment, out.name, prov)
+        mlflow_json = out / "mlflow.json"
+        old_id = json.loads(mlflow_json.read_text())["run_id"] if mlflow_json.exists() else None
+        logger = make_logger(
+            uri, cfg.tracking.artifact_location, experiment, out.name, prov, run_id=old_id
+        )
+        write_json(mlflow_json, {"run_id": logger.run_id, "tracking_uri": uri})
         logger.log_hyperparams(flatten({k: v for k, v in resolved.items() if k != "paths"}))
 
     timer = StepTimer()
@@ -205,11 +258,19 @@ def train(cfg: DictConfig, experiment: str) -> Path:
             )
         )
     trainer = L.Trainer(
-        **_trainer_kwargs(cfg), logger=logger, callbacks=callbacks, default_root_dir=str(out)
+        **_trainer_kwargs(cfg),
+        logger=logger,
+        callbacks=callbacks,
+        default_root_dir=str(out),
+        plugins=[ReplaceCheckpointIO()],
     )
     trainer.fit(module, datamodule=dm, ckpt_path=str(resume) if resume else None)
     if not cfg.trainer.fast_dev_run:
         trainer.save_checkpoint(last)  # the fold model: always the final epoch (ADR-0010)
+    # Before the predictions, which can be interrupted too. A restart that had no epochs left to
+    # train keeps the earlier measurement; otherwise the numbers are those since the restart.
+    if timer.durations or not (out / "timing.json").exists():
+        write_json(out / "timing.json", timer.summary())
 
     rows: list[dict[str, Any]] = []
     if dm.val_ds is not None:
@@ -219,33 +280,36 @@ def train(cfg: DictConfig, experiment: str) -> Path:
             w = csv.DictWriter(f, fieldnames=OOF_COLUMNS)
             w.writeheader()
             w.writerows(rows)
-    write_json(out / "timing.json", timer.summary())
     if logger:
         run_id = logger.run_id
         for name in ("provenance.json", "timing.json", "oof.csv"):
             if (out / name).exists():
                 logger.experiment.log_artifact(run_id, str(out / name))
-        write_json(out / "mlflow.json", {"run_id": run_id, "tracking_uri": str(cfg.tracking.uri)})
     log.info(
         "training run done", extra=log_fields(out=str(out), n_oof=len(rows), **timer.summary())
     )
     return out
 
 
-def _resume_history(path: Path, prov: dict[str, Any], resume: Path | None) -> list[dict[str, Any]]:
-    """Earlier restarts recorded in ``path`` plus this one; ``[]`` for a run that starts fresh.
+def _continue_provenance(out: Path, prov: dict[str, Any], resume: Path | None) -> dict[str, Any]:
+    """``prov`` with ``run_name`` and ``resumed`` (one entry per restart, ``[]`` for a fresh run).
 
-    Refuses to continue a checkpoint made from other code, data or configuration.
+    A restarted run keeps its first ``created_utc``. Refuses to continue a run directory made from
+    other code, data or configuration.
     """
+    prov = {**prov, "run_name": out.name, "resumed": []}
+    path = out / "provenance.json"
     if not path.exists():
-        return []
+        return prov
     old = json.loads(path.read_text())
     now = json.loads(json.dumps(prov, default=str))
     changed = [k for k in ("git_sha", "seed", "dataset_fingerprint", "config") if old[k] != now[k]]
     if changed:
-        raise ValueError(f"run directory {path.parent} belongs to another run: {changed} differ")
+        raise ValueError(f"run directory {out} belongs to another run: {changed} differ")
     entry = {"at_utc": prov["created_utc"], "from_checkpoint": resume is not None}
-    return [*old.get("resumed", []), entry]
+    prov["resumed"] = [*old["resumed"], entry]
+    prov["created_utc"] = old["created_utc"]
+    return prov
 
 
 def _check_shape(dm: ProstateDataModule, module: ProstateDxModule) -> None:

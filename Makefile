@@ -30,7 +30,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train modal-fetch-runs modal-upload-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train modal-fetch-run modal-upload-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -149,15 +149,15 @@ train-bringup:  ## Mac CPU bring-up on real dev-fold data: tiny crops, 2 batches
 	$(RUN) python -m prostatedx.train +experiment=bringup $(ARGS)
 
 modal-train-dry:  ## dry-run cost estimate for a Modal training job: EXP=mm_fold0
-	$(RUN) modal run infra/modal_app.py::train --experiment=$(EXP) --dry-run
+	$(RUN) modal run infra/modal_app.py::train --experiment=$(EXP) --dry-run $(ARGS)
 
 modal-train:  ## PAID GPU job on Modal, only after B approved the dry-run estimate: EXP=mm_fold0 (ARGS="--confirm-cost" above 1 GPU-h or $$5); keeps running if this Mac disconnects
 	$(RUN) modal run --detach infra/modal_app.py::train --experiment=$(EXP) --no-dry-run $(ARGS)
 
-modal-fetch-runs:  ## copy finished Modal runs of EXP to $$DATA/runs/train/<EXP>/ (ARGS="--force" to overwrite)
+modal-fetch-run:  ## copy one Modal run to $$DATA/runs/train/<EXP>/<NAME>/: EXP=mm_fold0 NAME=<run name the launch printed>
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
-	@test -n "$(EXP)" || (echo "Set EXP=<experiment>, e.g. EXP=mm_fold0" && exit 1)
-	$(RUN) bash -c 'mkdir -p /data/runs/train && modal volume get $(ARGS) prostatedx-data runs/train/$(EXP) /data/runs/train/'
+	@test -n "$(EXP)" -a -n "$(NAME)" || (echo "Set EXP=<experiment> NAME=<run name>" && exit 1)
+	$(RUN) bash -c 'mkdir -p /data/runs/train/$(EXP) /data/mlflow/modal && modal volume get prostatedx-data runs/train/$(EXP)/$(NAME) /data/runs/train/$(EXP)/ && modal volume get prostatedx-data mlflow/modal/$(NAME)_$(EXP).db /data/mlflow/modal/'
 
 modal-upload-dry:  ## count and size of what modal-upload-data would send; uploads nothing
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

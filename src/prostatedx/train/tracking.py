@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from lightning.pytorch.loggers import MLFlowLogger
+from mlflow import MlflowClient
+from mlflow.exceptions import MlflowException
 
 from prostatedx.utils import provenance
 
@@ -40,8 +42,18 @@ def make_logger(
     experiment: str,
     run_name: str,
     prov: dict[str, Any],
+    run_id: str | None = None,
 ) -> MLFlowLogger:
-    """An MLflow logger whose run is tagged with the provenance record."""
+    """An MLflow logger whose run is tagged with the provenance record.
+
+    ``run_id`` continues an earlier run (a job restarted after preemption). If the database does
+    not hold it (interrupted before its first backup), a new run is started.
+    """
+    if run_id is not None:
+        try:
+            MlflowClient(tracking_uri).get_run(run_id)
+        except MlflowException:
+            run_id = None
     tags = {f"prov.{k}": str(v) for k, v in prov.items() if not isinstance(v, dict)}
     tags["research_use_only"] = "true"
     return MLFlowLogger(
@@ -50,6 +62,7 @@ def make_logger(
         tracking_uri=tracking_uri,
         artifact_location=artifact_location,
         tags=tags,
+        run_id=run_id,
     )
 
 

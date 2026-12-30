@@ -11,9 +11,11 @@ from typing import Any
 import mlflow
 import pytest
 import torch
+from lightning.fabric.plugins.io.torch_io import TorchCheckpointIO
 
 from prostatedx.train.run import (
     NonFiniteLossError,
+    ReplaceCheckpointIO,
     StopOnNonFiniteLoss,
     compose_config,
     plan_cost,
@@ -109,6 +111,9 @@ def test_named_run_resumes_from_its_last_checkpoint(tmp_path: Path) -> None:
     ckpts = tmp_path / "runs" / "train" / "scratch" / "r1" / "checkpoints"
     assert torch.load(ckpts / "last.ckpt", weights_only=False)["epoch"] == 1
 
+    first = json.loads((ckpts.parent / "provenance.json").read_text())
+    mlflow_id = json.loads((ckpts.parent / "mlflow.json").read_text())["run_id"]
+
     out = train(compose_config("scratch", args), "scratch")
     assert out == ckpts.parent
     assert [p.name for p in ckpts.iterdir()] == ["last.ckpt"]  # no second "last-v1"
@@ -120,9 +125,16 @@ def test_named_run_resumes_from_its_last_checkpoint(tmp_path: Path) -> None:
     with (out / "oof.csv").open() as f:
         assert len(list(csv.DictReader(f))) == 2
 
+    assert prov["run_name"] == "r1" and prov["created_utc"] == first["created_utc"]
+    assert json.loads((out / "mlflow.json").read_text())["run_id"] == mlflow_id
+    client = mlflow.MlflowClient(tracking_uri=f"sqlite:///{tmp_path}/mlflow/mlflow.db")
+    steps = {m.step for m in client.get_metric_history(mlflow_id, "train/loss")}
+    assert len(steps) == 4  # one run holds the epochs before and after the restart
+
     (out / "oof.csv").unlink()  # preempted between the last epoch and the predictions
     train(compose_config("scratch", args), "scratch")
     assert (out / "oof.csv").exists()
+    assert json.loads((out / "timing.json").read_text()) == timing  # not wiped by the restart
     assert torch.load(ckpts / "last.ckpt", weights_only=False)["global_step"] == 8
 
     with pytest.raises(ValueError, match="belongs to another run"):
@@ -137,12 +149,38 @@ def test_final_epoch_is_saved_between_checkpoint_intervals(tmp_path: Path) -> No
     assert ckpt["global_step"] == 3 * 2  # 3 epochs of 2 batches, not the epoch-2 restart point
 
 
-def test_non_finite_loss_stops_the_run() -> None:
-    cb = StopOnNonFiniteLoss()
-    ok: Any = SimpleNamespace(callback_metrics={"train/loss": torch.tensor(1.0)}, current_epoch=0)
-    bad: Any = SimpleNamespace(
-        callback_metrics={"train/loss": torch.tensor(float("nan"))}, current_epoch=3
-    )
-    cb.on_train_epoch_end(ok, ok)
-    with pytest.raises(NonFiniteLossError, match="epoch 3"):
-        cb.on_train_epoch_end(bad, bad)
+def test_only_divergence_stops_the_run() -> None:
+    trainer: Any = SimpleNamespace(current_epoch=3)
+    net: Any = torch.nn.Linear(2, 1)
+    nan, one = {"loss": torch.tensor(float("nan"))}, {"loss": torch.tensor(1.0)}
+
+    def epoch(cb: StopOnNonFiniteLoss, outs: list[dict[str, torch.Tensor]]) -> None:
+        cb.on_train_epoch_start(trainer, net)
+        for i, o in enumerate(outs):
+            cb.on_train_batch_end(trainer, net, o, None, i)
+        cb.on_train_epoch_end(trainer, net)
+
+    cb = StopOnNonFiniteLoss(max_consecutive=3)
+    epoch(cb, [one, nan, nan, one, nan])  # isolated overflows: the scaler skips those steps
+    with pytest.raises(NonFiniteLossError, match="3 batches in a row"):
+        epoch(cb, [one, nan, nan, nan])
+    with torch.no_grad():
+        net.weight[0, 0] = float("inf")
+    with pytest.raises(NonFiniteLossError, match="weights"):
+        epoch(cb, [one])
+
+
+def test_interrupted_checkpoint_write_keeps_the_previous_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    io, path = ReplaceCheckpointIO(), tmp_path / "last.ckpt"
+    io.save_checkpoint({"epoch": 1}, path)
+
+    def cut_off(self: Any, checkpoint: Any, p: Any, storage_options: Any = None) -> None:
+        Path(p).write_bytes(b"half")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(TorchCheckpointIO, "save_checkpoint", cut_off)
+    with pytest.raises(KeyboardInterrupt):
+        io.save_checkpoint({"epoch": 2}, path)
+    assert torch.load(path)["epoch"] == 1

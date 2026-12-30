@@ -74,7 +74,7 @@ make modal-upload-dry  # count and size of that upload; uploads nothing
 make modal-upload-data # dev-fold data + dev-only marksheet to the Modal Volume (ask first)
 make modal-train-dry EXP=<name>                                    # = modal run infra/modal_app.py::train --experiment=<name> --dry-run
 make modal-train EXP=<name> [ARGS="--confirm-cost"]                # PAID launch, detached; only after I approve the estimate (--confirm-cost above 1 GPU-h or $5)
-make modal-fetch-runs EXP=<name>   # copy Modal runs of an experiment to $PROSTATEDX_DATA/runs/train/<name>/
+make modal-fetch-run EXP=<name> NAME=<run name>  # copy one Modal run to $PROSTATEDX_DATA/runs/train/<name>/ and its MLflow DB to mlflow/modal/
 make gc-build          # optional: build the GC-format container; gc-test runs it locally on fixtures (never submitted)
 make export-dummy      # UNTRAINED random-init ONNX bundle (+ parity check) → $PROSTATEDX_DATA/models/dummy-untrained
 python -m prostatedx.export --checkpoint <ckpt> --calibration <platt.json> --operating-points <op.json> --out <dir>  # trained bundle (after GATE 5)
