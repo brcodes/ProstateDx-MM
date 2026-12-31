@@ -40,8 +40,11 @@ replicates, patients resampled within each fold, trained networks and fitted equ
 | Interval | Wording |
 |---|---|
 | entirely above 0 | clinical data add to the image score |
-| entirely below 0 | clinical data make the score worse |
+| entirely below 0 | the fitted multimodal equation scores lower than the image equation |
 | includes 0 | undetermined; the difference and interval are reported, and neither "no gain" nor "no harm" is claimed |
+
+An interval below 0 is not evidence that clinical data harm: the larger equation estimates four more coefficients plus missing flags, and that alone can cost a
+little on new studies, while the bootstrap holds the fitted equations fixed.
 
 *Secondary, descriptive:*
 - the same two results over all four folds; fold 0 guided the recipe, so this is never the headline. The equations for folds 1-3 are fitted partly on
@@ -57,11 +60,12 @@ replicates, patients resampled within each fold, trained networks and fitted equ
 folds 1-3. A run that crashes is repeated with the same code, seed and configuration only after B approves the cost, and both are listed. The GATE 3
 limits (ADR-0014) are printed for each fold but were set for fold 0 and decide nothing here.
 
-**6. Order of work.** This record and the six configurations are merged before launch. The scoring code for point 3 is a new mode of
-`fusion-check`, merged before any of the six runs is scored; the existing within-fold mode stays unchanged.
+**6. Order of work.** This record and the six configurations are merged before launch. The scoring code for points 3 and 4 is
+`make fusion-nested` (separate pull request), merged before any of the six runs is scored; `make fusion-check`, the within-fold method, stays unchanged.
 
 ## What this can show
-On fold 0 the gain was 0.014 with an interval of −0.010 to 0.041 (300 studies), a standard error of about 0.013. Scaled by the square root of the
+On fold 0 the gain was 0.014 with an interval of −0.010 to 0.041 (300 studies; `docs/RESULTS.md` R3, from the `fusion_check.json` of `img_fold0/20261231T035303Z_d1237c1`, whose
+sha256 is given there), a standard error of about 0.013. Scaled by the square root of the
 sample size, a true gain of 0.014 gives an interval above 0 in about 46 % of samples with 900 studies and 58 % with 1,200 (normal
 approximation). *Undetermined* is therefore a likely result even if clinical data help a little.
 
