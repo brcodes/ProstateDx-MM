@@ -122,6 +122,50 @@ decision, and are not published under `results/` unless an ADR adopts the method
 (`docs/LABELS.md` section 1). Their label depends on an MRI reading, which favours image-based scores
 and can understate what PSA adds. These data cannot remove that bias.
 
+## Across-folds case equations (ADR-0015; written 31 Dec 2026, before any fold 1-3 run)
+
+`prostatedx.evaluate.fusion_nested`, `make fusion-nested`. It implements points 3 and 4 of
+`docs/adr/0015-image-only-network-and-case-equations.md`, which holds the rule; this section says
+how the tool applies it. The within-fold mode above is pinned by ADR-0010 amendment 2 and is
+unchanged. The tool had not been run on real data when this was written; the within-fold result on
+fold 0 was known.
+
+- **Inputs, ladder, pipeline:** as above. `RUNS` = one image-only run per development fold.
+- **Nested fitting.** The equations for fold *k* are fitted on the out-of-fold rows of the other
+  three development folds and applied to fold *k*. No study is scored by an equation fitted on its
+  own fold; nothing is tuned.
+- **Headline:** the unweighted mean of the AUROCs of folds 1, 2 and 3. Fold 0 guided the recipe, so
+  the mean over all four folds is secondary. Fold 0 rows still help to fit the equations of folds
+  1-3: "without fold 0" refers to the studies scored, not to the fitting.
+- **Differences and intervals:** differences of those means; 95 % percentile bootstrap, 2,000
+  replicates, patients resampled within each fold, one set of resamples shared by all scores (so no
+  interval depends on which optional scores are present), networks and equations held fixed. The
+  intervals leave out retraining and refitting variation and are too narrow by that amount.
+- **Primary comparison:** `image_clinical_psad` minus `image`, folds 1-3. Whole interval above 0:
+  *gain*; whole interval below 0: *lower*; anything else: *undetermined*. Because the equations are
+  held fixed, *lower* means that this fitted multimodal equation scores lower than the image
+  equation; the cost of estimating its extra coefficients can cause that without the clinical
+  inputs being harmful, so it is not evidence of harm. Only this comparison carries a reading.
+  On synthetic studies of the real fold sizes whose PSA carries no signal
+  (`scripts/fusion_nested_null_sim.py`, 40 draws, 300 replicates each), the reading was *lower* in
+  4 draws, *gain* in none and *undetermined* in 36, with a mean difference of −0.0017.
+- **Secondary, descriptive:** all four folds; pooled AUROC; `COMPARE` = the multimodal networks'
+  learned case heads on the same folds and studies (`case_head_compare`; contains run-to-run
+  variation); `image_clinical_psad_psa_fallback`, where a study without PSA gets the image
+  equation's score instead of an imputed PSA.
+- **Official run:** clean tree; all four folds; fold 0 from `img_fold0/20261231T035303Z_d1237c1`;
+  every run in `RUNS` recorded as image-only (`model.clinical: false`) and trained from a clean
+  tree. Otherwise the tool refuses (`ARGS="--experiment scratch"` lifts this for trials, which are
+  never cited). The result names each input run with the sha256 of its `oof.csv`.
+- **Status of the result:** development folds, one training seed per fold; not a test result. It is
+  written as `metrics.json` + `provenance.json` and is published with `make publish-results`.
+- **Residual dependence.** The networks of the other folds trained on fold *k*'s studies, so the rows
+  an equation is fitted on come from networks that saw fold *k*'s labels. This is the usual
+  second-order dependence of stacking and does not put a study's own label into its own score.
+- **What it can show:** see ADR-0015, "What this can show". *Undetermined* is a likely result even
+  if clinical data help a little, so superiority of the multimodal score is not a claim to
+  pre-specify; a non-inferiority margin is a SAP choice (below) and is not applied by the tool.
+
 ## Choices the SAP must freeze (current defaults are proposals)
 
 | Choice | Proposed default | Where |
@@ -139,8 +183,11 @@ and can understate what PSA adds. These data cannot remove that bias.
 | HD95 definition | max of the two directed 95th-percentile surface distances (MONAI's) | `gland.hd95` |
 | Gland volume agreement scale | difference (mL) primary; log-ratio secondary | `gland.bland_altman` |
 | Case score for the ranking score | case-head probability | `detection.evaluate_detection` |
+| Non-inferiority margin, multimodal vs image-only case score (ΔAUROC) | 0.02 (suggestion; B decides) | not in code; `fusion_nested` reports the interval |
 
 ## Tests
+
+`tests/unit/test_fusion_nested.py`: a planted gain is found across folds; the headline leaves fold 0 out of scoring but not of fitting; a fold's labels never change its own scores; intervals do not depend on the comparator; studies without PSA get the image equation's score; refusals (repeated, single or locked folds, shared patients, label or study mismatch, runs that are not official) name no study; the command writes aggregates only.
 
 `tests/unit/test_fusion_check.py`: a planted clinical gain is found, no planted gain is not read as gain, report columns are never read, locked or mixed-fold files are refused.
 
