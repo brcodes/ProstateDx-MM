@@ -46,7 +46,12 @@ def test_big_job_without_confirmation_is_refused(monkeypatch: pytest.MonkeyPatch
         lambda **_: (_ for _ in ()).throw(AssertionError("launched")),
     )
     with pytest.raises(CostGuardrailError):
-        mod.train.info.raw_f(experiment="mm_fold0", dry_run=False, confirm_cost=False)
+        mod.train.info.raw_f(
+            experiment="mm_fold0",
+            overrides="trainer.max_epochs=100",
+            dry_run=False,
+            confirm_cost=False,
+        )
 
 
 def test_dev_is_the_last_docker_stage() -> None:

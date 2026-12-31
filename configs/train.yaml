@@ -32,7 +32,8 @@ data:
     rotate_prob: 0.2
     scale_range: null             # off: zoom would change the gland volume the model measures
     scale_prob: 0.2
-    gamma_range: [0.7, 1.5]
+    baseline_intensity: true      # all intensity changes of the PI-CAI baseline (train/intensity.py)
+    gamma_range: [0.7, 1.5]       # only used when baseline_intensity is false
     gamma_prob: 0.3
 
 model:
@@ -73,7 +74,7 @@ trainer:
   accelerator: auto
   devices: 1
   precision: 32-true              # 16-mixed on GPU experiments
-  max_epochs: 100
+  max_epochs: 40                  # was 100: both fold-0 models overfit (ADR-0010 amendment 1)
   fast_dev_run: false
   limit_train_batches: null
   limit_val_batches: null

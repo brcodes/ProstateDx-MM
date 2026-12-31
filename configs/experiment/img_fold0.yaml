@@ -9,6 +9,6 @@ model:
 trainer:
   accelerator: gpu
   precision: 16-mixed
-  max_epochs: 100
+  max_epochs: 40
 modal:
   gpu: L40S

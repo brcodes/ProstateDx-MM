@@ -34,6 +34,7 @@ from torch.utils.data import Dataset
 
 from prostatedx.data.marksheet import FeatureSet, feature_frame, labels, load_marksheet
 from prostatedx.data.splits import cv_splits, dev_study_keys
+from prostatedx.train.intensity import RandBaselineIntensityd
 from prostatedx.utils.logging import get_logger, log_fields
 from prostatedx.utils.test_lock import assert_none_locked
 
@@ -223,7 +224,9 @@ class AugmentConfig:
     """Training augmentation (Hydra ``data.augment``); ADR-0010 lists departures from PI-CAI.
 
     Angles in degrees; ``scale_range`` is a zoom factor range, ``None`` = off (default, because
-    zoom changes the gland volume the model measures; ADR-0010).
+    zoom changes the gland volume the model measures; ADR-0010). ``baseline_intensity`` applies all
+    intensity changes of the PI-CAI baseline (:mod:`prostatedx.train.intensity`, fixed settings) and
+    then replaces the gamma-only settings below it; off = the recipe of the first fold-0 runs.
     """
 
     enabled: bool = True
@@ -234,6 +237,7 @@ class AugmentConfig:
     scale_prob: float = 0.2
     gamma_range: tuple[float, float] = (0.7, 1.5)
     gamma_prob: float = 0.3
+    baseline_intensity: bool = False
 
 
 def train_transform(cfg: AugmentConfig) -> Callable[[Item], Item] | None:
@@ -269,7 +273,9 @@ def train_transform(cfg: AugmentConfig) -> Callable[[Item], Item] | None:
                 padding_mode="zeros",
             )
         )
-    if cfg.gamma_prob > 0:
+    if cfg.baseline_intensity:
+        ts.append(RandBaselineIntensityd())
+    elif cfg.gamma_prob > 0:
         ts.append(
             RandAdjustContrastd(
                 keys=["image"], prob=cfg.gamma_prob, gamma=cfg.gamma_range, retain_stats=True

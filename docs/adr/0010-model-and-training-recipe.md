@@ -87,3 +87,39 @@ copied to the Volume per run (SQLite on a network volume is unsafe). Telemetry i
 - Cost estimates use an assumed 0.8 s/step until bring-up measures it (`timing.json`).
 - PyPI torch wheels carry CUDA libraries, so the dev image (~6 GB venv) also trains on Modal;
   the serving image stays torch-free (ONNX Runtime).
+
+## Amendment 1 (31 Dec 2026, proposed): shorter training and the baseline's full intensity augmentation
+
+**What the first fold-0 runs showed** (`$DATA/runs/train/mm_fold0/20261230T182413Z_38b99cc` and
+`$DATA/runs/train/img_fold0/20261230T182442Z_38b99cc`; curves from their MLflow databases, all 300
+fold-0 studies at every validation):
+
+| | Multimodal | Image-only |
+|---|---|---|
+| Case AUROC, last epoch (patient bootstrap 95 % CI) | 0.784 (0.728-0.836) | 0.667 (0.596-0.736) |
+| Highest case AUROC during training (epoch) | 0.850 (35) | 0.838 (25) |
+| Case loss at the end, training / held-out | 0.015 / 1.025 | 0.002 / 1.453 |
+| Lesion AP, last epoch | 0.388 | 0.258 |
+
+The case head memorized the training studies in the second half of training. The table above also
+missed that our port lacks most intensity changes of the baseline: noise, blur, brightness,
+contrast, simulated low resolution and inverted gamma, and that it drew one gamma for all three MRI
+sequences together instead of one for each.
+
+**Change**
+- 40 epochs instead of 100, last checkpoint as before. The learning-rate decay ends at epoch 40 too.
+- All intensity changes of the baseline with its settings (`prostatedx.train.intensity`,
+  `data.augment.baseline_intensity=true`). One departure: linear instead of cubic upsampling after
+  the simulated low resolution, for speed.
+- Everything else, including the GATE 3 limits (ADR-0014), stays.
+
+**What this costs in rigor.** The epoch number was chosen after seeing fold-0 curves, so later
+fold-0 results are optimistic and the highest values above must not be reported as performance.
+Folds 1-3 had no part in the choice and are the check of this recipe in WS4. Both changes come
+together, so the runs cannot say which one helped. The recipe is run once per model; further tuning
+on fold 0 needs a new amendment.
+
+**Not addressed.** The volume limit was missed because of the training masks: on fold 0 they are
+6.6 mL smaller than the reports on average, and the model is 0.8 mL larger than the masks. A new
+recipe will not change that. B decides at the GATE 3 review (ADR-0014 allows accepting a miss with
+the reason).
