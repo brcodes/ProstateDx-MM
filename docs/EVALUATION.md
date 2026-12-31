@@ -21,6 +21,7 @@ before any unlock.
 | `prostate158` | ADR-0007 analyses only: gland vs reader-1 whole gland, PI-RADS ≥ 4 lesion detection (reader 1; reader 2 secondary), the inter-reader ceiling, and the conditional case-level analysis that refuses to run unless the 102-mask audit gate passed | external test |
 | `case_level` | One-call bundle per model (AUROC/AUPRC with clustered and DeLong CIs, frozen operating points, calibration) and pairwise model comparisons | case level |
 | `plots` | ROC (with bootstrap band), PR, reliability, decision curve, forest, Bland–Altman PNGs | figures |
+| `fusion_check` | Exploratory (`make fusion-check`): do age, PSA and model PSAD add to the lesion map of a finished fold run? Cross-fitted logistic ladder, paired ΔAUROC; rule below | exploration, not a gate |
 | `fold` | GATE 3 scoring of one trained fold (`make eval-fold`): case AUROC, lesion AP, gland Dice and volume agreement, paired ΔAUROC to another run, checked against the limits in ADR-0014 | GATE 3 |
 | `metrics` | WS1 helpers kept for the clinical baseline; `cluster_bootstrap_ci` now delegates to `bootstrap` (same random draws, same output) | — |
 
@@ -57,6 +58,70 @@ before any unlock.
   `report_guided_annotation.extract_lesion_candidates(pred, threshold="dynamic")`; we use the
   same.
 
+## Exploratory fusion check (rule fixed 31 Dec 2026, before its first run on real data)
+
+**Question.** On a finished fold run, do age, PSA and the model's own PSA density improve the ranking
+of patients beyond what the lesion map already gives? Raised by the fold 0 runs: computed from their `oof.csv`
+(`$DATA/runs/train/{img,mm}_fold0/20261231T035303Z_d1237c1`), the lesion map of the image-only
+network ranked patients about as well as the multimodal case head (AUROC 0.819 to 0.847 against 0.841), so the gap between the two case heads does not measure what clinical data adds.
+
+**Method** (`prostatedx.evaluate.fusion_check`, `make fusion-check`; CPU, no training on images).
+- Image numbers: highest lesion-map value, mean of the top 0.1 % of the map, log(1 + suspicious
+  volume in mL). All three always enter together; none is chosen by its score.
+- Clinical numbers: age, log PSA. Density numbers: log(PSA / model gland volume), log(model gland
+  volume). Report PSAD and report volume are never read (hard rule 4).
+- Ladder: `clinical`, `clinical_model_psad`, `image`, `image_clinical`, `image_clinical_psad`. Each
+  is the clinical baseline's pipeline (median imputation with missing flags, standardization, L2
+  logistic regression, no tuning).
+- The run's studies were held out for the network but not for these equations. Each equation is
+  therefore cross-fitted inside the fold: patient-grouped, stratified 5-fold cross-validation,
+  repeated 20 times with fixed seeds; a study's score is its mean held-out logit.
+- Reported: AUROC of each rung and of the run's case head, and paired differences with 95 %
+  patient-clustered percentile bootstrap intervals (2,000 replicates). The bootstrap keeps the
+  cross-fitted scores fixed, so refitting and retraining variation are not in the interval.
+
+**Primary comparison and reading.** `image_clinical_psad` minus `image` on the image-only 40-epoch
+run `img_fold0/20261231T035303Z_d1237c1` (no clinical value ever reached that network). Whole
+interval above 0: *gain*. Anything else: *undetermined*. **One fold never reads as "no gain"**: the
+larger equation loses more to fitting inside a fold, which pulls the difference below its true value, and the interval
+leaves refitting out. Only this comparison on this run carries a reading; all other rungs,
+differences and runs are secondary and descriptive.
+
+**Secondary analyses, descriptive only, no reading attached:**
+- Specificity at 90 % sensitivity for the primary pair, the share of negatives spared a biopsy, with the threshold
+  re-chosen in every bootstrap replicate.
+- AUROCs of `image`, `clinical_model_psad` and `image_clinical_psad` among studies whose label rests on histology (`labels.verification`; `histopath_type` is a stratifier
+  here and never an input). Biopsy was itself decided from MRI and PSA, so this group is selected
+  on both and does not give an unbiased gain either.
+- The image-equivocal third: the middle third of the cross-fitted `image` score. Defined from the
+  lesion map, not from PI-RADS (hard rule 5). Selecting on the image score lowers the image AUROC
+  inside the group by construction, so the difference there overstates the gain; the group answers
+  only "can clinical numbers separate patients the image leaves undecided?".
+- A group with fewer than 10 positives or 10 negatives is skipped.
+
+**Not included: interaction terms.** A logistic equation already lets clinical numbers move the
+probability most where the image is undecided, and one fold (87 positives) is too small to fit more
+without adding analyst choices. The equivocal third covers the question descriptively.
+
+**What 300 studies can show.** Idealized simulation (binormal scores, image AUROC 0.84, independent
+clinical information, known weights, 29 % prevalence, 3,000 draws, seed 0; `python scripts/fusion_power_sim.py` prints these figures): a
+true gain of 0.02 is detected in about 45 % of draws with 300 studies, 89 % with 900 and 96 % with
+1,200; a true gain of 0.04 in about 78 % with 300. Real power is lower, because the equations are
+fitted. With fully independent information the ceiling is about 0.87 (age and PSA at 0.697) to 0.88
+(report PSAD at 0.739, R1), so a realistic gain is 0.01 to 0.04. **One fold can confirm a large gain
+but cannot rule out a small one**; an *undetermined* reading is the expected outcome for a true gain
+near 0.02 and is not evidence of no gain. The pooled out-of-fold studies of folds 0-3 (about 1,200)
+are the adequate sample.
+
+**Status of any result: exploratory.** The finished networks were partly shaped by the case loss
+(the multimodal one with clinical inputs behind it), fold 0 guided the recipe, and there is one seed
+per run. Results choose the next experiment. They are not performance estimates, change no gate
+decision, and are not published under `results/` unless an ADR adopts the method.
+
+**Reference-standard caveat.** Many negatives are MRI-negative studies without biopsy
+(`docs/LABELS.md` section 1). Their label depends on an MRI reading, which favours image-based scores
+and can understate what PSA adds. These data cannot remove that bias.
+
 ## Choices the SAP must freeze (current defaults are proposals)
 
 | Choice | Proposed default | Where |
@@ -76,6 +141,8 @@ before any unlock.
 | Case score for the ranking score | case-head probability | `detection.evaluate_detection` |
 
 ## Tests
+
+`tests/unit/test_fusion_check.py`: a planted clinical gain is found, no planted gain is not read as gain, report columns are never read, locked or mixed-fold files are refused.
 
 `tests/unit/test_eval_*.py`: known answers on hand-built inputs (DeLong vs the naive 1988
 definition and a 2 × 2 hand example; AP = 7/12 on a three-case detection set; exact
