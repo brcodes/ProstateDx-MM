@@ -1,0 +1,6 @@
+# @package _global_
+# mm_fold0 (multimodal) with the case loss kept out of the image encoder (ADR-0010 amendment 2).
+defaults:
+  - mm_fold0
+model:
+  detach_image_features: true

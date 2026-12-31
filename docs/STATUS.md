@@ -13,8 +13,8 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
 | WS2 | Imaging I/O, preprocessing, DICOM conformance | 100% | gate passed | GATE 0 (passed) | GATE 2 | `claude/project-thread-vm2i5c` | 2026-12-30 |
-| WS3 | Model and training | 50% | in progress | GATE 2 (passed); GPU spend still needs B's approval | GATE 3 | `claude/project-thread-lctkf1` | 2026-12-30 |
-| WS4 | CV, ablations, SAP | 10% | provisional | GATE 3 | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-17 |
+| WS3 | Model and training | 90% | gate passed | GATE 2 (passed); GPU spend still needs B's approval | GATE 3 | `claude/project-thread-lctkf1` | 2026-12-31 |
+| WS4 | CV, ablations, SAP | 10% | in progress | GATE 3 (passed); GPU spend still needs B's approval | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-31 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS6 | Serving and deployment | 60% | provisional | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serving` | 2026-12-17 |
 | WS7 | Docs and presentation | 40% | in progress (result cells provisional) | GATE 5 for any reported result | — | `ws7-docs` | 2026-12-17 |
@@ -76,7 +76,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   Tier 2 review of the new sample of 40 (amendment 3) finished 30 Dec 2026 (40 studies, `make qc-review-check` passed; totals and how the sheet was made: `docs/QC_REVIEW_RECORD.md`). `make qc-auto` v2.1.0 full run (23 Dec, `$DATA/qc_auto/v1.2.0/qc_auto.csv`): 1,203 measured, 0 not measured, 155 flagged (edge 101, split slice 31, fill 28, ADC 13, holed slice 6, volume vs report 5, volume 1); **the known bad mask `11050_1001070` is now flagged** by both per-slice flags, rule fixed beforehand and not adjusted (ADR-0013). Full `make qc-auto` run (v2.0.0, 20 Dec, code `149aabd`, `$DATA/qc_auto/v1.2.0/summary.json`): 1,203 measured, 0 not measured, 122 flagged (edge contact 101, fill 28, ADC range 13, volume vs report 5, volume 1). **The known bad mask `11050_1001070` was not flagged by v2.0.0** (one piece in 3-D, normal volume, wrong shape): recorded as a limitation of that version, no threshold tuned (ADR-0013).
   ProstateX fetch built (`make data-fetch-prostatex`, idc-index + s5cmd, series pinned by IDC
   uuid + file digest; map checked against the IDC v26 index): run it on the Mac.
-- **WS3** — done (synthetic data only so far; GATE 2 passed 30 Dec 2026): `models/prostatedx_mm.py` (MONAI
+- **WS3** — done (GATE 2 passed 30 Dec 2026): `models/prostatedx_mm.py` (MONAI
   DynUNet, lesion + gland heads, soft gland volume → in-graph PSAD, fusion case head, image-only
   switch), multi-task loss with deep supervision, Lightning module (modality dropout on PSA,
   last-epoch checkpoint policy, OOF predictions), datamodule (dev folds only, QC-passed studies,
@@ -92,9 +92,12 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `gpu_timing` run done (`20261230T163133Z_4b5e31c`): the GPU waited for data (2.79 s between steps, 0.47 s per step), so
   GPU runs now copy the files to local disk first (0.49 s between steps in the second run,
   `20261230T181158Z_38b99cc`). The first `mm_fold0` and `img_fold0` runs missed
-  GATE 3 (gate log): both overfit. ADR-0010 amendment 1 (proposed) shortens training to 40 epochs and adds the
-  baseline's missing intensity augmentation. Open: rerun both after B's approval, publish the run summaries, GATE 3 review.
-- **WS4 / WS5** — done (provisional on GATE 3 for real predictions, GATE 4 for any test
+  GATE 3 (gate log): both overfit. ADR-0010 amendment 1 (accepted) shortens training to 40 epochs and adds the
+  baseline's missing intensity augmentation. Both were rerun and all four runs are published (`docs/RESULTS.md` R2): the multimodal model
+  meets three of four limits and no longer declines late in training; the image-only model still overfits, so
+  the gap between them is not a clean measure of the clinical inputs. GATE 3 passed on 31 Dec 2026 with the volume miss accepted by B (gate log).
+  Open: how to make the image model learn well before folds 1-3; ADR-0010 amendment 2 is one candidate, on hold.
+- **WS4 / WS5** — done (GATE 3 passed 31 Dec 2026; provisional on GATE 4 for any test
   number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):
   patient-clustered bootstrap, DeLong, `picai_eval` wrappers (AP, ranking score, lesion
   sensitivity at FP/case, permutation test), OOF-fixed operating points, calibration, decision
@@ -130,8 +133,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `tests/unit/test_docs_ws7.py` (notice present, checklists complete, no numbers in the model
   card before RESULTS.md). Open: fill results after GATE 5 (README, model card, checklists),
   demo GIF (after WS6), optional technical report and video, final regulatory/hazard review
-  once fold-4 numbers exist; the GATE 3 gland-volume tolerance referenced in the hazard table
-  is not yet written down (ADR-0003).
+  once fold-4 numbers exist.
 
 ## Publishing run summaries (all workstreams)
 
@@ -144,6 +146,10 @@ Fold-4 and Prostate158 results are published once, after `sap-v1`.
 | Published run | Workstream | RESULTS.md | Date |
 |---|---|---|---|
 | `clinical_baseline/20261217T224511Z_96955d8` | WS1 | R1 | 2026-12-17 |
+| `mm_fold0/20261230T182413Z_38b99cc` | WS3 | R2 | 2026-12-31 |
+| `img_fold0/20261230T182442Z_38b99cc` | WS3 | R2 | 2026-12-31 |
+| `mm_fold0/20261231T035303Z_d1237c1` | WS3 | R2 | 2026-12-31 |
+| `img_fold0/20261231T035303Z_d1237c1` | WS3 | R2 | 2026-12-31 |
 
 ## Gate log (dated; passes and failures)
 
@@ -153,9 +159,10 @@ Fold-4 and Prostate158 results are published once, after `sap-v1`.
 | 2026-12-17 | GATE 1 (WS1) | **passed** | `docs/RESULTS.md` R1: `make clinical-baseline` at `96955d8` (clean tree; outputs sha256-cited). Pooled OOF AUROC `lr_psa` 0.629, `lr_age_psa` 0.671, `lr_report` 0.765. Like-for-like vs plan §1.2: `lr_psa` 0.629 vs raw PSA 0.633 (plan 0.63); `lr_report` 0.801 vs raw PSAD 0.767 on the 850 studies with PSAD (plan 0.77); all three pre-specified `gate1_sanity` checks pass. Independently recomputed from `oof.csv` (AUROCs, per-fold, rule operating points match; no fold-4 key; folds match the manifest). Study flow (`docs/LABELS.md` §4) adds up to the marksheet (425 positives = 335 dev + 90 fold 4). |
 | 2026-12-30 | GATE 2 (WS2) | **passed** | Criterion 1 (≥ 98 % pass QC) met: v1.2.0 run, `$DATA/preprocessed/v1.2.0/qc_table.csv`, 1499/1500 = 99.93 % (dev 1203/1204, fold 4 296/296); only failure `10715_1000731` `FOV_MISMATCH`. `make preprocess-verify` on the Mac (20 Dec, 01:22 UTC): 1500/1500 studies complete in `/data/preprocessed/v1.2.0` (every output matches its sidecar's size and sha256; a QC-failed study counts as complete). QC cutoffs: ADR-0011 + amendment 1 (oblique-axial T2W, set from dev-fold geometry only, before looking). Criterion 2 (parity and conformance): synthetic DICOM↔MHA parity and the golden hash pass in CI; the real ProstateX DICOM↔MHA conformance test (`make test-conformance`) **failed its first real run** (20 Dec, Mac, `$DATA/conformance/prostatex/report.json`, code at the PR #21 merge): 20 ProstateX studies on disk, 17 matched to a dev-fold study, 14 conform exactly (max difference 0 on T2W, ADC, HBV and on the preprocessed tensors), 3 fail on T2W voxel values with an identical grid (ADC and HBV exact), 3 unmatched. Likely cause, to be confirmed by a rerun: 4 of the 20 studies hold two `t2_tse_tra` series with the same slice count (`data_manifests/external/prostatex.json`), and the reader broke that tie arbitrarily. The reader now takes the series acquired last (docs/SEQUENCE_MAPPING.md); pass criteria unchanged. **Second real run, all of ProstateX, also failed** (20 Dec, Mac, same report path, code `cae62ca`, tree dirty): 347 study folders, 246 matched to a dev-fold study, 99 unmatched, 2 without `t2_tse_tra`; 223 conform exactly (largest difference 0 on raw images and tensors, grid origin within 1e-6 mm), 1 rejected by QC on both paths, 22 fail. 21 failures: T2W voxel values differ on an identical grid, all in studies with 2–3 tied `t2_tse_tra` series; of the 53 compared studies with such repeats (same-grid repeats only: a repeat on another grid leaves a study unmatched, and 26 unmatched studies hold repeated T2W series; the report now counts those whose other repeat matches a dev-fold study) the reader's "acquired last" pick is the series the MHA was made from in 32, so PI-CAI did not use that rule (its rule is unknown). ADC and HBV exact in all 21. 1 failure (`10655_1000671`): the DICOM ADC series is rejected with `NON_UNIFORM_SLICES`; checked against IDC v26 directly: exactly one of the 353 ProstateX ADC series has a slice missing (18 instances in the IDC index, one 6 mm gap), so this is an incomplete public copy and the rejection is correct. Pass criteria unchanged; **criterion 2 not met**. The report now compares every repeated T2W series with the MHA (`t2w_repeats`, diagnostic only). Third run (diagnostics, 20 Dec 14:20 UTC, code `19a76a5`, tree dirty): PI-CAI's series is first acquired in 25, last in 27, middle in 1 of 53; no pre-registered rule fits (best 32/53). B's decision: **ADR-0012** judges conversion on PI-CAI's series (the repeat equal to the MHA), reports scan choice apart, and names `10655_1000671` as an input defect. Pass tolerances unchanged. **Fourth run, clean official run under ADR-0012: passed** (20 Dec, Mac, all of ProstateX, code `a90a9bc` = PR #28 merge, `git_dirty: false`, report sha256 `fe672c2b949398d0192694f7c0b6c6ac097bff48f30496f9863f3c4ee4b7fddb`): 347 folders, 246 compared, 245 conform exactly (largest difference 0 on raw images and tensors, grid deltas 0), 1 rejected identically by QC on both paths (`10715_1000731`, `FOV_MISMATCH`), 0 failed, 0 explained crop shifts; 98 unmatched (share within the 40 % limit), 2 without `t2_tse_tra`, 1 named input defect (`10655_1000671`); 61 fold-4 studies refused by the ID map before any voxel read; all six report checks true. Scan choice, reported apart: reader picked PI-CAI's repeat in 32 of 54 studies with repeated T2W (22 judged on PI-CAI's series). ProstateX map set to `verified: true`. **Criterion 2 met.** Both criteria are met. **GATE 2 passed: B signed off on 30 Dec 2026** ("I sign off."), with these limits accepted as documented. Gland masks are not radiologist-verified (tier 3 expert review not performed): tier 1 v2.1.0 flagged 155 of 1,203, and the tier 2 non-expert review of 40 studies is finished (`docs/QC_REVIEW_RECORD.md`). In that sample T2W and ADC did not clearly line up in 20 of 40; it is mostly flagged studies, so this is not a dataset rate, and it is to be watched in training. In 11 of the 17 studies where the outline was judged not inside the crop box, 0 % of the mask is outside. The sign-off opens training on real data; it approves no GPU spending (hard rule 11). |
 | 2026-12-31 | GATE 3 (WS3), first attempt | **not passed** | `make eval-fold` on `$DATA/runs/train/mm_fold0/20261230T182413Z_38b99cc` at `38b99cc`, limits from ADR-0014: case AUROC 0.784 (limit 0.80) missed; lesion AP 0.388 (0.34) met; mean volume difference to the report -5.8 mL (±5) missed; limits of agreement ±32.0 mL (36.7) met. Image-only `img_fold0/20261230T182442Z_38b99cc`: AUROC 0.667, AP 0.258; multimodal minus image-only +0.117 (95 % CI 0.050-0.184). Causes and next recipe: ADR-0010 amendment 1. |
+| 2026-12-31 | GATE 3 (WS3), second attempt | **passed, with one accepted miss** | `docs/RESULTS.md` R2, `results/mm_fold0/20261231T035303Z_d1237c1/`, limits from ADR-0014 unchanged: case AUROC 0.841 (limit 0.80) met; lesion AP 0.393 (0.34) met; mean volume difference to the report -5.7 mL (±5) **missed**; limits of agreement ±31.7 mL (36.7) met. The AI-made training masks are 6.6 mL below the same reports. Multimodal minus image-only +0.113 (95 % CI 0.060-0.167), but the image-only model still overfits. **B accepted the miss on 31 Dec 2026** ("i accept"), with this reason: the mean gland volume is 5.7 mL below the radiology reports (limit 5 mL). The AI-made training outlines are 6.6 mL below the same reports, so the miss comes from the training reference. The limit is unchanged. The outlines are not radiologist-verified, so we can't say whether they or the reports are closer to the truth. The 40-epoch recipe was chosen after seeing fold 0, so these scores are optimistic until folds 1-3 confirm them. This passes the gate; it approves no GPU spending (hard rule 11). |
 
 ## Rework / sunk-cost log
 
 | Date | Failed gate | Dependent work affected | Action (reworked / dropped) | Cost (hours / $) |
 |---|---|---|---|---|
-| 2026-12-31 | GATE 3, first attempt | `mm_fold0` and `img_fold0` at `38b99cc` (100 epochs) | to be rerun with the recipe of ADR-0010 amendment 1; these runs stay on record | ~$8.17 |
+| 2026-12-31 | GATE 3, first attempt | `mm_fold0` and `img_fold0` at `38b99cc` (100 epochs) | rerun with the recipe of ADR-0010 amendment 1 (~$3.30); these runs stay on record | ~$8.17 |

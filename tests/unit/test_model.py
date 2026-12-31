@@ -95,6 +95,21 @@ def test_detached_volume_keeps_case_gradients_out_of_psad() -> None:
     assert o2.clinical_features.requires_grad
 
 
+@pytest.mark.parametrize("clinical", [True, False])
+@pytest.mark.parametrize("detach", [True, False])
+def test_detached_image_features_keep_case_loss_out_of_the_unet(
+    clinical: bool, detach: bool
+) -> None:
+    cfg = ModelConfig(**{**TINY.__dict__, "clinical": clinical, "detach_image_features": detach})
+    net = _net(cfg).train()
+    out = net(torch.randn(SHAPE), torch.tensor([60.0, 70.0]), torch.tensor([5.0, 10.0]))
+    out.case_logit.sum().backward()
+    unet_grads = [p.grad for p in net.unet.parameters() if p.grad is not None]
+    reached = any(bool(g.abs().sum() > 0) for g in unet_grads)
+    assert reached is not detach
+    assert all(p.grad is not None for p in net.img_proj.parameters())
+
+
 def test_image_only_model_ignores_clinical_inputs() -> None:
     cfg = ModelConfig(**{**TINY.__dict__, "clinical": False})
     net = _net(cfg).eval()

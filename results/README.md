@@ -37,3 +37,7 @@ Research use only. Development-fold CV numbers are not test results.
 | Run | What | RESULTS.md |
 |---|---|---|
 | `clinical_baseline/20261217T224511Z_96955d8` | Clinical-only comparators, dev CV folds 0–3 (WS1, GATE 1). Backfilled from the copy of the Mac run directory; file hashes match those cited in R1. | R1 |
+| `mm_fold0/20261230T182413Z_38b99cc` | Multimodal, fold 0, 100 epochs (WS3, GATE 3 first attempt) | R2 |
+| `img_fold0/20261230T182442Z_38b99cc` | Image-only, fold 0, 100 epochs (WS3) | R2 |
+| `mm_fold0/20261231T035303Z_d1237c1` | Multimodal, fold 0, 40 epochs + full intensity augmentation (WS3, GATE 3 second attempt) | R2 |
+| `img_fold0/20261231T035303Z_d1237c1` | Image-only, fold 0, 40 epochs + full intensity augmentation (WS3) | R2 |

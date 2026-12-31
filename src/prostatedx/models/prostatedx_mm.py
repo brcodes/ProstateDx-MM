@@ -75,6 +75,9 @@ class ModelConfig:
         detach_volume: stop case-loss gradients from reaching the gland head through PSAD, so
             volume stays a measurement supervised only by gland masks (ADR-0010).
         detach_lesion_summary: same for the lesion-map summary and the lesion head.
+        detach_image_features: same for the pooled bottleneck features and the encoder. The case
+            head then reads features trained by the segmentation losses only (ADR-0010
+            amendment 2, proposed).
         dropout: dropout in the fusion MLP.
     """
 
@@ -106,6 +109,7 @@ class ModelConfig:
     top_k_fraction: float = 0.001
     detach_volume: bool = True
     detach_lesion_summary: bool = True
+    detach_image_features: bool = False
     dropout: float = 0.2
 
     @classmethod
@@ -298,6 +302,8 @@ class ProstateDxMM(nn.Module):
         vol_in = volume.detach() if c.detach_volume else volume
         feats, psad = clinical_vector(age.to(seg.dtype), psa.to(seg.dtype), vol_in)
         pooled = torch.cat([bottleneck.mean(dim=(2, 3, 4)), bottleneck.amax(dim=(2, 3, 4))], dim=1)
+        if c.detach_image_features:
+            pooled = pooled.detach()
         parts = [self.img_proj(pooled), summary]
         if self.clinical_mlp is not None:
             parts.append(self.clinical_mlp(feats))

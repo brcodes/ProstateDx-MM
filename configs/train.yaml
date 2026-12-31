@@ -51,6 +51,7 @@ model:
   top_k_fraction: 0.001
   detach_volume: true
   detach_lesion_summary: true
+  detach_image_features: false    # true = case loss cannot reshape the encoder (ADR-0010 amendment 2, proposed)
   dropout: 0.2
 
 loss:
