@@ -146,6 +146,9 @@ fold 0 was known.
   held fixed, *lower* means that this fitted multimodal equation scores lower than the image
   equation; the cost of estimating its extra coefficients can cause that without the clinical
   inputs being harmful, so it is not evidence of harm. Only this comparison carries a reading.
+  On synthetic studies of the real fold sizes whose PSA carries no signal
+  (`scripts/fusion_nested_null_sim.py`, 40 draws, 300 replicates each), the reading was *lower* in
+  4 draws, *gain* in none and *undetermined* in 36, with a mean difference of −0.0017.
 - **Secondary, descriptive:** all four folds; pooled AUROC; `COMPARE` = the multimodal networks'
   learned case heads on the same folds and studies (`case_head_compare`; contains run-to-run
   variation); `image_clinical_psad_psa_fallback`, where a study without PSA gets the image
