@@ -14,7 +14,7 @@ done
 data=${PROSTATEDX_DATA:?}
 runs=$data/runs/train
 curves=$data/mlflow/modal
-out=${SCORE_OUT:-$PWD}/scores_${mm##*/}.tar.gz
+out=${SCORE_OUT:-$PWD}/scores_${mm%/*}_${mm##*/}.tar.gz
 volume=prostatedx-data
 
 stop() { echo "$1" >&2; exit 1; }

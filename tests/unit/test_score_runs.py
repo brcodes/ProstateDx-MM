@@ -75,7 +75,7 @@ def test_scores_and_packs_without_per_case_files(tmp_path: Path, env: dict[str, 
         "python prostatedx.publish",
         "python prostatedx.publish",
     ]
-    with tarfile.open(tmp_path / "scores_r1.tar.gz") as tar:
+    with tarfile.open(tmp_path / "scores_mm_x_r1.tar.gz") as tar:
         names = {Path(m.name).name for m in tar if m.isfile()}
     assert names == {"metrics.json", "r1_mm_x.db", "r2_img_x.db", "img_old__r0.json"}
     assert not list((tmp_path / "data/runs/train").glob(".score.*"))
@@ -89,7 +89,7 @@ def test_scores_and_packs_without_per_case_files(tmp_path: Path, env: dict[str, 
 def test_a_broken_download_leaves_no_run_folder(tmp_path: Path, env: dict[str, str]) -> None:
     assert _run({**env, "FAIL_FETCH": "1"}, MM, IMG).returncode != 0
     assert not (tmp_path / "data/runs/train" / MM).exists()
-    assert not (tmp_path / "scores_r1.tar.gz").exists()
+    assert not (tmp_path / "scores_mm_x_r1.tar.gz").exists()
 
 
 @pytest.mark.parametrize("args", [(MM,), (MM, "../../etc"), (MM, "a/b/c")])
