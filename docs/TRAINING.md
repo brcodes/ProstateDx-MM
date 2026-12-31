@@ -84,7 +84,8 @@ confirmed it: 0.491 s from step to step for a 0.489 s step; copying 7,220 files 
 `--confirm-cost`, given only after the user agreed to the printed estimate. The job's `timeout`
 is 1.5 × the estimate. The estimate's 0.4915 s/step is `sec_per_step_wall` of
 the second `gpu_timing` run (L40S, this recipe). After a change to the model, batch size or GPU,
-measure again and pass the new value as
+measure again (another GPU or batch size counts as unmeasured and needs `--confirm-cost`) and
+pass the new value, with `cost.measured_on.gpu` / `.batch_size` if they changed, as
 `ARGS='--overrides "cost.sec_per_step=<x> cost.sec_per_step_measured=true"'` to both
 `make modal-train-dry` and `make modal-train`. Log every paid run in
 `COST_LEDGER.md`.

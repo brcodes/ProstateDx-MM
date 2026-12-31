@@ -21,6 +21,7 @@ def test_estimate_arithmetic() -> None:
         epochs=10,
         batch_size=8,
         sec_per_step=1.0,
+        sec_per_step_measured=True,
         overhead_min=0.0,
     )
     assert est.train_steps == 1000
@@ -60,3 +61,12 @@ def test_timeout_is_clamped() -> None:
 def test_unknown_gpu() -> None:
     with pytest.raises(ValueError, match="unknown GPU"):
         estimate(gpu="H900", n_train=1, n_val=0, epochs=1, batch_size=1, sec_per_step=1)
+
+
+def test_speed_measured_elsewhere_does_not_clear_the_guardrail() -> None:
+    from prostatedx.train.run import compose_config, plan_cost
+
+    assert not plan_cost(compose_config("mm_fold0", [])).needs_confirmation
+    for change in ("modal.gpu=L4", "data.batch_size=16"):
+        est = plan_cost(compose_config("mm_fold0", [change]))
+        assert est.needs_confirmation and any("guess" in a for a in est.assumptions)

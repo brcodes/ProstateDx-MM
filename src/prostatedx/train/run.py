@@ -176,6 +176,8 @@ def plan_cost(cfg: DictConfig) -> CostEstimate:
         n_train = min(n_train, int(cfg.data.limit_train))
     if cfg.data.limit_val:
         n_val = min(n_val, int(cfg.data.limit_val))
+    on = cfg.cost.measured_on
+    same_job = str(cfg.modal.gpu) == on.gpu and int(cfg.data.batch_size) == on.batch_size
     return estimate(
         gpu=str(cfg.modal.gpu),
         n_train=n_train,
@@ -183,7 +185,7 @@ def plan_cost(cfg: DictConfig) -> CostEstimate:
         epochs=int(cfg.trainer.max_epochs),
         batch_size=int(cfg.data.batch_size),
         sec_per_step=float(cfg.cost.sec_per_step),
-        sec_per_step_measured=bool(cfg.cost.sec_per_step_measured),
+        sec_per_step_measured=bool(cfg.cost.sec_per_step_measured) and same_job,
         overhead_min=float(cfg.cost.overhead_min),
         val_every_n_epochs=int(cfg.trainer.check_val_every_n_epoch or 1),
     )

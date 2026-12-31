@@ -4,7 +4,8 @@ The estimate is ``steps x seconds/step`` plus validation and a fixed start-up ov
 the hourly rate of the GPU plus the reserved CPU cores and memory. Two inputs are assumptions
 until measured and are labelled as such in every printout: the hourly rates (modal.com/pricing on
 the date below; verify at launch) and ``sec_per_step`` (replace it with ``sec_per_step_wall`` from
-the ``gpu_timing`` run). Any job whose estimate exceeds 1 GPU-hour or $5 needs an explicit
+the ``gpu_timing`` run). A job whose estimate exceeds 1 GPU-hour or $5, or whose speed was not
+measured on the same GPU and batch size, needs an explicit
 ``--confirm-cost`` from the user.
 """
 
@@ -64,7 +65,7 @@ class CostEstimate:
             f"{self.n_val} out-of-fold studies per validation pass",
             f"  ~{self.gpu_hours:.2f} GPU-hours  ~${self.usd:.2f}  timeout {self.timeout_s} s",
             f"  needs --confirm-cost: {'YES' if self.needs_confirmation else 'no'} "
-            f"(> {CONFIRM_ABOVE_GPU_HOURS:g} GPU-h or > ${CONFIRM_ABOVE_USD:g})",
+            f"(> {CONFIRM_ABOVE_GPU_HOURS:g} GPU-h, > ${CONFIRM_ABOVE_USD:g} or guessed speed)",
         ]
         lines += [f"  assumption: {a}" for a in self.assumptions]
         return "\n".join(lines)
@@ -127,7 +128,9 @@ def estimate(
         gpu_hours=round(hours, 3),
         usd=round(usd, 2),
         timeout_s=timeout,
-        needs_confirmation=hours > CONFIRM_ABOVE_GPU_HOURS or usd > CONFIRM_ABOVE_USD,
+        needs_confirmation=hours > CONFIRM_ABOVE_GPU_HOURS
+        or usd > CONFIRM_ABOVE_USD
+        or not sec_per_step_measured,  # a guess cannot clear the guardrail
         assumptions=tuple(assumptions),
     )
 
@@ -136,6 +139,6 @@ def check_guardrail(est: CostEstimate, confirmed: bool) -> None:
     """Refuse an above-threshold launch unless the user confirmed it (hard rule 11)."""
     if est.needs_confirmation and not confirmed:
         raise CostGuardrailError(
-            f"estimate {est.gpu_hours:.2f} GPU-h / ${est.usd:.2f} exceeds the guardrail; "
+            f"estimate {est.gpu_hours:.2f} GPU-h / ${est.usd:.2f} needs confirmation; "
             "show the dry run to the user and relaunch with --confirm-cost only after they agree"
         )
