@@ -25,7 +25,10 @@ MAX_MANIFEST_BYTES = 5 * 1024 * 1024
 # Kept in sync with prostatedx.publish (tests/unit/test_publish.py checks it); this script must
 # run without the package installed (pre-commit runs it on the host).
 RESULTS_DIR = "results/"
-RESULTS_FILES = ("metrics.json", "provenance.json", "timing.json", "mlflow.json", "PUBLISHED.json")
+RESULTS_FILES = (
+    "metrics.json", "provenance.json", "timing.json", "mlflow.json", "fusion_check.json",
+    "PUBLISHED.json",
+)  # fmt: skip
 RESULTS_INDEX = "results/README.md"
 MAX_RESULT_BYTES = 256 * 1024
 STUDY_KEY = re.compile(r"(?<!\d)\d{5}_\d{7}(?!\d)")

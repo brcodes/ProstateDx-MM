@@ -9,6 +9,7 @@ Layout: `results/<experiment>/<run_id>/` with at most
 |---|---|
 | `provenance.json` | git SHA (clean tree), seed, data pins, split hash, `locked_cohorts` (required) |
 | `metrics.json` | the run's aggregate metrics (baseline and evaluation runs) |
+| `fusion_check.json` | aggregates of `make fusion-check`: case equation against the learned case head (ADR-0010 amendment 2) |
 | `timing.json`, `mlflow.json` | training-run timing and the MLflow run ID (training runs) |
 | `PUBLISHED.json` | written by the publisher: sha256 of every copied file **and** of every withheld file |
 

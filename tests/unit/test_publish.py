@@ -259,6 +259,37 @@ def test_training_run_without_metrics_publishes(tmp_path: Path, repo: Path) -> N
     assert (p.dest / "timing.json").is_file() and not (p.dest / "metrics.json").exists()
 
 
+def _fusion_doc(run: Path, repo: Path, changes: dict[str, Any] | None = None) -> str:
+    prov = {"git_sha": _git(repo, "rev-parse", "HEAD"), "git_dirty": False}
+    doc = {"run": f"{run.parent.name}/{run.name}", "provenance": prov, "auroc": {"image": 0.5}}
+    return json.dumps({**doc, **(changes or {})})
+
+
+def test_fusion_check_publishes(tmp_path: Path, repo: Path) -> None:
+    run = _make_run(tmp_path, repo)
+    (run / "fusion_check.json").write_text(_fusion_doc(run, repo))
+    assert (_publish(run, tmp_path, repo).dest / "fusion_check.json").is_file()
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"study_key": ["x"]}, "per-case"),
+        ({"run": "img_fold0/other"}, "made for run"),
+        ({"provenance": {"git_sha": "0" * 40, "git_dirty": True}}, "clean tree"),
+        ({"provenance": {"git_sha": "0" * 40, "git_dirty": False}}, "not in this history"),
+        ({"provenance": None}, "clean tree"),
+    ],
+)
+def test_fusion_check_is_refused(
+    tmp_path: Path, repo: Path, changes: dict[str, Any], message: str
+) -> None:
+    run = _make_run(tmp_path, repo)
+    (run / "fusion_check.json").write_text(_fusion_doc(run, repo, changes))
+    with pytest.raises(pub.PublishError, match=message):
+        _publish(run, tmp_path, repo)
+
+
 def test_provenance_alone_is_refused(tmp_path: Path, repo: Path) -> None:
     run = _make_run(tmp_path, repo)
     (run / "metrics.json").unlink()

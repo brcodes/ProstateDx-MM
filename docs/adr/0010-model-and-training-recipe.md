@@ -130,28 +130,70 @@ case training loss ends at 0.042 against 1.018 on held-out studies. The recipe i
 suited to both models. The comparison between them has to say so, or the case head needs a change that is
 fixed in a new amendment before folds 1-3 are trained.
 
-## Amendment 2 (31 Dec 2026, proposed, on hold): keep the case loss out of the image encoder
+## Amendment 2 (31 Dec 2026, accepted by B for one test on fold 0): image-first training, two ways to form the case score
 
-**On hold.** B asked for a wider investigation of how the image model learns before choosing a fix. It may
-keep, change or replace this amendment. No run is approved.
+B chose "Image-first, test both ways" on 31 Dec 2026: two test runs, about $3.30. This text, with the rules below, is
+committed before either run starts. Folds 1-3 are not approved by that choice.
 
 **Why.** After amendment 1 the image-only model still memorizes its training studies (`docs/RESULTS.md`
 R2), so the comparison with the multimodal model is skewed. The case loss has one label per study
 (about 900 in training) but can reshape the whole encoder (~31 M parameters). That is the likely cause; it is untested.
 
-**Change, the same for both models.** `model.detach_image_features=true`: the case head reads the
+**Training change, the same for both models.** `model.detach_image_features=true`: the case head reads the
 pooled bottleneck features, but its gradient stops there. The encoder learns from the lesion and gland
 losses only, as already holds for the volume and the lesion summary. Experiments
-`mm_fold0_detach` and `img_fold0_detach`; everything else is as in amendment 1.
+`mm_fold0_detach` and `img_fold0_detach`; everything else is as in amendment 1, except the seed.
 
-**Rule, set before the runs.** One run of each model on fold 0. The change is adopted for both models if
-all of these hold, and otherwise the amendment 1 recipe is used for folds 1-3 with the skew stated:
-- multimodal: case AUROC ≥ 0.80, lesion AP ≥ 0.34 and limits-of-agreement half-width within the ADR-0014
-  limit (36.7 mL on fold 0); mean volume difference to the report within ±6.7 mL, which is 1 mL beyond the miss
-  B accepted at GATE 3, because the training masks are unchanged;
-- image-only: case AUROC ≥ 0.728 (its amendment 1 score), so that a weaker comparator cannot pass;
-- image-only: held-out case loss (`val/case`) at the last epoch at most 1.25 × its lowest value over the
-  validations every 5 epochs (amendment 1: 1.018 / 0.478 = 2.13).
+**Seeds.** `mm_fold0_detach` keeps seed 20261217 and `img_fold0_detach` uses 20261218. Both image networks now learn from
+the same losses, so the difference in lesion AP between the two runs shows run-to-run variation. Two runs give a
+first impression of it, not an estimate. The price is that the case AUROC difference between the two learned heads
+also contains that variation.
 
-There is no third recipe on fold 0. Fold-0 results become more optimistic with each attempt; folds 1-3 are
-the check. Expected cost about $3.30, not approved until B says so.
+**Two ways to form the case score, compared on the same runs.**
+- *Learned head:* the case head of the network, as before.
+- *Case equation:* a logistic regression on three lesion-map numbers that always enter together: the maximum, the mean of
+  the top 0.1 %, and log(1 + suspicious volume in mL). The multimodal equation adds age, log PSA, log(PSA / model gland volume) and
+  log(model gland volume). The tool is `make fusion-check`, fixed at commit `e164adc` ([PR 47](https://github.com/brcodes/ProstateDx-MM/pull/47)), which
+  is merged before either run starts. Its method: median imputation with missing flags, standardization, L2 logistic
+  regression with the clinical baseline's settings and no tuning; patient-grouped, stratified 5-fold cross-fitting, 20 repeats, seed
+  20261231. The two equations are its rungs `image` and `image_clinical_psad`. If the method changes after the runs, both versions are reported and
+  the one fixed here decides.
+
+**Rules, set before the runs.** One run of each model.
+
+*Rule 1, which case score is primary.* The equation, unless the learned head beats it by more than 0.02 AUROC in both
+settings: image-only (head of `img_fold0_detach` against the image equation on that run) and multimodal (head of
+`mm_fold0_detach` against the full equation on that run). The equation is judged on its cross-fitted score. Cross-fitting inside one fold
+biases that score low, so this margin slightly favours the learned head.
+
+*Rule 2, whether the training change is kept.* All of these must hold:
+- lesion AP ≥ 0.34 in both runs;
+- multimodal run: limits-of-agreement half-width within the ADR-0014 limit (36.7 mL on fold 0), and mean volume
+  difference to the report within ±6.7 mL, which is 1 mL beyond the miss B accepted at GATE 3, because the training masks are
+  unchanged;
+- case AUROC of the primary case score ≥ 0.80 in the multimodal setting;
+- no loss against amendment 1. If the equation is primary: in both settings, its AUROC is at most 0.02 below that of the
+  same equation on the matching amendment 1 run (`20261231T035303Z_d1237c1`). If the learned head is primary: image-only AUROC
+  ≥ 0.728, that head's amendment 1 score;
+- only if the learned head is primary: image-only held-out case loss (`val/case`) at the last epoch at most 1.25 × its
+  lowest value over the validations every 5 epochs (amendment 1: 1.018 / 0.478 = 2.13). The equation does not
+  use that head. The value is reported either way.
+
+If rule 2 fails, the training change is dropped and the amendment 1 recipe stands with its skew stated. Its case score
+stays the learned head, whatever rule 1 said, until B accepts a new amendment.
+
+With one seed per run, a difference of about 0.02 can be chance. The rules settle which recipe goes on; they do not prove that it is better.
+
+**Publishing.** `fusion_check.json` holds aggregates only and decides rule 1, so it is added to the files that may be
+published under `results/`. The per-case checks apply to it unchanged, and the publisher also requires that it names the run and was
+made from a clean tree at a commit in this history. `make fusion-check` therefore runs before the two new runs are published.
+The amendment 1 runs are already published and published folders are never edited, so `docs/RESULTS.md` cites their equation
+values by run path, code version and file sha256.
+
+**What fold 0 is for.** Fold 0 is the exploration fold: it guides the recipe, and none of its scores is quoted as
+the performance of the final model. Folds 1-3, trained once with the frozen recipe, are the development result. This replaces the
+earlier plan of allowing no further recipe on fold 0; any further one needs its own row in `docs/MODEL_ITERATIONS.md` and rules set
+beforehand.
+
+**Consequence if the equation becomes primary.** The case head of the model changes from the design in PROJECT_PLAN §2.4, which needs its own ADR
+before folds 1-3.
