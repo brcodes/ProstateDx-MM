@@ -153,7 +153,11 @@ also contains that variation.
 - *Learned head:* the case head of the network, as before.
 - *Case equation:* a logistic regression on three lesion-map numbers that always enter together: the maximum, the mean of
   the top 0.1 %, and log(1 + suspicious volume in mL). The multimodal equation adds age, log PSA, log(PSA / model gland volume) and
-  log(model gland volume). It is cross-fitted inside the fold with `make fusion-check` (method in `docs/EVALUATION.md`, separate pull request).
+  log(model gland volume). The tool is `make fusion-check`, fixed at commit `e164adc` ([PR 47](https://github.com/brcodes/ProstateDx-MM/pull/47)), which
+  is merged before either run starts. Its method: median imputation with missing flags, standardization, L2 logistic
+  regression with the clinical baseline's settings and no tuning; patient-grouped, stratified 5-fold cross-fitting, 20 repeats, seed
+  20261231. The two equations are its rungs `image` and `image_clinical_psad`. If the method changes after the runs, both versions are reported and
+  the one fixed here decides.
 
 **Rules, set before the runs.** One run of each model.
 
@@ -167,13 +171,24 @@ biases that score low, so this margin slightly favours the learned head.
 - multimodal run: limits-of-agreement half-width within the ADR-0014 limit (36.7 mL on fold 0), and mean volume
   difference to the report within ±6.7 mL, which is 1 mL beyond the miss B accepted at GATE 3, because the training masks are
   unchanged;
-- case AUROC of the primary case score ≥ 0.80 multimodal and ≥ 0.728 image-only (the amendment 1 score, so that a
-  weaker comparator cannot pass);
+- case AUROC of the primary case score ≥ 0.80 in the multimodal setting;
+- no loss against amendment 1. If the equation is primary: in both settings, its AUROC is at most 0.02 below that of the
+  same equation on the matching amendment 1 run (`20261231T035303Z_d1237c1`). If the learned head is primary: image-only AUROC
+  ≥ 0.728, that head's amendment 1 score;
 - only if the learned head is primary: image-only held-out case loss (`val/case`) at the last epoch at most 1.25 × its
   lowest value over the validations every 5 epochs (amendment 1: 1.018 / 0.478 = 2.13). The equation does not
   use that head. The value is reported either way.
 
-If rule 2 fails, the training change is dropped, the amendment 1 recipe stands with its skew stated, and B decides the next step.
+If rule 2 fails, the training change is dropped and the amendment 1 recipe stands with its skew stated. Its case score
+stays the learned head, whatever rule 1 said, until B accepts a new amendment.
+
+With one seed per run, a difference of about 0.02 can be chance. The rules settle which recipe goes on; they do not prove that it is better.
+
+**Publishing.** `fusion_check.json` holds aggregates only and decides rule 1, so it is added to the files that may be
+published under `results/`. The per-case checks apply to it unchanged, and the publisher also requires that it names the run and was
+made from a clean tree at a commit in this history. `make fusion-check` therefore runs before the two new runs are published.
+The amendment 1 runs are already published and published folders are never edited, so `docs/RESULTS.md` cites their equation
+values by run path, code version and file sha256.
 
 **What fold 0 is for.** Fold 0 is the exploration fold: it guides the recipe, and none of its scores is quoted as
 the performance of the final model. Folds 1-3, trained once with the frozen recipe, are the development result. This replaces the

@@ -48,8 +48,16 @@ from prostatedx.utils.provenance import SCRATCH
 
 log = get_logger(__name__)
 
+#: Written by ``make fusion-check`` after the run; has its own code version (ADR-0010).
+FUSION_FILE = "fusion_check.json"
 #: Aggregate files that may be committed. Anything else in a run directory is withheld (hashed).
-ALLOWED_FILES = ("metrics.json", "provenance.json", "timing.json", "mlflow.json")
+ALLOWED_FILES = (
+    "metrics.json",
+    "provenance.json",
+    "timing.json",
+    "mlflow.json",
+    FUSION_FILE,
+)
 #: Files a run must have to be published, plus at least one other allowlisted file (an eval or
 #: baseline run has ``metrics.json``; a training run has ``timing.json`` / ``mlflow.json``).
 REQUIRED_FILES = ("provenance.json",)
@@ -255,6 +263,25 @@ def check_locked(prov: dict[str, Any], results_root: Path, repo: Path = REPO_ROO
     return sorted(raw)
 
 
+def check_fusion_file(path: Path, repo: Path = REPO_ROOT) -> None:
+    """``fusion_check.json`` is written after training, so its own code version is checked too.
+
+    It must name this run and come from a clean tree at a commit in this history.
+    """
+    doc = json.loads(path.read_text())
+    doc = doc if isinstance(doc, dict) else {}
+    made = doc.get("provenance")
+    made = made if isinstance(made, dict) else {}
+    run = f"{path.parent.parent.name}/{path.parent.name}"
+    if doc.get("run") != run:
+        raise PublishError(f"{path.name}: made for run {doc.get('run')!r}, not {run!r}")
+    if made.get("git_dirty") is not False:
+        raise PublishError(f"{path.name}: not made from a clean tree; rerun make fusion-check")
+    sha = str(made.get("git_sha", ""))
+    if not _SHA.match(sha) or not commit_in_history(sha, repo):
+        raise PublishError(f"{path.name}: its commit {sha[:7]!r} is not in this history")
+
+
 def plan(run_dir: Path, results_root: Path = RESULTS_ROOT, repo: Path = REPO_ROOT) -> Plan:
     """Check ``run_dir`` and return what would be published; raises :class:`PublishError`."""
     if not run_dir.is_dir():
@@ -303,6 +330,8 @@ def plan(run_dir: Path, results_root: Path = RESULTS_ROOT, repo: Path = REPO_ROO
             continue
         if entry.name in ALLOWED_FILES and entry.is_file():
             check_aggregate(entry)
+            if entry.name == FUSION_FILE:
+                check_fusion_file(entry, repo)
             p.files[entry.name] = sha256(entry)
         elif entry.is_dir():
             p.withheld[entry.name + "/"] = "directory"
