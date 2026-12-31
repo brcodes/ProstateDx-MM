@@ -88,7 +88,7 @@ copied to the Volume per run (SQLite on a network volume is unsafe). Telemetry i
 - PyPI torch wheels carry CUDA libraries, so the dev image (~6 GB venv) also trains on Modal;
   the serving image stays torch-free (ONNX Runtime).
 
-## Amendment 1 (31 Dec 2026, proposed): shorter training and the baseline's full intensity augmentation
+## Amendment 1 (31 Dec 2026, accepted: B merged it and launched both runs): shorter training and the baseline's full intensity augmentation
 
 **What the first fold-0 runs showed** (`$DATA/runs/train/mm_fold0/20261230T182413Z_38b99cc` and
 `$DATA/runs/train/img_fold0/20261230T182442Z_38b99cc`; curves from their MLflow databases, all 300

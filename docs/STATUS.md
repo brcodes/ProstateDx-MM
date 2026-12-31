@@ -92,7 +92,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   `gpu_timing` run done (`20261230T163133Z_4b5e31c`): the GPU waited for data (2.79 s between steps, 0.47 s per step), so
   GPU runs now copy the files to local disk first (0.49 s between steps in the second run,
   `20261230T181158Z_38b99cc`). The first `mm_fold0` and `img_fold0` runs missed
-  GATE 3 (gate log): both overfit. ADR-0010 amendment 1 (proposed) shortens training to 40 epochs and adds the
+  GATE 3 (gate log): both overfit. ADR-0010 amendment 1 (accepted) shortens training to 40 epochs and adds the
   baseline's missing intensity augmentation. Open: rerun both after B's approval, publish the run summaries, GATE 3 review.
 - **WS4 / WS5** — done (provisional on GATE 3 for real predictions, GATE 4 for any test
   number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):
