@@ -16,6 +16,19 @@ runs=$data/runs/train
 curves=$data/mlflow/modal
 out=${SCORE_OUT:-$PWD}/scores_${mm##*/}.tar.gz
 volume=prostatedx-data
+
+stop() { echo "$1" >&2; exit 1; }
+# Written at the end of training; without them the run is unfinished or half copied.
+complete() { [ -f "$1/oof.csv" ] && [ -f "$1/timing.json" ] && [ -f "$1/checkpoints/last.ckpt" ]; }
+scored_against() {  # <run folder> <exp/run>: metrics.json holds the comparison with that run
+  [ -f "$1/metrics.json" ] && grep -Eq "\"a\": *\"$2\"" "$1/metrics.json"
+}
+
+# Everything that could stop the last step is checked before the first one.
+[ -z "$(git status --porcelain)" ] || stop "Uncommitted changes in the repo: commit or undo them first (git status)."
+for run in "$@"; do
+  [ -f "$runs/$run/fusion_check.json" ] || stop "No fusion_check.json for $run: run make fusion-check RUNS=runs/train/$run"
+done
 mkdir -p "$runs" "$curves"
 tmp=$(mktemp -d "$runs/.score.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -25,16 +38,19 @@ for run in "$mm" "$img"; do
   if [ ! -d "$runs/$run" ]; then  # fetched aside and moved, so a broken download leaves nothing
     mkdir -p "$tmp/fetch" "$runs/$exp"
     modal volume get "$volume" "runs/train/$run" "$tmp/fetch/"
+    complete "$tmp/fetch/$name" || stop "$run has not finished on Modal: repeat this command when it has."
     mv "$tmp/fetch/$name" "$runs/$exp/"
+    rm -f "$curves/${name}_$exp.db"
   fi
+  complete "$runs/$run" || stop "$runs/$run is an incomplete copy: move that folder away, then repeat this command."
   if [ ! -f "$curves/${name}_$exp.db" ]; then
     modal volume get "$volume" "mlflow/modal/${name}_$exp.db" "$tmp/"
     mv "$tmp/${name}_$exp.db" "$curves/"
   fi
 done
 
-[ -f "$runs/$mm/metrics.json" ] || python -m prostatedx.evaluate.fold --run-dir "$runs/$mm" --compare "$runs/$img"
-[ -f "$runs/$img/metrics.json" ] || python -m prostatedx.evaluate.fold --run-dir "$runs/$img" --compare "$runs/$mm"
+scored_against "$runs/$mm" "$img" || python -m prostatedx.evaluate.fold --run-dir "$runs/$mm" --compare "$runs/$img"
+scored_against "$runs/$img" "$mm" || python -m prostatedx.evaluate.fold --run-dir "$runs/$img" --compare "$runs/$mm"
 python -m prostatedx.evaluate.fusion_check --run-dir "$runs/$mm" "$runs/$img"
 
 bundle=$tmp/bundle
