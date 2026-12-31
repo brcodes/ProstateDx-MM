@@ -30,7 +30,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train modal-fetch-run eval-fold modal-upload-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train modal-fetch-run eval-fold fusion-check modal-upload-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -163,6 +163,13 @@ eval-fold:  ## score a fetched run on its held-out dev fold (CPU, under an hour)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	@test -n "$(RUN_DIR)" || (echo "Set RUN_DIR=runs/train/<experiment>/<run name>" && exit 1)
 	$(RUN) python -m prostatedx.evaluate.fold --run-dir /data/$(RUN_DIR) $(if $(COMPARE),--compare /data/$(COMPARE),) $(ARGS)
+
+# Exploratory (rule in docs/EVALUATION.md): default = the two 40-epoch fold 0 runs; the image-only
+# one is the primary run. RUNS takes paths relative to $$PROSTATEDX_DATA, separated by spaces.
+FUSION_RUNS ?= runs/train/img_fold0/20261231T035303Z_d1237c1 runs/train/mm_fold0/20261231T035303Z_d1237c1
+fusion-check:  ## exploratory: do age, PSA and model PSAD add to the lesion map of finished runs? (CPU, minutes) [RUNS="runs/train/<exp>/<run> ..."] -> fusion_check.json per run
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) python -m prostatedx.evaluate.fusion_check --run-dir $(addprefix /data/,$(or $(RUNS),$(FUSION_RUNS))) $(ARGS)
 
 modal-upload-dry:  ## count and size of what modal-upload-data would send; uploads nothing
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
