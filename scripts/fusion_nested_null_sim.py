@@ -63,7 +63,7 @@ def main() -> None:
             deltas.append(primary["delta"])
             readings.append(primary["reading"])
         counts = {r: readings.count(r) for r in ("gain", "lower", "undetermined")}
-        print(f"PSA shift {shift}: mean difference {np.mean(deltas):+.4f}, readings {counts}")  # noqa: T201
+        print(f"PSA shift {shift}: mean difference {np.mean(deltas):+.4f}, readings {counts}")
 
 
 if __name__ == "__main__":
