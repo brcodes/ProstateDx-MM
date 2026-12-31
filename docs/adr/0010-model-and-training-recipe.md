@@ -129,3 +129,23 @@ fold 0 and no longer declines late in training. The image-only model reached 0.7
 case training loss ends at 0.042 against 1.018 on held-out studies. The recipe is therefore not equally
 suited to both models. The comparison between them has to say so, or the case head needs a change that is
 fixed in a new amendment before folds 1-3 are trained.
+
+## Amendment 2 (31 Dec 2026, proposed): keep the case loss out of the image encoder
+
+**Why.** After amendment 1 the image-only model still memorizes its training studies (`docs/RESULTS.md`
+R2), so the comparison with the multimodal model is skewed. The case loss has one label per study
+(about 900 in training) but can reshape the whole encoder (~31 M parameters). That is the likely cause; it is untested.
+
+**Change, the same for both models.** `model.detach_image_features=true`: the case head reads the
+pooled bottleneck features, but its gradient stops there. The encoder learns from the lesion and gland
+losses only, as already holds for the volume and the lesion summary. Experiments
+`mm_fold0_detach` and `img_fold0_detach`; everything else is as in amendment 1.
+
+**Rule, set before the runs.** One run of each model on fold 0. The change is adopted for both models if
+all of these hold, and otherwise the amendment 1 recipe is used for folds 1-3 with the skew stated:
+- multimodal case AUROC ≥ 0.80 and lesion AP ≥ 0.34 (ADR-0014 limits);
+- image-only held-out case loss (`val/case`) at the last epoch at most 1.25 × its lowest value over the
+  validations every 5 epochs (amendment 1: 1.018 / 0.478 = 2.13).
+
+There is no third recipe on fold 0. Fold-0 results become more optimistic with each attempt; folds 1-3 are
+the check. Expected cost about $3.30, not approved until B says so.
