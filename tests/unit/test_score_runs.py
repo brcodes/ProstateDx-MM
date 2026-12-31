@@ -25,8 +25,12 @@ esac
 PYTHON = """#!/usr/bin/env bash
 echo "python ${*:2}" >> "$LOG"
 case $2 in
-  *.fold) b=${6%/*}; echo "{\\"a\\": \\"${b##*/}/${6##*/}\\"}" > "$4/metrics.json" ;;
-  *.publish) mkdir -p "$5/$(basename "$3")"; cp "$3/metrics.json" "$5/$(basename "$3")/" ;;
+  *.fold) b=${6%/*}
+    echo "{\\"a\\": \\"${b##*/}/${6##*/}\\", \\"git_sha\\": \\"$SHA\\", \\"n_boot\\": 2000}" \\
+      > "$4/metrics.json" ;;
+  *.publish) [ -z "${REFUSE:-}" ] || exit 1
+    [ "${6:-}" != --dry-run ] || exit 0
+    mkdir -p "$5/$(basename "$3")"; cp "$3/metrics.json" "$5/$(basename "$3")/" ;;
 esac
 """
 
@@ -35,7 +39,10 @@ esac
 def env(tmp_path: Path) -> dict[str, str]:
     stubs = tmp_path / "bin"
     stubs.mkdir()
-    git = '#!/usr/bin/env bash\n[ -z "${DIRTY:-}" ] || echo " M x"\n'
+    git = """#!/usr/bin/env bash
+[ "$1" != rev-parse ] || echo "$SHA"
+[ "$1" != status ] || [ -z "${DIRTY:-}" ] || echo " M x"
+"""
     for name, body in (("modal", MODAL), ("python", PYTHON), ("git", git)):
         (stubs / name).write_text(body)
         (stubs / name).chmod(0o755)
@@ -44,6 +51,7 @@ def env(tmp_path: Path) -> dict[str, str]:
     (ref / "fusion_check.json").write_text("{}")
     return {
         "PATH": f"{stubs}:{os.environ['PATH']}",
+        "SHA": "a" * 40,
         "LOG": str(tmp_path / "log"),
         "PROSTATEDX_DATA": str(tmp_path / "data"),
         "SCORE_OUT": str(tmp_path),
@@ -59,6 +67,8 @@ def test_scores_and_packs_without_per_case_files(tmp_path: Path, env: dict[str, 
     assert done.returncode == 0, done.stderr
     steps = [" ".join(line.split()[:2]) for line in Path(env["LOG"]).read_text().splitlines()]
     assert steps[4:] == [
+        "python prostatedx.publish",
+        "python prostatedx.publish",
         "python prostatedx.evaluate.fold",
         "python prostatedx.evaluate.fold",
         "python prostatedx.evaluate.fusion_check",
@@ -101,8 +111,13 @@ def test_an_incomplete_local_copy_stops(tmp_path: Path, env: dict[str, str]) -> 
     assert done.returncode == 1 and "incomplete copy" in done.stderr
 
 
-def test_scores_again_when_the_other_run_changes(tmp_path: Path, env: dict[str, str]) -> None:
+def test_scores_again_when_the_code_or_the_other_run_changes(
+    tmp_path: Path, env: dict[str, str]
+) -> None:
     assert _run(env, MM, IMG).returncode == 0
+    Path(env["LOG"]).write_text("")
+    assert _run({**env, "SHA": "b" * 40}, MM, IMG).returncode == 0
+    assert Path(env["LOG"]).read_text().count("evaluate.fold") == 2  # other scoring code
     assert _run(env, MM, "img_x/r3").returncode == 0
     assert "r3" in (tmp_path / "data/runs/train" / MM / "metrics.json").read_text()
 
@@ -113,3 +128,8 @@ def test_blockers_are_found_before_any_work(env: dict[str, str]) -> None:
     no_ref = _run(env, MM, IMG, "img_old/none")
     assert no_ref.returncode == 1 and "make fusion-check" in no_ref.stderr
     assert not Path(env["LOG"]).exists()
+
+
+def test_a_run_that_cannot_be_published_stops_before_scoring(env: dict[str, str]) -> None:
+    assert _run({**env, "REFUSE": "1"}, MM, IMG).returncode != 0
+    assert "evaluate" not in Path(env["LOG"]).read_text()

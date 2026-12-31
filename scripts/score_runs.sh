@@ -20,12 +20,15 @@ volume=prostatedx-data
 stop() { echo "$1" >&2; exit 1; }
 # Written at the end of training; without them the run is unfinished or half copied.
 complete() { [ -f "$1/oof.csv" ] && [ -f "$1/timing.json" ] && [ -f "$1/checkpoints/last.ckpt" ]; }
-scored_against() {  # <run folder> <exp/run>: metrics.json holds the comparison with that run
-  [ -f "$1/metrics.json" ] && grep -Eq "\"a\": *\"$2\"" "$1/metrics.json"
+head=$(git rev-parse HEAD)
+scored() {  # <run folder> <exp/run>: metrics.json is from this code, full bootstrap, against that run
+  [ -f "$1/metrics.json" ] && grep -Eq "\"a\": *\"$2\"" "$1/metrics.json" \
+    && grep -Eq "\"git_sha\": *\"$head\"" "$1/metrics.json" \
+    && grep -Eq "\"n_boot\": *2000\b" "$1/metrics.json" && echo "Reusing $1/metrics.json"
 }
 
 # Everything that could stop the last step is checked before the first one.
-[ -z "$(git status --porcelain)" ] || stop "Uncommitted changes in the repo: commit or undo them first (git status)."
+[ -z "$(git status --porcelain --untracked-files=no)" ] || stop "Uncommitted changes in the repo: commit or undo them first (git status)."
 for run in "$@"; do
   [ -f "$runs/$run/fusion_check.json" ] || stop "No fusion_check.json for $run: run make fusion-check RUNS=runs/train/$run"
 done
@@ -49,8 +52,11 @@ for run in "$mm" "$img"; do
   fi
 done
 
-scored_against "$runs/$mm" "$img" || python -m prostatedx.evaluate.fold --run-dir "$runs/$mm" --compare "$runs/$img"
-scored_against "$runs/$img" "$mm" || python -m prostatedx.evaluate.fold --run-dir "$runs/$img" --compare "$runs/$mm"
+for run in "$mm" "$img"; do  # a run that may not be published is refused now, not after an hour
+  python -m prostatedx.publish "$runs/$run" --results-root "$tmp/check" --dry-run
+done
+scored "$runs/$mm" "$img" || python -m prostatedx.evaluate.fold --run-dir "$runs/$mm" --compare "$runs/$img"
+scored "$runs/$img" "$mm" || python -m prostatedx.evaluate.fold --run-dir "$runs/$img" --compare "$runs/$mm"
 python -m prostatedx.evaluate.fusion_check --run-dir "$runs/$mm" "$runs/$img"
 
 bundle=$tmp/bundle
