@@ -7,7 +7,7 @@ set -euo pipefail
 
 data=${PROSTATEDX_DATA:?}
 runs=$data/runs/train
-logs=$data/launches/adr0015
+logs=$data/launches/adr0015-attempt2
 out=${SCORE_OUT:-$PWD}/scores_folds123.tar.gz
 fold0=20261231T035303Z_d1237c1  # the fold 0 pair that ADR-0015 names
 stop() { echo "$1" >&2; exit 1; }

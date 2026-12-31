@@ -13,9 +13,11 @@ SCRIPT = Path(__file__).parents[2] / "scripts" / "train_folds.sh"
 MODAL = """#!/usr/bin/env bash
 echo "$*" >> "$LOG"
 [ "${PYTHONUNBUFFERED:-}" = 1 ] || exit 3
+case $* in *survival_probe*) echo "probe call fc-1"; exec sleep 30 ;; esac
 [ -z "${NO_LOGIN:-}" ] || { echo "token missing"; exit 1; }
 case $* in *"${SKIP:-none}"*) echo "network down"; exit 1 ;; esac
 echo "launching run r1 (volume path x)"
+echo "function call fc-2"
 case $* in *"${CRASH:-none}"*) echo "boom"; exit 1 ;; esac
 echo "done in 0.65 h (since the last restart, if any)"
 """
@@ -27,7 +29,10 @@ def env(tmp_path: Path) -> dict[str, str]:
     stubs.mkdir()
     git = '#!/usr/bin/env bash\n[ -z "${DIRTY:-}" ] || echo " M x"\n'
     # The estimate imports torch (slow): only the test that reads it runs the real one.
-    python = f'#!/usr/bin/env bash\n[ -z "${{ESTIMATE:-}}" ] || exec "{sys.executable}" "$@"\n'
+    python = (
+        '#!/usr/bin/env bash\n[ "${2:-}" != fc-1 ] || exit "${CANCELLED:-0}"\n'
+        f'[ -z "${{ESTIMATE:-}}" ] || exec "{sys.executable}" "$@"\n'
+    )
     for name, body in (("modal", MODAL), ("git", git), ("python", python)):
         (stubs / name).write_text(body)
         (stubs / name).chmod(0o755)
@@ -52,8 +57,10 @@ def run(env: dict[str, str], *args: str, **extra: str) -> subprocess.CompletedPr
 
 
 def launches(env: dict[str, str]) -> list[str]:
+    """Paid launches only, not the survival test."""
     log = Path(env["LOG"])
-    return log.read_text().splitlines() if log.exists() else []
+    lines = log.read_text().splitlines() if log.exists() else []
+    return [c for c in lines if "survival_probe" not in c]
 
 
 def test_estimate_only_without_confirmation(env: dict[str, str]) -> None:
@@ -76,7 +83,7 @@ def test_six_runs_once_and_never_twice(env: dict[str, str]) -> None:
 
 def test_a_failed_login_starts_nothing_and_can_be_repeated(env: dict[str, str]) -> None:
     res = run(env, "--confirm-cost", NO_LOGIN="1")
-    assert res.returncode != 0 and "nothing was launched" in res.stderr
+    assert res.returncode != 0 and "were not tried" in res.stderr
     assert len(launches(env)) == 1  # the other five were never tried
     assert run(env, "--confirm-cost").returncode == 0
 
@@ -103,6 +110,14 @@ def test_a_data_folder_that_is_not_the_mounted_one_is_refused(env: dict[str, str
 
 def test_dirty_tree_or_a_parallel_launch_is_refused(env: dict[str, str]) -> None:
     assert "Uncommitted" in run(env, "--confirm-cost", DIRTY="1").stderr
-    (Path(env["PROSTATEDX_DATA"]) / "launches/adr0015/.lock").mkdir(parents=True)
+    (Path(env["PROSTATEDX_DATA"]) / "launches/adr0015-attempt2/.lock").mkdir(parents=True)
     assert "Another launch" in run(env, "--confirm-cost").stderr
     assert not launches(env)
+
+
+def test_nothing_paid_starts_when_modal_cancels_the_test_job(env: dict[str, str]) -> None:
+    """31 Dec 2026: six paid runs died with the container on the Mac."""
+    res = run(env, "--confirm-cost", CANCELLED="1")
+    assert res.returncode != 0 and "cancelled when its client was killed" in res.stderr
+    assert not launches(env)
+    assert run(env, "--confirm-cost").returncode == 0 and len(launches(env)) == 6

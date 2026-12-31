@@ -63,6 +63,12 @@ limits (ADR-0014) are printed for each fold but were set for fold 0 and decide n
 **6. Order of work.** This record and the six configurations are merged before launch. The scoring code for points 3 and 4 is
 `make fusion-nested` (separate pull request), merged before any of the six runs is scored; `make fusion-check`, the within-fold method, stays unchanged.
 
+**First attempt, cancelled (31 Dec 2026).** All six runs were launched at 21:45 UTC and cancelled by Modal at 22:01 UTC, about 16 minutes in, because the
+container on the Mac that had launched them died and the launcher used a call type that Modal cancels with its caller. No out-of-fold prediction was made and
+no score was seen, so these rules are unchanged. A repeat needs B's approval under point 5. It starts from the beginning instead of continuing from the
+saved epochs, because a continued run restarts its shuffling and augmentation and would no longer be trained like fold 0. The training code is the same; only the launcher
+changed.
+
 ## What this can show
 On fold 0 the gain was 0.014 with an interval of −0.010 to 0.041 (300 studies; `docs/RESULTS.md` R3, from the `fusion_check.json` of `img_fold0/20261231T035303Z_d1237c1`, whose
 sha256 is given there), a standard error of about 0.013. Scaled by the square root of the

@@ -149,7 +149,7 @@ FOLDS = Path(__file__).parents[2] / "scripts" / "score_folds.sh"
 @pytest.fixture
 def folds_env(tmp_path: Path, env: dict[str, str]) -> dict[str, str]:
     """Launch logs of six runs, the fold 0 pair and a repo copy that has the scoring module."""
-    logs = tmp_path / "data/launches/adr0015"
+    logs = tmp_path / "data/launches/adr0015-attempt2"
     logs.mkdir(parents=True)
     for arm in ("mm", "img"):
         for k in (1, 2, 3):
@@ -191,7 +191,7 @@ def test_score_folds_packs_all_folds_and_the_comparison(
 
 def test_score_folds_names_what_is_missing(tmp_path: Path, folds_env: dict[str, str]) -> None:
     assert "git pull first" in _folds(folds_env, tmp_path).stderr
-    (tmp_path / "data/launches/adr0015/img_fold2.log").write_text("no login")
+    (tmp_path / "data/launches/adr0015-attempt2/img_fold2.log").write_text("no login")
     done = _folds(folds_env, tmp_path / "repo")
     assert done.returncode == 1 and "No launch of img_fold2" in done.stderr
     assert not Path(folds_env["LOG"]).exists()

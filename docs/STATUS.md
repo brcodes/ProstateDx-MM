@@ -98,8 +98,8 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   the gap between them is not a clean measure of the clinical inputs. GATE 3 passed on 31 Dec 2026 with the volume miss accepted by B (gate log).
   The image-first test on fold 0 (ADR-0010 amendment 2) is done (R3): it stopped the overfitting but failed two of its
   preset checks, so the training change is dropped. The case equation won rule 1, and ADR-0015 now makes
-  equations on the image-only network the case score. Fold 0 is closed for recipe choices. Open: folds 1-3 with the frozen recipe, six runs approved by B on
-  31 Dec 2026, not started; their comparison rules are in ADR-0015, and the cross-fold scoring code must be merged before they are scored.
+  equations on the image-only network the case score. Fold 0 is closed for recipe choices. Open: folds 1-3 with the frozen recipe, six runs; the first attempt was
+  cancelled after 16 minutes by a launcher fault (sunk-cost log), and a repeat needs B's approval; their comparison rules are in ADR-0015, and the cross-fold scoring code must be merged before they are scored.
 - **WS4 / WS5** — done (GATE 3 passed 31 Dec 2026; provisional on GATE 4 for any test
   number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):
   patient-clustered bootstrap, DeLong, `picai_eval` wrappers (AP, ranking score, lesion
@@ -174,3 +174,4 @@ Fold-4 and Prostate158 results are published once, after `sap-v1`.
 |---|---|---|---|---|
 | 2026-12-31 | GATE 3, first attempt | `mm_fold0` and `img_fold0` at `38b99cc` (100 epochs) | rerun with the recipe of ADR-0010 amendment 1 (~$3.30); these runs stay on record | ~$8.17 |
 | 2026-12-31 | none (preset rule of ADR-0010 amendment 2) | `mm_fold0_detach` and `img_fold0_detach` at `9d71de9` | training change dropped; runs stay on record (RESULTS R3) | ~$3.30 |
+| 2026-12-31 | none (launcher fault, ADR-0015) | six fold 1-3 runs, first attempt | cancelled by Modal when the launching Mac lost contact; launcher fixed and tested before each launch | ~$4.10 |

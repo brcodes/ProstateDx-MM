@@ -16,7 +16,10 @@ Usage (inside the dev container, ``make shell``)::
     modal run --detach infra/modal_app.py::train --experiment=mm_fold0 --no-dry-run [--confirm-cost]
     modal run infra/modal_app.py::upload_data [--dry-run]   # dev folds only (no fold 4)
 
-``--detach`` keeps the job alive if the Mac sleeps or loses its connection. Modal may preempt any
+Two things together keep a job alive if the Mac sleeps or loses its connection: ``--detach`` keeps
+the app, and ``.spawn()`` keeps the call. Modal cancels a ``.remote()`` call within two minutes after
+its caller disappears, detached or not (modal.com/docs/guide/function-invocation-methods; that ended
+the first fold 1-3 runs on 31 Dec 2026). ``survival_probe`` tests it for real. Modal may preempt any
 GPU job and restart it with the same input: ``train_remote`` gets a fixed ``run_name``, so the
 restart continues from ``last.ckpt`` on the Volume instead of paying for the run twice.
 
@@ -60,6 +63,24 @@ def hello_gpu() -> str:
 def main() -> None:
     """``modal run infra/modal_app.py::main`` → hello_gpu."""
     print(hello_gpu.remote())  # noqa: T201
+
+
+@app.function(cpu=0.125, timeout=600)
+def survive(seconds: int) -> str:
+    """Wait on a small CPU container; the reply proves that the call was not cancelled."""
+    time.sleep(seconds)
+    return f"alive after {seconds} s"
+
+
+@app.local_entrypoint()
+def survival_probe(seconds: int = 210) -> None:
+    """Start ``survive`` the way ``train`` starts a job; ``scripts/train_folds.sh`` kills this client.
+
+    Modal cancels the calls of a lost client within two minutes, so 210 s is long enough to tell.
+    """
+    call = survive.spawn(seconds)
+    print(f"probe call {call.object_id}")  # noqa: T201
+    print(call.get())  # noqa: T201
 
 
 def _backup_db(src: Path, dest: Path) -> None:
@@ -158,7 +179,9 @@ def train(
     fn = train_remote.with_options(gpu=str(cfg.modal.gpu), timeout=est.timeout_s)
     run_name = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}_{sha[:7]}"
     print(f"launching run {run_name} (volume path runs/train/{experiment}/{run_name})")  # noqa: T201
-    res = fn.remote(experiment, extra, sha, run_name)
+    call = fn.spawn(experiment, extra, sha, run_name)  # not .remote(): see the module docstring
+    print(f"function call {call.object_id}")  # noqa: T201
+    res = call.get()
     hours = float(res["wall_seconds"]) / 3600
     print(  # noqa: T201
         f"done in {hours:.2f} h (since the last restart, if any). Next: make modal-fetch-run "
