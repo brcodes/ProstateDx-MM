@@ -22,7 +22,7 @@ Fold 4 and Prostate158 are locked: only counts, IDs and file presence are report
 | 3 | 304 | 304 | 295 | 83 | 70 | 168 | 66 |
 | 4 (LOCKED test) | 296 | 296 | 296 | 90 | 81 | 150 | 65 |
 
-Patient-disjoint across all fold pairs: **True** (shared patients per pair: {'0-1': 0, '0-2': 0, '0-3': 0, '0-4': 0, '1-2': 0, '1-3': 0, '1-4': 0, '2-3': 0, '2-4': 0, '3-4': 0}).
+Patient-disjoint across all fold pairs: **True** (shared patients per pair: {'0-1': 0, '0-2': 0, '0-3': 0, '0-4': 0, '1-2': 0, '1-3': 0, '1-4': 0, '2-3': 0, '2-4': 0, '3-4': 0}).  
 Studies covered by folds: 1500 / marksheet 1500.
 
 ## Marksheet profile — development folds 0-3 only (n = 1204)
