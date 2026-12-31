@@ -77,13 +77,15 @@ about 0.2 s from a local disk (synthetic files of the same size). Building the s
 opens small files one by one, took about 9 minutes. GPU experiments therefore set
 `data.local_copy`: all files of the run are first copied, unchanged and many at once, to a
 temporary folder of this run on the container's own disk. The dataset fingerprint must come out the same. `timing.json` records
-`data_setup_seconds` (copy plus study list). The effect on Modal is not measured yet: repeat
-`gpu_timing` before pricing a full run.
+`data_setup_seconds` (copy plus study list). The second `gpu_timing` run (`20261230T181158Z_38b99cc`)
+confirmed it: 0.491 s from step to step for a 0.489 s step; copying 7,220 files (12 GB) took 12.5 s.
 
 `train` is a dry run unless `--no-dry-run` is given. Above 1 GPU-hour or $5 it also needs
 `--confirm-cost`, given only after the user agreed to the printed estimate. The job's `timeout`
-is 1.5 × the estimate. The estimate's s/step is a guess (0.8 s) until replaced by
-`sec_per_step_wall` from the `gpu_timing` run's `timing.json`, passed as
+is 1.5 × the estimate. The estimate's 0.4915 s/step is `sec_per_step_wall` of
+the second `gpu_timing` run (L40S, this recipe). After a change to the model, batch size or GPU,
+measure again (another GPU or batch size counts as unmeasured and needs `--confirm-cost`) and
+pass the new value, with `cost.measured_on.gpu` / `.batch_size` if they changed, as
 `ARGS='--overrides "cost.sec_per_step=<x> cost.sec_per_step_measured=true"'` to both
 `make modal-train-dry` and `make modal-train`. Log every paid run in
 `COST_LEDGER.md`.

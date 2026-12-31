@@ -20,6 +20,7 @@
 | Hydra 1.3.8 / OmegaConf 2.3 | PyPI | MIT / BSD-3-Clause | Installed package metadata (WS3) | Library use (configs) |
 | MLflow 3.18 | PyPI `mlflow` | Apache-2.0 | Installed package metadata (WS3) | Library use (tracking; telemetry disabled by default in `prostatedx/__init__.py`) |
 | PI-CAI U-Net baseline recipe (focal loss, Adam/poly LR, augmentation ranges) | `picai_baseline` @ `2f31d8e7` | Apache-2.0 | Source files at the pinned commit (17 Dec 2026, WS3) | Hyperparameters re-used (ADR-0010); no code copied |
+| Definitions of the baseline's intensity transforms, reimplemented in `prostatedx.train.intensity` | `batchgenerators` 0.25.6 (DKFZ) | Apache-2.0 | Source distribution on PyPI (31 Dec 2026, WS3) |
 | FastAPI 0.168, Uvicorn 0.58, python-multipart 0.0.36 | PyPI | MIT / BSD-3-Clause / Apache-2.0 | Installed package metadata (17 Dec 2026, WS6) | Library use (serving) |
 | ONNX Runtime 1.32 (CPU) | PyPI `onnxruntime` | MIT | Installed package metadata (WS6) | Library use (inference in the serve image) |
 | ONNX 1.23, onnxscript 0.7 | PyPI | Apache-2.0 / MIT | Installed package metadata (WS6) | Export only (dev image) |

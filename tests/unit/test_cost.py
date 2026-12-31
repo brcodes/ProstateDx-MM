@@ -27,7 +27,7 @@ def test_estimate_arithmetic() -> None:
     assert est.gpu_hours == pytest.approx(1000 / 3600, abs=1e-3)
     # L40S 1.99 + 8 cores x 0.04716 + 24 GiB x 0.007992 = 2.559 USD per hour
     assert est.usd == pytest.approx(1000 / 3600 * 2.559, abs=0.01)
-    assert not est.needs_confirmation
+    assert est.needs_confirmation  # small, but the speed is a guess
     assert any("guess" in a for a in est.assumptions)
 
 
@@ -60,3 +60,12 @@ def test_timeout_is_clamped() -> None:
 def test_unknown_gpu() -> None:
     with pytest.raises(ValueError, match="unknown GPU"):
         estimate(gpu="H900", n_train=1, n_val=0, epochs=1, batch_size=1, sec_per_step=1)
+
+
+def test_speed_measured_elsewhere_does_not_clear_the_guardrail() -> None:
+    from prostatedx.train.run import compose_config, plan_cost
+
+    assert not plan_cost(compose_config("mm_fold0", [])).needs_confirmation
+    for change in ("modal.gpu=L4", "data.batch_size=16"):
+        est = plan_cost(compose_config("mm_fold0", [change]))
+        assert est.needs_confirmation and any("guess" in a for a in est.assumptions)
