@@ -125,3 +125,93 @@ The pooled `lr_report` AUROC (0.765) also covers the 354 studies without PSAD.
    new data.
 
 **GATE 1:** passed on this evidence. The entry is recorded in the `docs/STATUS.md` gate log.
+
+---
+
+## R2 — First multimodal and image-only models, fold 0 (WS3, 2026-12-31)
+
+**Purpose:** the GATE 3 check of the training recipe on one development fold. Two recipes were run,
+one seed each. Neither is a test result, and neither is an estimate of performance on new patients.
+
+**Source.** Trained on Modal (L40S) and scored on the Mac mini with `make eval-fold`, all from clean
+trees. Data fingerprint, configuration and seed are in each `provenance.json`; the sha256 of every
+copied and withheld file is in each `PUBLISHED.json`.
+
+| Attempt | Recipe | Multimodal | Image-only |
+|---|---|---|---|
+| 1 (`38b99cc`) | 100 epochs (ADR-0010) | `results/mm_fold0/20261230T182413Z_38b99cc/` | `results/img_fold0/20261230T182442Z_38b99cc/` |
+| 2 (`d1237c1`) | 40 epochs, full baseline intensity augmentation (ADR-0010 amendment 1) | `results/mm_fold0/20261231T035303Z_d1237c1/` | `results/img_fold0/20261231T035303Z_d1237c1/` |
+
+**Cohort.** Trained on folds 1-3, scored on fold 0: 300 studies, 295 patients, 87 csPCa-positive, 91
+lesions. The report gives a gland volume for 296 of them. Fold 4 was not loaded.
+
+### Scores (95 % CI, 2,000 patient-clustered bootstrap replicates)
+
+| | Limit (ADR-0014) | Multimodal, attempt 1 | Multimodal, attempt 2 | Image-only, attempt 1 | Image-only, attempt 2 |
+|---|---|---|---|---|---|
+| Case AUROC | ≥ 0.80 | 0.784 (0.728-0.836) | **0.841 (0.795-0.885)** | 0.667 (0.596-0.736) | 0.728 (0.666-0.788) |
+| Lesion AP | ≥ 0.34 | 0.388 (0.283-0.512) | **0.393 (0.289-0.520)** | 0.258 (0.163-0.373) | 0.312 (0.227-0.438) |
+| Mean volume, model − report (mL) | within ±5 | −5.8 (−7.7 to −3.9) | **−5.7 (−7.6 to −3.9)** | −5.5 (−7.4 to −3.7) | −5.4 (−7.3 to −3.5) |
+| 95 % limits of agreement, half-width (mL) | ≤ 36.7 | 32.0 | **31.7** | 32.1 | 32.3 |
+| Mean gland Dice against the training masks | none | 0.919 | 0.919 | 0.918 | 0.912 |
+
+The limits apply to the multimodal model. Attempt 2 meets three of the four and misses the mean volume
+difference by 0.7 mL. The intervals hold the trained model fixed; they do not include seed-to-seed
+variation.
+
+### Multimodal minus image-only, same 300 studies
+
+| | ΔAUROC | Paired bootstrap 95 % CI | DeLong p |
+|---|---|---|---|
+| Attempt 1 | +0.117 | 0.050 to 0.184 | 0.0007 |
+| Attempt 2 | +0.113 | 0.060 to 0.167 | 0.00004 |
+
+The gap between these two trained models is larger than chance in the choice of patients explains.
+**It is not a clean measure of what PSA and age add**, because the image-only model still overfits
+(next section). There is one seed per model, so variation between training runs is not covered either.
+
+### Is there still a late decline?
+
+Case head on the 300 fold-0 studies during attempt 2 (MLflow databases
+`$PROSTATEDX_DATA/mlflow/modal/20261231T035303Z_d1237c1_{mm,img}_fold0.db`):
+
+| Epoch | Multimodal AUROC | Multimodal case loss, training / held-out | Image-only AUROC | Image-only case loss, training / held-out |
+|---|---|---|---|---|
+| 5 | 0.791 | 0.508 / 0.513 | 0.675 | 0.559 / 0.572 |
+| 10 | 0.820 | 0.467 / 0.464 | 0.789 | 0.502 / 0.516 |
+| 15 | 0.831 | 0.441 / 0.446 | 0.817 | 0.447 / 0.478 |
+| 20 | 0.850 | 0.427 / 0.425 | 0.785 | 0.396 / 0.499 |
+| 25 | 0.847 | 0.411 / 0.442 | 0.793 | 0.329 / 0.530 |
+| 30 | 0.841 | 0.383 / 0.441 | 0.743 | 0.181 / 0.719 |
+| 35 | 0.850 | 0.359 / 0.435 | 0.737 | 0.083 / 0.960 |
+| 40 (scored) | 0.841 | 0.289 / 0.450 | 0.728 | 0.042 / 1.018 |
+
+- **Multimodal: no material decline.** The AUROC stays between 0.841 and 0.850 from epoch 20, and the
+  held-out loss is nearly flat.
+- **Image-only: yes.** The AUROC falls from 0.817 at epoch 15 to 0.728, while the training loss goes
+  toward zero and the held-out loss doubles. The case head still memorizes the training studies.
+- Only the last epoch counts as a result. The higher values along the way were picked by looking at
+  the held-out studies and must not be quoted as performance.
+
+### Gland volume
+
+The AI-made training masks are themselves 6.6 mL smaller than the reports on average (95 % CI 4.7 to
+8.4; half-width of their limits of agreement 31.7 mL). The attempt 2 multimodal model is 0.8 mL larger than those masks
+(95 % CI 0.3 to 1.4; limits of agreement −9.4 to +11.1 mL). So the miss comes from the training
+reference, not from the volume head. No radiologist has verified the masks, and report volumes are
+usually ellipsoid estimates, so these data cannot say which of the two is closer to the truth. Smaller
+volumes make the model's PSA density higher than one computed from the report volume.
+
+### Limitations (read before using these numbers)
+
+1. **Attempt 2 is optimistic.** Its epoch number was chosen after looking at fold-0 curves of attempt 1.
+   Folds 1-3 had no part in that choice and are the check of this recipe.
+2. One fold and one seed per model. Attempt 2 changed epochs and augmentation together, so these runs
+   cannot say which one helped.
+3. The clinical-only models reached 0.697 (age, PSA) and 0.739 (with report PSAD and volume) on this
+   fold (R1). No paired comparison with them has been made.
+4. T2W and ADC did not clearly line up in 20 of the 40 mostly flagged studies of the non-expert review
+   (`docs/QC_REVIEW_RECORD.md`). The effect on lesion detection is unknown.
+5. The reference-standard caveats in `docs/LABELS.md` §1 apply.
+
+**GATE 3:** see the `docs/STATUS.md` gate log.

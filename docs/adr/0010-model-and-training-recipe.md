@@ -123,3 +123,9 @@ on fold 0 needs a new amendment.
 6.6 mL smaller than the reports on average, and the model is 0.8 mL larger than the masks. A new
 recipe will not change that. B decides at the GATE 3 review (ADR-0014 allows accepting a miss with
 the reason).
+
+**Outcome (31 Dec 2026, `docs/RESULTS.md` R2).** The multimodal model reached a case AUROC of 0.841 on
+fold 0 and no longer declines late in training. The image-only model reached 0.728 and still overfits: its
+case training loss ends at 0.042 against 1.018 on held-out studies. The recipe is therefore not equally
+suited to both models. The comparison between them has to say so, or the case head needs a change that is
+fixed in a new amendment before folds 1-3 are trained.
