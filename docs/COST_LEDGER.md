@@ -10,3 +10,5 @@ Hard budget **$500**; alert at **$350** (CLAUDE.md rule 11). Log every paid run 
 | 2026-12-30 | train img_fold0 @ 38b99cc | L40S | 1.59 h | ~4.06 (list rates; dashboard figure to confirm) | img_fold0/20261230T182442Z_38b99cc | ~8.92 |
 | 2026-12-31 | train mm_fold0 @ d1237c1 | L40S | 0.65 h | ~1.66 (list rates; dashboard figure to confirm) | mm_fold0/20261231T035303Z_d1237c1 | ~10.58 |
 | 2026-12-31 | train img_fold0 @ d1237c1 | L40S | 0.64 h | ~1.64 (list rates; dashboard figure to confirm) | img_fold0/20261231T035303Z_d1237c1 | ~12.22 |
+| 2026-12-31 | train mm_fold0_detach @ 9d71de9 | L40S | 0.65 h | ~1.66 (list rates; dashboard figure to confirm) | mm_fold0_detach/20261231T181139Z_9d71de9 | ~13.88 |
+| 2026-12-31 | train img_fold0_detach @ 9d71de9 | L40S | 0.64 h | ~1.64 (list rates; dashboard figure to confirm) | img_fold0_detach/20261231T181139Z_9d71de9 | ~15.52 |
