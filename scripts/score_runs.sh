@@ -55,6 +55,7 @@ done
 for run in "$mm" "$img"; do  # a run that may not be published is refused now, not after an hour
   python -m prostatedx.publish "$runs/$run" --results-root "$tmp/check" --dry-run
 done
+[ -z "${CHECK_ONLY:-}" ] || { echo "Fetched and checked: $mm $img"; exit 0; }  # used by score_folds.sh
 scored "$runs/$mm" "$img" || python -m prostatedx.evaluate.fold --run-dir "$runs/$mm" --compare "$runs/$img"
 scored "$runs/$img" "$mm" || python -m prostatedx.evaluate.fold --run-dir "$runs/$img" --compare "$runs/$mm"
 python -m prostatedx.evaluate.fusion_check --run-dir "$runs/$mm" "$runs/$img"

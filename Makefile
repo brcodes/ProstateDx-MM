@@ -181,9 +181,9 @@ score-runs:  ## fetch, score (eval-fold + fusion-check) and pack a pair of runs,
 	@test -n "$(MM)" -a -n "$(IMG)" || (echo "Set MM=<experiment>/<run name> IMG=<experiment>/<run name>" && exit 1)
 	$(RUN) bash scripts/score_runs.sh $(MM) $(IMG) $(if $(REFS),$(REFS),$(patsubst runs/train/%,%,$(FUSION_RUNS)))
 
-score-folds:  ## fetch, score and pack the six fold 1-3 runs of ADR-0015, about 3 hours, free; run names come from make train-folds -> scores_folds123.tar.gz in the repo folder
+score-folds:  ## fetch, score and pack the six fold 1-3 runs of ADR-0015, about 3 hours, free; run names come from make train-folds (an approved repeat: ARGS="mm_fold2=<run name>") -> scores_folds123.tar.gz in the repo folder
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
-	$(RUN) bash scripts/score_folds.sh
+	$(RUN) bash scripts/score_folds.sh $(ARGS)
 
 modal-upload-dry:  ## count and size of what modal-upload-data would send; uploads nothing
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
