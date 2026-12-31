@@ -30,7 +30,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train modal-fetch-run eval-fold fusion-check score-runs modal-upload-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check score-runs modal-upload-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -153,6 +153,10 @@ modal-train-dry:  ## dry-run cost estimate for a Modal training job: EXP=mm_fold
 
 modal-train:  ## PAID GPU job on Modal, only after B approved the dry-run estimate: EXP=mm_fold0 (ARGS="--confirm-cost" above 1 GPU-h or $$5); keeps running if this Mac disconnects
 	$(RUN) modal run --detach infra/modal_app.py::train --experiment=$(EXP) --no-dry-run $(ARGS)
+
+train-folds:  ## PAID: the six fold 1-3 runs of ADR-0015, side by side, once each; prints the estimate only, unless ARGS="--confirm-cost" (after B approved it)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) bash scripts/train_folds.sh $(ARGS)
 
 modal-fetch-run:  ## copy one Modal run to $$DATA/runs/train/<EXP>/<NAME>/: EXP=mm_fold0 NAME=<run name the launch printed>
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

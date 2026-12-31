@@ -1,0 +1,6 @@
+# @package _global_
+# img_fold0's recipe, held-out fold 3 (ADR-0015). Trained once; not used to change the recipe.
+defaults:
+  - img_fold0
+data:
+  val_fold: 3
