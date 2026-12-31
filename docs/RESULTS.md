@@ -216,3 +216,79 @@ volumes make the model's PSA density higher than one computed from the report vo
 
 **GATE 3:** passed on 31 Dec 2026 with the volume miss accepted by B; the reason is in the
 `docs/STATUS.md` gate log.
+
+---
+
+## R3 — Image-first test on fold 0 (WS3, 2026-12-31)
+
+**Purpose:** the test of ADR-0010 amendment 2: the case loss no longer reshapes the image encoder, and a plain
+case equation competes with the learned case head. The rules were committed before the runs (PR 48). Fold 0 is the
+exploration fold; none of these numbers is a performance estimate of the final model.
+
+**Source.** Trained on Modal (L40S) at `9d71de9`, scored on the Mac mini with `make score-runs` at `83a21f2`, clean trees.
+The equation tool is unchanged since `e164adc`, the version fixed in the amendment.
+
+| | Multimodal | Image-only |
+|---|---|---|
+| This test (seed 20261217 / 20261218) | `results/mm_fold0_detach/20261231T181139Z_9d71de9/` | `results/img_fold0_detach/20261231T181139Z_9d71de9/` |
+| Reference: amendment 1 runs (R2), scores | `results/mm_fold0/20261231T035303Z_d1237c1/` | `results/img_fold0/20261231T035303Z_d1237c1/` |
+| Reference: their `fusion_check.json`, made at `e5f32c9`, not in git | `$PROSTATEDX_DATA/runs/train/mm_fold0/20261231T035303Z_d1237c1/`, sha256 `0e2bb8133b399e40303f3e45f7b24aef80e6fdde3b91d5d10158044f55468dc1` | `$PROSTATEDX_DATA/runs/train/img_fold0/20261231T035303Z_d1237c1/`, sha256 `aadd751b74f9eeb9a67e5ccc5cf2348ae5149672c6657b9536964d50f069af5a` |
+
+Same cohort as R2: 300 studies, 295 patients, 87 csPCa-positive. Intervals are 95 %, 2,000 patient-clustered bootstrap replicates,
+with trained models and cross-fitted scores held fixed.
+
+### Case AUROC
+
+| | Multimodal, this test | Multimodal, amendment 1 | Image-only, this test | Image-only, amendment 1 |
+|---|---|---|---|---|
+| Learned head | 0.848 (0.802-0.893) | 0.841 | 0.837 (0.784-0.887) | 0.728 |
+| Equation, lesion map only | 0.811 (0.751-0.870) | 0.838 | **0.795 (0.732-0.857)** | **0.833** |
+| Equation, lesion map + age, PSA, model density and volume | **0.844 (0.791-0.890)** | **0.852** | 0.827 (0.772-0.876) | 0.848 |
+
+Bold: the equation of that setting in the rules. All of them are cross-fitted inside fold 0.
+
+### Rule 1: which case score is primary
+
+| Setting | Learned head | Equation | Head minus equation | More than 0.02? |
+|---|---|---|---|---|
+| Image-only | 0.837 | 0.795 | +0.041 (0.014 to 0.073) | yes |
+| Multimodal | 0.848 | 0.844 | +0.004 (−0.023 to 0.029) | no |
+
+The head had to win in both settings. **The equation is primary.**
+
+### Rule 2: is the training change kept
+
+| Check | Limit | Value | |
+|---|---|---|---|
+| Lesion AP, multimodal | ≥ 0.34 | 0.347 (0.251-0.478) | pass |
+| Lesion AP, image-only | ≥ 0.34 | 0.324 (0.233-0.443) | **fail** |
+| Limits of agreement, half-width, multimodal | ≤ 36.7 mL | 31.4 mL | pass |
+| Mean volume, model − report, multimodal | within ±6.7 mL | −4.9 mL | pass |
+| Primary case score, multimodal | ≥ 0.80 | 0.844 | pass |
+| Multimodal equation against amendment 1 | at most 0.02 lower | 0.844 against 0.852 (−0.008) | pass |
+| Image equation against amendment 1 | at most 0.02 lower | 0.795 against 0.833 (−0.038) | **fail** |
+
+**Rule 2 fails, so the training change is dropped** and the amendment 1 recipe stands. The learned head stays its case score until
+B accepts a new amendment.
+
+### What the test showed
+
+- **The change did stop the overfitting.** The image-only case loss ends at 0.402 in training and 0.435 on held-out
+  studies, its lowest value (ratio 1.00; amendment 1: 2.13). Its AUROC stays between 0.831 and 0.848 from epoch 20 (MLflow databases
+  `$PROSTATEDX_DATA/mlflow/modal/20261231T181139Z_9d71de9_{mm,img}_fold0_detach.db`).
+- **The two learned heads now differ by 0.012** (95 % CI −0.021 to 0.045, DeLong p = 0.47), against 0.113 in amendment 1. This suggests that most
+  of the earlier gap came from the image-only head's overfitting, not from PSA and age.
+- **The lesion map ranked patients less well in both runs** than in their amendment 1 counterparts (0.811 against 0.838, 0.795 against
+  0.833). The case loss may have helped the map, or this may be chance.
+- **Run-to-run variation is visible.** The two runs of this test train their image networks on the same losses with different seeds, and differ by
+  0.023 in lesion AP and 0.016 in the lesion-map equation. Margins of 0.02 on single runs are therefore weak evidence.
+
+### Descriptive only
+
+- Adding clinical numbers to the image equation: +0.032 (0.000 to 0.066) on the image-only run and +0.033 (0.003 to 0.066) on the multimodal
+  run. Amendment 1 runs: +0.014 (−0.010 to 0.041) and +0.014 (−0.008 to 0.038). `docs/EVALUATION.md` gives a reading only to
+  the amendment 1 image-only run (*undetermined*), so the word "gain" that the tool prints for one of these runs is not a finding.
+- Specificity at 90 % sensitivity, biopsy-verified studies and the image-equivocal third are in the `fusion_check.json` files. All their
+  intervals for the clinical difference include 0.
+
+**Limitations.** One seed per run and one fold that has now guided three recipes. The limitations of R2 apply.

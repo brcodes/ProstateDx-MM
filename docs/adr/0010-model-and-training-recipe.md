@@ -197,3 +197,8 @@ beforehand.
 
 **Consequence if the equation becomes primary.** The case head of the model changes from the design in PROJECT_PLAN §2.4, which needs its own ADR
 before folds 1-3.
+
+**Outcome (31 Dec 2026, `docs/RESULTS.md` R3).** Rule 1: the equation is primary (the head wins by 0.041 image-only, but by only 0.004
+multimodal). Rule 2 fails on image-only lesion AP (0.324, limit 0.34) and on the image equation (0.038 below amendment 1, limit
+0.02). The training change is dropped and the amendment 1 recipe stands. The change did stop the image-only overfitting, which is recorded but does not
+overturn the rule.

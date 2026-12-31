@@ -42,3 +42,5 @@ Research use only. Development-fold CV numbers are not test results.
 | `img_fold0/20261230T182442Z_38b99cc` | Image-only, fold 0, 100 epochs (WS3) | R2 |
 | `mm_fold0/20261231T035303Z_d1237c1` | Multimodal, fold 0, 40 epochs + full intensity augmentation (WS3, GATE 3 second attempt) | R2 |
 | `img_fold0/20261231T035303Z_d1237c1` | Image-only, fold 0, 40 epochs + full intensity augmentation (WS3) | R2 |
+| `mm_fold0_detach/20261231T181139Z_9d71de9` | Multimodal, fold 0, case loss kept out of the image encoder (WS3, ADR-0010 amendment 2) | R3 |
+| `img_fold0_detach/20261231T181139Z_9d71de9` | Image-only, fold 0, same change, own seed (WS3, ADR-0010 amendment 2) | R3 |
