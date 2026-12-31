@@ -17,6 +17,7 @@ case $* in *survival_probe*) echo "probe call fc-1"; exec sleep 30 ;; esac
 [ -z "${NO_LOGIN:-}" ] || { echo "token missing"; exit 1; }
 case $* in *"${SKIP:-none}"*) echo "network down"; exit 1 ;; esac
 echo "launching run r1 (volume path x)"
+case $* in *"${CUT:-none}"*) exit 1 ;; esac
 echo "function call fc-2"
 case $* in *"${CRASH:-none}"*) echo "boom"; exit 1 ;; esac
 echo "done in 0.65 h (since the last restart, if any)"
@@ -121,3 +122,12 @@ def test_nothing_paid_starts_when_modal_cancels_the_test_job(env: dict[str, str]
     assert res.returncode != 0 and "cancelled when its client was killed" in res.stderr
     assert not launches(env)
     assert run(env, "--confirm-cost").returncode == 0 and len(launches(env)) == 6
+
+
+def test_a_run_cut_off_during_its_launch_needs_a_look_at_modal(env: dict[str, str]) -> None:
+    assert run(env, "--confirm-cost", CUT="img_fold2").returncode != 0
+    res = run(env, "--confirm-cost")
+    assert res.returncode != 0 and "img_fold2 was cut off" in res.stderr
+    assert len(launches(env)) == 6
+    (Path(env["PROSTATEDX_DATA"]) / "launches/adr0015-attempt2/img_fold2.log").unlink()
+    assert run(env, "--confirm-cost").returncode == 0 and len(launches(env)) == 7

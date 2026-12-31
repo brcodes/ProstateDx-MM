@@ -56,6 +56,7 @@ nested=
 for d in "$data"/runs/fusion_nested/*_"${head:0:7}"; do
   [ -f "$d/metrics.json" ] || continue
   same=1
+  grep -Eq '"n_boot": *2000\b' "$d/provenance.json" || same=
   for r in "${main[@]}" "${compare[@]}"; do grep -qF "\"${r#"$runs"/}\"" "$d/metrics.json" || same=; done
   [ -z "$same" ] || nested=$d
 done

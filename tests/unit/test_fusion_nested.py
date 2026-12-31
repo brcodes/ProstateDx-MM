@@ -283,3 +283,18 @@ def test_main_writes_aggregates_only(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "fusion nested" in logged
     for key in folds[1].index[:5]:
         assert key not in text and key not in logged
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"clinical_inputs": False}, "multimodal"),
+        ({"git_dirty": True}, "clean tree"),
+        ({"run": "mm_fold0/other"}, "fold 0 comparator"),
+    ],
+)
+def test_official_comparator_conditions(change: dict[str, object], message: str) -> None:
+    ok = {"run": fn.COMPARE_RUN, "git_dirty": False, "clinical_inputs": True}
+    fn.check_official_compare([ok])
+    with pytest.raises(ValueError, match=message):
+        fn.check_official_compare([{**ok, **change}])

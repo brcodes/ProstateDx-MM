@@ -33,7 +33,8 @@ case $2 in
     mkdir -p "$out"
     for a in "$@"; do
       case $a in */runs/train/*) echo "\\"${a##*/runs/train/}\\"" ;; esac
-    done > "$out/metrics.json" ;;
+    done > "$out/metrics.json"
+    echo '{"n_boot": 2000}' > "$out/provenance.json" ;;
   *.publish) case "${REFUSE_NESTED:-}$3" in 1*fusion_nested*) exit 1 ;; esac
     [ -z "${REFUSE:-}" ] || exit 1
     [ "${6:-}" != --dry-run ] || exit 0
@@ -215,6 +216,12 @@ def test_score_folds_repeats_nothing_and_takes_a_named_repeat(
     log.write_text("")
     assert _folds(folds_env, repo).returncode == 0
     assert "fusion_nested " not in log.read_text() and "evaluate.fold " not in log.read_text()
+    trial = tmp_path / "data/runs/fusion_nested/n1_aaaaaaa/provenance.json"
+    trial.write_text('{"n_boot": 50}')  # a quick check must not pass for the official result
+    (trial.parent).rename(trial.parent.with_name("n0_aaaaaaa"))
+    assert _folds(folds_env, repo).returncode == 0
+    assert "fusion_nested " in log.read_text()
+    log.write_text("")
     shutil.rmtree(tmp_path / "data/runs/fusion_nested")
     done = _folds(folds_env, repo, "mm_fold2=r9")
     assert done.returncode == 0, done.stderr

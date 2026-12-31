@@ -29,8 +29,14 @@ PY
 # The logs are the memory of what was launched, so they must not land in a folder that disappears.
 [ -d "$PROSTATEDX_DATA/runs/train" ] || stop "No runs/train in $PROSTATEDX_DATA: run this from the Mac terminal, not inside make shell. Nothing started."
 mkdir -p "$logs"
+mkdir "$logs/.lock" 2>/dev/null || stop "Another launch is in progress, or one was cut off ($logs/.lock). Nothing started: check the Modal dashboard first."
+trap 'rmdir "$logs/.lock"' EXIT
+
 todo=()
 for e in "${exps[@]}"; do
+  if launched "$e" && ! on_modal "$e"; then
+    stop "$e was cut off while it was being launched, so it may or may not be running. Nothing started: paste this into the thread. (Once it is certain that Modal has no such run, delete $logs/$e.log and repeat.)"
+  fi
   if launched "$e"; then echo "$e was already launched: skipped."; else todo+=("$e"); fi
 done
 [ ${#todo[@]} -gt 0 ] || stop "All six were already launched (logs in $logs). Nothing started."
@@ -38,9 +44,10 @@ done
 # Kill the client without warning, as a dying container would, then ask Modal for the answer.
 echo "Building the image, then testing that a job survives without this Mac (about 5 minutes) ..."
 probe=$logs/survival_probe.log
+rm -f "$probe"  # an earlier answer must not pass for this one
 PYTHONUNBUFFERED=1 modal run --detach infra/modal_app.py::survival_probe > "$probe" 2>&1 &
 client=$!
-until grep -q "^probe call" "$probe"; do
+until grep -q "^probe call" "$probe" 2>/dev/null; do
   kill -0 "$client" 2>/dev/null || grep -q "^probe call" "$probe" || { tail -n 20 "$probe" >&2; stop "The survival test did not start, so nothing was launched."; }
   sleep "${POLL_SECONDS:-5}"
 done
@@ -54,9 +61,6 @@ import modal
 
 print("Survival test:", modal.FunctionCall.from_id(sys.argv[1]).get(timeout=420))
 PY
-
-mkdir "$logs/.lock" 2>/dev/null || stop "Another launch is in progress, or one was cut off ($logs/.lock). Nothing started: check the Modal dashboard first."
-trap 'rmdir "$logs/.lock"' EXIT
 
 launch() {
   # Unbuffered: the "launching run" line must reach the log at once, it is the guard's memory.

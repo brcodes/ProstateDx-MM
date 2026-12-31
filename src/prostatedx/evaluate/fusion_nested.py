@@ -81,6 +81,8 @@ COMPARE_HEAD = "case_head_compare"
 #: ``image_clinical_psad`` where PSA is known, ``image`` where it is missing.
 PSA_FALLBACK = "image_clinical_psad_psa_fallback"
 EXPERIMENT = "fusion_nested"
+#: Fold 0 comparator of ADR-0015: the multimodal 40-epoch run.
+COMPARE_RUN = "mm_fold0/20261231T035303Z_d1237c1"
 SCRATCH = "scratch"
 DEV_FOLDS = (0, 1, 2, 3)
 #: Folds of the headline (ADR-0015): fold 0 guided the recipe and is scored as secondary only.
@@ -287,6 +289,17 @@ def check_official(runs: list[dict[str, Any]], folds: dict[int, pd.DataFrame]) -
             raise ValueError(f"{r['run']} was not trained from a clean tree")
 
 
+def check_official_compare(runs: list[dict[str, Any]]) -> None:
+    """The comparator is the multimodal network's learned head, traceable like the main runs."""
+    if COMPARE_RUN not in [r["run"] for r in runs]:
+        raise ValueError(f"the fold 0 comparator must be {COMPARE_RUN} (ADR-0015)")
+    for r in runs:
+        if r.get("clinical_inputs") is not True:
+            raise ValueError(f"{r['run']} is not recorded as a multimodal network")
+        if r.get("git_dirty") is not False:
+            raise ValueError(f"{r['run']} was not trained from a clean tree")
+
+
 def main(argv: list[str] | None = None) -> None:
     """Run the across-folds check and write ``metrics.json`` into a new run folder."""
     ap = argparse.ArgumentParser(description="Across-folds case equations on finished fold runs")
@@ -307,8 +320,11 @@ def main(argv: list[str] | None = None) -> None:
     marksheet = load_marksheet(ms_path)
     folds = load_folds(args.run_dir)
     runs = [describe_run(p) for p in args.run_dir]
+    compare_runs = [describe_run(p) for p in args.compare_run_dir]
     if args.experiment != SCRATCH:
         check_official(runs, folds)
+        if compare_runs:
+            check_official_compare(compare_runs)
     compare = load_folds(args.compare_run_dir) if args.compare_run_dir else None
     result = summarize(
         nested_scores(folds, marksheet, compare), np.random.default_rng(SEED), args.n_boot
@@ -317,7 +333,7 @@ def main(argv: list[str] | None = None) -> None:
         no_psa = build_features(oof, marksheet)["log_psa"].isna()
         result["per_fold"][str(f)]["n_psa_missing"] = int(no_psa.sum())
     result["runs"] = runs
-    result["compare_runs"] = [describe_run(p) for p in args.compare_run_dir]
+    result["compare_runs"] = compare_runs
     result["rule"] = {
         "adr": "docs/adr/0015-image-only-network-and-case-equations.md",
         "seed": SEED,
