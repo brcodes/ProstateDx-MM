@@ -21,14 +21,13 @@ def test_estimate_arithmetic() -> None:
         epochs=10,
         batch_size=8,
         sec_per_step=1.0,
-        sec_per_step_measured=True,
         overhead_min=0.0,
     )
     assert est.train_steps == 1000
     assert est.gpu_hours == pytest.approx(1000 / 3600, abs=1e-3)
     # L40S 1.99 + 8 cores x 0.04716 + 24 GiB x 0.007992 = 2.559 USD per hour
     assert est.usd == pytest.approx(1000 / 3600 * 2.559, abs=0.01)
-    assert not est.needs_confirmation
+    assert est.needs_confirmation  # small, but the speed is a guess
     assert any("guess" in a for a in est.assumptions)
 
 
