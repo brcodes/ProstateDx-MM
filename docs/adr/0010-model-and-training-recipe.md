@@ -130,7 +130,10 @@ case training loss ends at 0.042 against 1.018 on held-out studies. The recipe i
 suited to both models. The comparison between them has to say so, or the case head needs a change that is
 fixed in a new amendment before folds 1-3 are trained.
 
-## Amendment 2 (31 Dec 2026, proposed): keep the case loss out of the image encoder
+## Amendment 2 (31 Dec 2026, proposed, on hold): keep the case loss out of the image encoder
+
+**On hold.** B asked for a wider investigation of how the image model learns before choosing a fix. It may
+keep, change or replace this amendment. No run is approved.
 
 **Why.** After amendment 1 the image-only model still memorizes its training studies (`docs/RESULTS.md`
 R2), so the comparison with the multimodal model is skewed. The case loss has one label per study

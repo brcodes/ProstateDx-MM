@@ -96,7 +96,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   baseline's missing intensity augmentation. Both were rerun and all four runs are published (`docs/RESULTS.md` R2): the multimodal model
   meets three of four limits and no longer declines late in training; the image-only model still overfits, so
   the gap between them is not a clean measure of the clinical inputs. GATE 3 passed on 31 Dec 2026 with the volume miss accepted by B (gate log).
-  Open: whether to change the case head before folds 1-3 (ADR-0010).
+  Open: how to make the image model learn well before folds 1-3; ADR-0010 amendment 2 is one candidate, on hold.
 - **WS4 / WS5** — done (GATE 3 passed 31 Dec 2026; provisional on GATE 4 for any test
   number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):
   patient-clustered bootstrap, DeLong, `picai_eval` wrappers (AP, ranking score, lesion
