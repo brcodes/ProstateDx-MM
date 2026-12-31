@@ -122,6 +122,39 @@ decision, and are not published under `results/` unless an ADR adopts the method
 (`docs/LABELS.md` section 1). Their label depends on an MRI reading, which favours image-based scores
 and can understate what PSA adds. These data cannot remove that bias.
 
+## Across-folds case equations (rule fixed 31 Dec 2026, before its first run on real data)
+
+`prostatedx.evaluate.fusion_nested`, `make fusion-nested`. The across-folds companion of the
+exploratory check above, for the runs of several development folds. The within-fold mode above is
+pinned by ADR-0010 amendment 2 and is unchanged.
+
+- **Inputs, ladder, pipeline:** as above.
+- **Nested fitting.** One run per fold, by default the image-only networks. The equations for fold
+  *k* are fitted on the out-of-fold rows of the other given folds and applied to fold *k*. No study
+  is scored by an equation fitted on its own fold; nothing is tuned.
+- **Headline:** the mean of the per-fold AUROCs. Scores of different folds come from different
+  networks and equations and share no scale, so the AUROC over all studies pooled is secondary.
+- **Differences and intervals:** differences of those means; 95 % percentile bootstrap that
+  resamples patients within each fold with the scores held fixed (refitting and retraining
+  variation are left out).
+- **Primary comparison:** `image_clinical_psad` minus `image` on the image-only networks. Whole
+  interval above 0: *gain*; anything else: *undetermined*. A non-inferiority margin is a SAP choice
+  (below) and is not applied by the tool.
+- **Comparator:** `COMPARE` adds the learned case head of other runs on the same folds and studies
+  (the multimodal networks) as `case_head_compare`.
+- **Without fold 0.** Fold 0 guided the recipe (ADR-0010). Giving only the runs of folds 1-3 yields
+  results in which fold 0 is neither scored nor used to fit an equation. When all four folds are
+  given, fold 0 rows help to fit the equations of folds 1-3; a four-fold result must say so.
+- **Residual dependence.** The networks of the other folds trained on fold *k*'s studies, so the rows
+  an equation is fitted on come from networks that saw fold *k*'s labels. This is the usual
+  second-order dependence of stacking and does not put a study's own label into its own score.
+- **Expected power.** From the interval of the within-fold check on fold 0 (0.014, −0.010 to 0.041,
+  `fusion_check.json` of `img_fold0/20261231T035303Z_d1237c1`), the standard error is about 0.013 on
+  300 studies. Scaled by 1/√n, a true gain of 0.014 is detected with a probability of about 0.46 on
+  900 studies and 0.58 on 1,200 (normal approximation). "Multimodal beats image-only" is therefore
+  not a claim to pre-specify; the SAP should state the estimate with its interval and, if B sets a
+  margin, non-inferiority.
+
 ## Choices the SAP must freeze (current defaults are proposals)
 
 | Choice | Proposed default | Where |
@@ -139,8 +172,11 @@ and can understate what PSA adds. These data cannot remove that bias.
 | HD95 definition | max of the two directed 95th-percentile surface distances (MONAI's) | `gland.hd95` |
 | Gland volume agreement scale | difference (mL) primary; log-ratio secondary | `gland.bland_altman` |
 | Case score for the ranking score | case-head probability | `detection.evaluate_detection` |
+| Non-inferiority margin, multimodal vs image-only case score (ΔAUROC) | 0.02 (suggestion; B decides) | not in code; `fusion_nested` reports the interval |
 
 ## Tests
+
+`tests/unit/test_fusion_nested.py`: a planted gain is found across folds, a fold's labels never change its own scores, the comparator is paired by study, repeated or single folds are refused.
 
 `tests/unit/test_fusion_check.py`: a planted clinical gain is found, no planted gain is not read as gain, report columns are never read, locked or mixed-fold files are refused.
 
