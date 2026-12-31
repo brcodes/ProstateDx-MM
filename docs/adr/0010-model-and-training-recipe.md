@@ -143,8 +143,11 @@ losses only, as already holds for the volume and the lesion summary. Experiments
 
 **Rule, set before the runs.** One run of each model on fold 0. The change is adopted for both models if
 all of these hold, and otherwise the amendment 1 recipe is used for folds 1-3 with the skew stated:
-- multimodal case AUROC ≥ 0.80 and lesion AP ≥ 0.34 (ADR-0014 limits);
-- image-only held-out case loss (`val/case`) at the last epoch at most 1.25 × its lowest value over the
+- multimodal: case AUROC ≥ 0.80, lesion AP ≥ 0.34 and limits-of-agreement half-width within the ADR-0014
+  limit (36.7 mL on fold 0); mean volume difference to the report within ±6.7 mL, which is 1 mL beyond the miss
+  B accepted at GATE 3, because the training masks are unchanged;
+- image-only: case AUROC ≥ 0.728 (its amendment 1 score), so that a weaker comparator cannot pass;
+- image-only: held-out case loss (`val/case`) at the last epoch at most 1.25 × its lowest value over the
   validations every 5 epochs (amendment 1: 1.018 / 0.478 = 2.13).
 
 There is no third recipe on fold 0. Fold-0 results become more optimistic with each attempt; folds 1-3 are
