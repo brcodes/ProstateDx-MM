@@ -12,7 +12,9 @@ import pytest
 SCRIPT = Path(__file__).parents[2] / "scripts" / "train_folds.sh"
 MODAL = """#!/usr/bin/env bash
 echo "$*" >> "$LOG"
+[ "${PYTHONUNBUFFERED:-}" = 1 ] || exit 3
 [ -z "${NO_LOGIN:-}" ] || { echo "token missing"; exit 1; }
+case $* in *"${SKIP:-none}"*) echo "network down"; exit 1 ;; esac
 echo "launching run r1 (volume path x)"
 case $* in *"${CRASH:-none}"*) echo "boom"; exit 1 ;; esac
 echo "done in 0.65 h (since the last restart, if any)"
@@ -29,6 +31,7 @@ def env(tmp_path: Path) -> dict[str, str]:
     for name, body in (("modal", MODAL), ("git", git), ("python", python)):
         (stubs / name).write_text(body)
         (stubs / name).chmod(0o755)
+    (tmp_path / "data/runs/train").mkdir(parents=True)
     return {
         **os.environ,
         "PATH": f"{stubs}:{os.environ['PATH']}",
@@ -67,7 +70,7 @@ def test_six_runs_once_and_never_twice(env: dict[str, str]) -> None:
     assert len(launches(env)) == 6
     assert {n for n in names if any(f"--experiment={n} " in c for c in launches(env))} == names
     again = run(env, "--confirm-cost")
-    assert again.returncode != 0 and "already launched" in again.stderr
+    assert again.returncode != 0 and "Nothing started" in again.stderr
     assert len(launches(env)) == 6
 
 
@@ -78,11 +81,24 @@ def test_a_failed_login_starts_nothing_and_can_be_repeated(env: dict[str, str]) 
     assert run(env, "--confirm-cost").returncode == 0
 
 
-def test_a_crashed_run_is_named_and_blocks_a_relaunch(env: dict[str, str]) -> None:
+def test_a_run_without_an_end_may_still_be_running(env: dict[str, str]) -> None:
     res = run(env, "--confirm-cost", CRASH="img_fold2")
-    assert res.returncode != 0 and "img_fold2 FAILED" in res.stdout
-    assert "img_fold2: launching run r1 (volume path x) NOT FINISHED" in res.stdout
+    assert res.returncode != 0 and "img_fold2: lost contact or crashed" in res.stdout
+    assert "img_fold2: launching run r1 (volume path x) NO END SEEN" in res.stdout
     assert run(env, "--confirm-cost").returncode != 0 and len(launches(env)) == 6
+
+
+def test_only_runs_that_never_started_are_launched_again(env: dict[str, str]) -> None:
+    res = run(env, "--confirm-cost", SKIP="img_fold3")
+    assert res.returncode != 0 and "img_fold3: did not start" in res.stdout
+    res = run(env, "--confirm-cost")
+    assert res.returncode == 0 and res.stdout.count("skipped") == 5
+    assert len(launches(env)) == 7 and "--experiment=img_fold3 " in launches(env)[-1]
+
+
+def test_a_data_folder_that_is_not_the_mounted_one_is_refused(env: dict[str, str]) -> None:
+    res = run(env, "--confirm-cost", PROSTATEDX_DATA=env["PROSTATEDX_DATA"] + "/other")
+    assert res.returncode != 0 and "make shell" in res.stderr and not launches(env)
 
 
 def test_dirty_tree_or_a_parallel_launch_is_refused(env: dict[str, str]) -> None:

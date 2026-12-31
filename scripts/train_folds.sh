@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Launch the six fold 1-3 runs of ADR-0015 side by side on Modal (`make train-folds`). PAID.
-# Without --confirm-cost it only prints the estimate. Each run is launched once: a log that shows
-# a launch makes this script refuse to start anything, because a repeat needs B's approval.
+# Without --confirm-cost it only prints the estimate. Each run is launched once: a run whose log
+# shows a launch is skipped, because a repeat needs B's approval.
 # Runs are detached, so they go on if this Mac disconnects.
 set -euo pipefail
 
@@ -23,38 +23,51 @@ PY
 [ "${1:-}" = --confirm-cost ] || { echo "Estimate only, nothing launched."; exit 0; }
 
 [ -z "$(git status --porcelain --untracked-files=no)" ] || stop "Uncommitted changes in the repo: commit or undo them first (git status)."
+# The logs are the memory of what was launched, so they must not land in a folder that disappears.
+[ -d "$PROSTATEDX_DATA/runs/train" ] || stop "No runs/train in $PROSTATEDX_DATA: run this from the Mac terminal, not inside make shell. Nothing started."
 mkdir -p "$logs"
+todo=()
 for e in "${exps[@]}"; do
-  ! launched "$e" || stop "$e was already launched ($logs/$e.log). Nothing started."
+  if launched "$e"; then echo "$e was already launched: skipped."; else todo+=("$e"); fi
 done
+[ ${#todo[@]} -gt 0 ] || stop "All six were already launched (logs in $logs). Nothing started."
 mkdir "$logs/.lock" 2>/dev/null || stop "Another launch is in progress, or one was cut off ($logs/.lock). Nothing started: check the Modal dashboard first."
 trap 'rmdir "$logs/.lock"' EXIT
 
 launch() {
-  modal run --detach infra/modal_app.py::train --experiment="$1" --no-dry-run --confirm-cost > "$logs/$1.log" 2>&1 &
+  # Unbuffered: the "launching run" line must reach the log at once, it is the guard's memory.
+  PYTHONUNBUFFERED=1 modal run --detach infra/modal_app.py::train --experiment="$1" --no-dry-run --confirm-cost > "$logs/$1.log" 2>&1 &
   pids+=($!)
 }
 pids=()
 # The first run builds the image and proves the login; the others start once it is launched.
-launch "${exps[0]}"
-echo "Building the image and starting ${exps[0]} ..."
-until launched "${exps[0]}"; do
-  if ! kill -0 "${pids[0]}" 2>/dev/null && ! launched "${exps[0]}"; then
-    tail -n 20 "$logs/${exps[0]}.log" >&2
-    stop "${exps[0]} did not start, so nothing was launched."
+launch "${todo[0]}"
+echo "Building the image and starting ${todo[0]} ..."
+until launched "${todo[0]}"; do
+  if ! kill -0 "${pids[0]}" 2>/dev/null && ! launched "${todo[0]}"; then
+    tail -n 20 "$logs/${todo[0]}.log" >&2
+    stop "${todo[0]} did not start, so nothing was launched."
   fi
   sleep "${POLL_SECONDS:-5}"
 done
-for e in "${exps[@]:1}"; do launch "$e"; done
-echo "All six started. This waits until they finish (about 45 minutes)."
+for e in "${todo[@]:1}"; do launch "$e"; done
+echo "Started: ${todo[*]}. This waits until they finish (about 45 minutes)."
 
 failed=0
-for i in "${!exps[@]}"; do
-  wait "${pids[$i]}" || { failed=1; echo "${exps[$i]} FAILED:"; tail -n 20 "$logs/${exps[$i]}.log"; }
+for i in "${!todo[@]}"; do
+  e=${todo[$i]}
+  wait "${pids[$i]}" && continue
+  failed=1
+  tail -n 20 "$logs/$e.log"
+  if launched "$e"; then
+    echo "$e: lost contact or crashed (lines above). It may still be running: check the Modal dashboard, do not start it again."
+  else
+    echo "$e: did not start (lines above)."
+  fi
 done
 echo
 echo "Copy everything below into the thread:"
 for e in "${exps[@]}"; do
-  echo "$e: $(grep -E '^launching run' "$logs/$e.log" || echo 'not launched') $(grep -oE '^done in [0-9.]+ h' "$logs/$e.log" || echo 'NOT FINISHED')"
+  echo "$e: $(grep -E '^launching run' "$logs/$e.log" || echo 'not launched') $(grep -oE '^done in [0-9.]+ h' "$logs/$e.log" || echo 'NO END SEEN')"
 done
 exit $failed

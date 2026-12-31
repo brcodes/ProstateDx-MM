@@ -74,11 +74,11 @@ make modal-upload-dry  # count and size of that upload; uploads nothing
 make modal-upload-data # dev-fold data + dev-only marksheet to the Modal Volume (ask first)
 make modal-train-dry EXP=<name>                                    # = modal run infra/modal_app.py::train --experiment=<name> --dry-run
 make modal-train EXP=<name> [ARGS="--confirm-cost"]                # PAID launch, detached; only after I approve the estimate (--confirm-cost above 1 GPU-h or $5)
-make train-folds       # PAID: the six fold 1-3 runs of ADR-0015 side by side, once each; estimate only without ARGS="--confirm-cost"; refuses a second launch
+make train-folds       # PAID: the six fold 1-3 runs of ADR-0015 side by side, once each; estimate only without ARGS="--confirm-cost"; skips runs already launched
 make modal-fetch-run EXP=<name> NAME=<run name>  # copy one Modal run to $PROSTATEDX_DATA/runs/train/<name>/ and its MLflow DB to mlflow/modal/
 make eval-fold RUN_DIR=runs/train/<exp>/<run> [COMPARE=runs/train/<exp>/<run>]  # score a fetched run on its held-out dev fold (Mac CPU) → metrics.json with the GATE 3 checks (ADR-0014) + eval_cases.csv (never committed)
 make fusion-check [RUNS="runs/train/<exp>/<run> ..."]  # EXPLORATORY, CPU, minutes: do age, PSA and model PSAD add to the lesion map of finished fold runs? Cross-fitted logistic ladder on oof.csv + marksheet age/PSA, paired ΔAUROC with patient bootstrap; rule fixed in docs/EVALUATION.md; default = the two 40-epoch fold 0 runs → fusion_check.json in each run folder (aggregates); refuses fold 4
-make score-runs MM=<exp>/<run> IMG=<exp>/<run>  # after a pair of Modal runs, free: fetch both, eval-fold (each against the other), fusion-check, summaries + curves → scores_<run>.tar.gz in the repo folder (gitignored; aggregates only); repeatable after an interruption
+make score-runs MM=<exp>/<run> IMG=<exp>/<run>  # after a pair of Modal runs, free: fetch both, eval-fold (each against the other), fusion-check, summaries + curves → scores_<mm exp>_<run>.tar.gz in the repo folder (gitignored; aggregates only); repeatable after an interruption
 make gc-build          # optional: build the GC-format container; gc-test runs it locally on fixtures (never submitted)
 make export-dummy      # UNTRAINED random-init ONNX bundle (+ parity check) → $PROSTATEDX_DATA/models/dummy-untrained
 python -m prostatedx.export --checkpoint <ckpt> --calibration <platt.json> --operating-points <op.json> --out <dir>  # trained bundle (after GATE 5)

@@ -176,7 +176,7 @@ fusion-check:  ## exploratory: do age, PSA and model PSAD add to the lesion map 
 	$(RUN) python -m prostatedx.evaluate.fusion_check --run-dir $(addprefix /data/,$(or $(RUNS),$(FUSION_RUNS))) $(ARGS)
 
 # One command after a pair of Modal runs. REFS: finished runs whose fusion_check.json goes in too.
-score-runs:  ## fetch, score (eval-fold + fusion-check) and pack a pair of runs, about an hour, free: MM=<exp>/<run name> IMG=<exp>/<run name> -> scores_<run name>.tar.gz in the repo folder
+score-runs:  ## fetch, score (eval-fold + fusion-check) and pack a pair of runs, about an hour, free: MM=<exp>/<run name> IMG=<exp>/<run name> -> scores_<mm exp>_<run name>.tar.gz in the repo folder
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	@test -n "$(MM)" -a -n "$(IMG)" || (echo "Set MM=<experiment>/<run name> IMG=<experiment>/<run name>" && exit 1)
 	$(RUN) bash scripts/score_runs.sh $(MM) $(IMG) $(if $(REFS),$(REFS),$(patsubst runs/train/%,%,$(FUSION_RUNS)))
