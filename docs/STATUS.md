@@ -97,7 +97,8 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   meets three of four limits and no longer declines late in training; the image-only model still overfits, so
   the gap between them is not a clean measure of the clinical inputs. GATE 3 passed on 31 Dec 2026 with the volume miss accepted by B (gate log).
   The image-first test on fold 0 (ADR-0010 amendment 2) is done (R3): it stopped the overfitting but failed two of its
-  preset checks, so the training change is dropped; the case equation is primary by rule 1. Open: B's choice for folds 1-3, and an ADR for the case score.
+  preset checks, so the training change is dropped. The case equation won rule 1, but because the change was dropped the learned head
+  stays the case score until B accepts a new amendment. Fold 0 is closed for recipe choices. Open: B's choice for folds 1-3, and an ADR for the case score.
 - **WS4 / WS5** — done (GATE 3 passed 31 Dec 2026; provisional on GATE 4 for any test
   number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):
   patient-clustered bootstrap, DeLong, `picai_eval` wrappers (AP, ranking score, lesion

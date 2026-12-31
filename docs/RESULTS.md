@@ -260,8 +260,8 @@ The head had to win in both settings. **The equation is primary.**
 
 | Check | Limit | Value | |
 |---|---|---|---|
-| Lesion AP, multimodal | ≥ 0.34 | 0.347 (0.251-0.478) | pass |
-| Lesion AP, image-only | ≥ 0.34 | 0.324 (0.233-0.443) | **fail** |
+| Lesion AP, multimodal | ≥ 0.34 | 0.347 (0.251-0.478); amendment 1: 0.393 | pass |
+| Lesion AP, image-only | ≥ 0.34 | 0.324 (0.233-0.443); amendment 1: 0.312 | **fail** |
 | Limits of agreement, half-width, multimodal | ≤ 36.7 mL | 31.4 mL | pass |
 | Mean volume, model − report, multimodal | within ±6.7 mL | −4.9 mL | pass |
 | Primary case score, multimodal | ≥ 0.80 | 0.844 | pass |
@@ -271,6 +271,10 @@ The head had to win in both settings. **The equation is primary.**
 **Rule 2 fails, so the training change is dropped** and the amendment 1 recipe stands. The learned head stays its case score until
 B accepts a new amendment.
 
+**The retained recipe is not better on every point.** Its image-only lesion AP (0.312) misses the same limit, so the change did not
+lower image-only detection. Its image-only learned head still overfits (0.728), so the difference between its two learned heads stays
+skewed. The change was dropped by the preset rules, not because it was shown to be harmful.
+
 ### What the test showed
 
 - **The change did stop the overfitting.** The image-only case loss ends at 0.402 in training and 0.435 on held-out
@@ -278,8 +282,10 @@ B accepts a new amendment.
   `$PROSTATEDX_DATA/mlflow/modal/20261231T181139Z_9d71de9_{mm,img}_fold0_detach.db`).
 - **The two learned heads now differ by 0.012** (95 % CI −0.021 to 0.045, DeLong p = 0.47), against 0.113 in amendment 1. This suggests that most
   of the earlier gap came from the image-only head's overfitting, not from PSA and age.
-- **The lesion map ranked patients less well in both runs** than in their amendment 1 counterparts (0.811 against 0.838, 0.795 against
+- **The equation on the lesion map ranked patients less well in both runs** than in their amendment 1 counterparts (0.811 against 0.838, 0.795 against
   0.833). The case loss may have helped the map, or this may be chance.
+- **Fold 0 is closed for recipe choices.** Apart from the overfit image-only head, the main case scores of the two recipes lie
+  too close together for 300 studies and one seed to rank them.
 - **Run-to-run variation is visible.** The two runs of this test train their image networks on the same losses with different seeds, and differ by
   0.023 in lesion AP and 0.016 in the lesion-map equation. Margins of 0.02 on single runs are therefore weak evidence.
 
@@ -287,7 +293,8 @@ B accepts a new amendment.
 
 - Adding clinical numbers to the image equation: +0.032 (0.000 to 0.066) on the image-only run and +0.033 (0.003 to 0.066) on the multimodal
   run. Amendment 1 runs: +0.014 (−0.010 to 0.041) and +0.014 (−0.008 to 0.038). `docs/EVALUATION.md` gives a reading only to
-  the amendment 1 image-only run (*undetermined*), so the word "gain" that the tool prints for one of these runs is not a finding.
+  the amendment 1 image-only run (*undetermined*), so the word "gain" that the tool prints for `mm_fold0_detach` is not a finding (it prints
+  "undetermined" for `img_fold0_detach`). All four are the same 300 patients, and a weaker image equation leaves more room for a gain.
 - Specificity at 90 % sensitivity, biopsy-verified studies and the image-equivocal third are in the `fusion_check.json` files. All their
   intervals for the clinical difference include 0.
 
