@@ -214,4 +214,5 @@ volumes make the model's PSA density higher than one computed from the report vo
    (`docs/QC_REVIEW_RECORD.md`). The effect on lesion detection is unknown.
 5. The reference-standard caveats in `docs/LABELS.md` §1 apply.
 
-**GATE 3:** see the `docs/STATUS.md` gate log.
+**GATE 3:** passed on 31 Dec 2026 with the volume miss accepted by B; the reason is in the
+`docs/STATUS.md` gate log.
