@@ -76,6 +76,16 @@ def test_both_fold0_experiments_use_the_same_recipe() -> None:
     assert mm.trainer.max_epochs == 40 and mm.data.augment.baseline_intensity
 
 
+@pytest.mark.parametrize("fold", [1, 2, 3])
+@pytest.mark.parametrize("arm", ["mm", "img"])
+def test_other_folds_change_only_the_held_out_fold(arm: str, fold: int) -> None:
+    """ADR-0015: folds 1-3 use the frozen fold 0 recipe and seed."""
+    base, new = (compose_config(f"{arm}_fold{k}", []) for k in (0, fold))
+    assert new.data.val_fold == fold
+    new.data.val_fold = 0
+    assert new == base
+
+
 def test_detach_experiments_change_only_the_case_gradient_and_one_seed() -> None:
     """ADR-0010 amendment 2: the same change for both models; image-only gets its own seed."""
     for name, seed in (("mm_fold0", 20261217), ("img_fold0", 20261218)):

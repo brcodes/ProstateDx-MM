@@ -136,6 +136,9 @@ Notes:
 
 ### 2.4 Model (the one model): ProstateDx-MM
 
+> **Changed by ADR-0015 (31 Dec 2026):** the case score comes from logistic equations on the image-only network's lesion map, with and without clinical data. The
+> learned fusion head below is the comparison.
+
 One network with three heads:
 
 ```

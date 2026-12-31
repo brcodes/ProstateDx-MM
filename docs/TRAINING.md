@@ -27,6 +27,7 @@ MLflow: `sqlite:///$DATA/mlflow/mlflow.db`, artifacts in `$DATA/mlflow/artifacts
 | `gpu_timing` | val = 40 studies of fold 0, 1 epoch | Modal L40S | s/step and peak GPU memory for the cost estimate; never cited |
 | `mm_fold0` | val = fold 0 | Modal L40S | recipe run, multimodal |
 | `img_fold0` | val = fold 0 | Modal L40S | recipe run, image-only comparator (`model.clinical=false`) |
+| `mm_fold1`-`3`, `img_fold1`-`3` | val = folds 1, 2, 3 | Modal L40S | same recipe and seed as fold 0, once each (ADR-0015); `make train-folds` |
 
 `data.val_fold=null` trains on all four development folds (final refit, no OOF output).
 
