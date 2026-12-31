@@ -103,8 +103,8 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   sensitivity at FP/case, permutation test), OOF-fixed operating points, calibration, decision
   curves, subgroup / PSA-availability / PI-RADS 3 analyses, biopsies avoided vs the PSAD
   rule, gland Dice / HD95 / Bland–Altman, Prostate158 metrics per ADR-0007, figures; 56
-  known-answer unit tests. `make fusion-nested` (31 Dec 2026, provisional: across-folds case equations, rule in
-  `docs/EVALUATION.md`, not yet run on real data; needs the fold 1-3 runs). Exploratory `make fusion-check` (31 Dec 2026, rule in `docs/EVALUATION.md`,
+  known-answer unit tests. `make fusion-nested` (31 Dec 2026, across-folds case equations of ADR-0015, not yet run on
+  real data; needs the fold 1-3 runs). Exploratory `make fusion-check` (31 Dec 2026, rule in `docs/EVALUATION.md`,
   not yet run on real data): does clinical data add to the lesion map of finished fold runs. Open: WS4 4-fold CV × 3 seeds and ablations (after GATE 3), the
   CV/OOF driver that writes these outputs with provenance, `docs/SAP.md` freezing the
   choices listed in EVALUATION.md, `sap-v1`; WS5 the one-time runs after unlock.

@@ -171,7 +171,7 @@ fusion-check:  ## exploratory: do age, PSA and model PSAD add to the lesion map 
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.evaluate.fusion_check --run-dir $(addprefix /data/,$(or $(RUNS),$(FUSION_RUNS))) $(ARGS)
 
-fusion-nested:  ## across folds, CPU, minutes: case equations fitted on the other folds' out-of-fold rows: RUNS="runs/train/<exp>/<run> ..." (one image-only run per fold) [COMPARE="..." learned heads on the same folds] -> runs/fusion_nested/<stamp>/fusion_nested.json
+fusion-nested:  ## across folds, CPU, minutes: case equations fitted on the other folds' out-of-fold rows: RUNS="runs/train/<exp>/<run> ..." (one image-only run per fold) [COMPARE="..." learned heads on the same folds] -> runs/fusion_nested/<stamp>/metrics.json (ADR-0015)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	@test -n "$(RUNS)" || (echo 'Set RUNS="runs/train/<experiment>/<run name> ..." (one run per fold)' && exit 1)
 	$(RUN) python -m prostatedx.evaluate.fusion_nested --run-dir $(addprefix /data/,$(RUNS)) $(if $(COMPARE),--compare-run-dir $(addprefix /data/,$(COMPARE)),) $(ARGS)
