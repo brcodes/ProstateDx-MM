@@ -61,9 +61,9 @@ before any unlock.
 ## Exploratory fusion check (rule fixed 31 Dec 2026, before its first run on real data)
 
 **Question.** On a finished fold run, do age, PSA and the model's own PSA density improve the ranking
-of patients beyond what the lesion map already gives? Raised by the fold 0 runs (`docs/RESULTS.md`
-R2): the lesion map of the image-only network ranked patients about as well as the multimodal case
-head, so the gap between the two case heads does not measure what clinical data adds.
+of patients beyond what the lesion map already gives? Raised by the fold 0 runs: computed from their `oof.csv`
+(`$DATA/runs/train/{img,mm}_fold0/20261231T035303Z_d1237c1`), the lesion map of the image-only
+network ranked patients about as well as the multimodal case head (AUROC 0.819 to 0.847 against 0.841), so the gap between the two case heads does not measure what clinical data adds.
 
 **Method** (`prostatedx.evaluate.fusion_check`, `make fusion-check`; CPU, no training on images).
 - Image numbers: highest lesion-map value, mean of the top 0.1 % of the map, log(1 + suspicious
@@ -81,15 +81,16 @@ head, so the gap between the two case heads does not measure what clinical data 
   cross-fitted scores fixed, so refitting and retraining variation are not in the interval.
 
 **Primary comparison and reading.** `image_clinical_psad` minus `image` on the image-only 40-epoch
-run `img_fold0/20261231T035303Z_d1237c1` (no clinical value ever reached that network). Lower bound
-above 0: *gain*. Otherwise upper bound below 0.02: *no gain above the margin*. Otherwise:
-*undetermined*. All other rungs, differences and runs are secondary and descriptive.
+run `img_fold0/20261231T035303Z_d1237c1` (no clinical value ever reached that network). Whole
+interval above 0: *gain*. Anything else: *undetermined*. **One fold never reads as "no gain"**: the
+larger equation loses more to fitting inside a fold, which pulls the difference below its true value, and the interval
+leaves refitting out. Only this comparison on this run carries a reading; all other rungs,
+differences and runs are secondary and descriptive.
 
-**Secondary analyses, descriptive only, no reading attached** (rungs `image`,
-`clinical_model_psad`, `image_clinical_psad`):
-- Specificity at 90 % sensitivity, the share of negatives spared a biopsy, with the threshold
+**Secondary analyses, descriptive only, no reading attached:**
+- Specificity at 90 % sensitivity for the primary pair, the share of negatives spared a biopsy, with the threshold
   re-chosen in every bootstrap replicate.
-- Studies whose label rests on histology (`labels.verification`; `histopath_type` is a stratifier
+- AUROCs of `image`, `clinical_model_psad` and `image_clinical_psad` among studies whose label rests on histology (`labels.verification`; `histopath_type` is a stratifier
   here and never an input). Biopsy was itself decided from MRI and PSA, so this group is selected
   on both and does not give an unbiased gain either.
 - The image-equivocal third: the middle third of the cross-fitted `image` score. Defined from the
@@ -103,7 +104,7 @@ probability most where the image is undecided, and one fold (87 positives) is to
 without adding analyst choices. The equivocal third covers the question descriptively.
 
 **What 300 studies can show.** Idealized simulation (binormal scores, image AUROC 0.84, independent
-clinical information, known weights, 29 % prevalence, 3,000 draws; script not kept in the repo): a
+clinical information, known weights, 29 % prevalence, 3,000 draws, seed 0; `python scripts/fusion_power_sim.py` prints these figures): a
 true gain of 0.02 is detected in about 45 % of draws with 300 studies, 89 % with 900 and 96 % with
 1,200; a true gain of 0.04 in about 78 % with 300. Real power is lower, because the equations are
 fitted. With fully independent information the ceiling is about 0.87 (age and PSA at 0.697) to 0.88

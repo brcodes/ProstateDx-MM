@@ -121,14 +121,17 @@ def test_cross_fitting_is_deterministic_and_keeps_patients_together() -> None:
 
 @pytest.mark.parametrize(
     ("lo", "hi", "reading"),
-    [
-        (0.005, 0.05, "gain"),
-        (-0.01, 0.015, "no_gain_above_margin"),
-        (-0.01, 0.04, "undetermined"),
-    ],
+    [(0.005, 0.05, "gain"), (-0.01, 0.015, "undetermined"), (-0.05, -0.01, "undetermined")],
 )
-def test_reading_rule(lo: float, hi: float, reading: str) -> None:
+def test_reading_rule_has_no_no_gain_reading(lo: float, hi: float, reading: str) -> None:
     assert fc.read_delta(lo, hi) == reading
+
+
+def test_only_the_primary_comparison_carries_a_reading() -> None:
+    oof, ms = _case()
+    out = fc.check_run(oof, ms, np.random.default_rng(0), n_boot=20, repeats=1)
+    with_reading = [k for k, v in out["delta_auroc"].items() if "reading" in v]
+    assert with_reading == [out["primary"]]
 
 
 def test_label_mismatch_is_refused() -> None:

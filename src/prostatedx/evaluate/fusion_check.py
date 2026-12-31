@@ -19,10 +19,13 @@ marksheet, on the CPU. Nothing is trained on images and no GPU is used. Fold 4 i
   resamples patients with the cross-fitted scores held fixed, so it leaves out the variation
   from refitting the equations and from retraining the network.
 * Primary comparison: ``image_clinical_psad`` minus ``image``. Reading of its 95 % interval
-  (:func:`read_delta`): lower bound above 0 = ``gain``; else upper bound below
-  :data:`NO_GAIN_MARGIN` = ``no_gain_above_margin``; else ``undetermined``.
-* Secondary, descriptive only, no reading attached (same two rungs plus ``clinical_model_psad``):
-  specificity at 90 % sensitivity (threshold re-chosen in every bootstrap replicate); AUROCs
+  (:func:`read_delta`): lower bound above 0 = ``gain``; anything else = ``undetermined``.
+  One fold never reads as "no gain": the larger equation loses more to fitting inside a fold,
+  which pulls the difference below its true value, and the interval leaves refitting out.
+  Only the primary comparison carries a reading.
+* Secondary, descriptive only, no reading attached (primary pair; the groups
+  also show ``clinical_model_psad``): specificity at 90 % sensitivity (threshold re-chosen in
+  every bootstrap replicate); AUROCs
   among studies whose label rests on histology (``labels.verification``; a stratifier, never
   an input); AUROCs in the image-equivocal third (middle third of the cross-fitted ``image``
   score). Selecting on the image score lowers the image AUROC inside that third by
@@ -77,8 +80,8 @@ VOLUME_FLOOR_ML = 1.0
 N_SPLITS = 5
 REPEATS = 20
 SEED = 20261231
-#: A gain whose whole 95 % interval lies below this is read as "no gain above the margin".
-NO_GAIN_MARGIN = 0.02
+#: The pre-specified primary run (``<experiment>/<run name>``): the image-only 40-epoch network.
+PRIMARY_RUN = "img_fold0/20261231T035303Z_d1237c1"
 CASE_HEAD = "case_head"
 #: Sensitivity at which specificity (biopsies avoided among negatives) is compared.
 TARGET_SENSITIVITY = 0.90
@@ -190,13 +193,13 @@ def cross_fitted_scores(
     return total / repeats
 
 
-def read_delta(lo: float, hi: float, margin: float = NO_GAIN_MARGIN) -> str:
-    """Pre-specified reading of a 95 % interval of an AUROC difference."""
-    if lo > 0:
-        return "gain"
-    if hi < margin:
-        return "no_gain_above_margin"
-    return "undetermined"
+def read_delta(lo: float, hi: float) -> str:
+    """Pre-specified reading of the 95 % interval of the primary AUROC difference.
+
+    ``gain`` if the whole interval is above 0, else ``undetermined``. There is no "no gain"
+    reading on one fold (see the module docstring).
+    """
+    return "gain" if lo > 0 and hi > 0 else "undetermined"
 
 
 def specificity_at_target(y: npt.NDArray[Any], score: npt.NDArray[Any]) -> float:
@@ -270,8 +273,10 @@ def check_run(
     }
     for a, b in COMPARISONS:
         d = paired_bootstrap_delta(y, scores[a], scores[b], groups, auroc, rng, n_boot=n_boot)
-        out["delta_auroc"][f"{b}_minus_{a}"] = {**d.as_dict(), "reading": read_delta(d.lo, d.hi)}
+        out["delta_auroc"][f"{b}_minus_{a}"] = d.as_dict()
     out["primary"] = f"{PRIMARY[1]}_minus_{PRIMARY[0]}"
+    primary = out["delta_auroc"][out["primary"]]
+    primary["reading"] = read_delta(primary["lo"], primary["hi"])
     a, b = PRIMARY
     out["secondary_descriptive"] = {
         "specificity_at_sensitivity": {
@@ -321,11 +326,14 @@ def main(argv: list[str] | None = None) -> None:
         oof = read_oof(run_dir / "oof.csv")
         result = check_run(oof, marksheet, np.random.default_rng(SEED), n_boot=args.n_boot)
         result["exploratory"] = True
+        run_name = f"{run_dir.parent.name}/{run_dir.name}"
+        result["run"] = run_name
+        result["primary_run"] = run_name == PRIMARY_RUN
         result["rule"] = {
             "n_splits": N_SPLITS,
             "repeats": REPEATS,
             "seed": SEED,
-            "no_gain_margin": NO_GAIN_MARGIN,
+            "primary_run": PRIMARY_RUN,
             "ladder": {r.name: list(r.features) for r in LADDER},
         }
         result["provenance"] = {k: prov.get(k) for k in ("git_sha", "git_dirty", "created_utc")}
@@ -334,7 +342,8 @@ def main(argv: list[str] | None = None) -> None:
         log.info(
             "fusion check",
             extra=log_fields(
-                run=f"{run_dir.parent.name}/{run_dir.name}",
+                run=run_name,
+                primary_run=result["primary_run"],
                 n=result["n_studies"],
                 head=round(result["auroc"][CASE_HEAD]["estimate"], 3),
                 **{r.name: round(result["auroc"][r.name]["estimate"], 3) for r in LADDER},
