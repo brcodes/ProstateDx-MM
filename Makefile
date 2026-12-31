@@ -30,7 +30,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check score-runs modal-upload-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check score-runs score-folds modal-upload-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -180,6 +180,10 @@ score-runs:  ## fetch, score (eval-fold + fusion-check) and pack a pair of runs,
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	@test -n "$(MM)" -a -n "$(IMG)" || (echo "Set MM=<experiment>/<run name> IMG=<experiment>/<run name>" && exit 1)
 	$(RUN) bash scripts/score_runs.sh $(MM) $(IMG) $(if $(REFS),$(REFS),$(patsubst runs/train/%,%,$(FUSION_RUNS)))
+
+score-folds:  ## fetch, score and pack the six fold 1-3 runs of ADR-0015, about 3 hours, free; run names come from make train-folds -> scores_folds123.tar.gz in the repo folder
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) bash scripts/score_folds.sh
 
 modal-upload-dry:  ## count and size of what modal-upload-data would send; uploads nothing
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

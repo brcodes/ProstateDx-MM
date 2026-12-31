@@ -28,9 +28,12 @@ case $2 in
   *.fold) b=${6%/*}
     echo "{\\"a\\": \\"${b##*/}/${6##*/}\\", \\"git_sha\\": \\"$SHA\\", \\"n_boot\\": 2000}" \\
       > "$4/metrics.json" ;;
+  *.fusion_nested) out=${*: -1}/fusion_nested/n1
+    mkdir -p "$out"; echo '{}' > "$out/metrics.json" ;;
   *.publish) [ -z "${REFUSE:-}" ] || exit 1
     [ "${6:-}" != --dry-run ] || exit 0
-    mkdir -p "$5/$(basename "$3")"; cp "$3/metrics.json" "$5/$(basename "$3")/" ;;
+    d=$5/$(basename "$(dirname "$3")")/$(basename "$3")
+    mkdir -p "$d"; cp "$3/metrics.json" "$d/" ;;
 esac
 """
 
@@ -133,3 +136,55 @@ def test_blockers_are_found_before_any_work(env: dict[str, str]) -> None:
 def test_a_run_that_cannot_be_published_stops_before_scoring(env: dict[str, str]) -> None:
     assert _run({**env, "REFUSE": "1"}, MM, IMG).returncode != 0
     assert "evaluate" not in Path(env["LOG"]).read_text()
+
+
+FOLDS = Path(__file__).parents[2] / "scripts" / "score_folds.sh"
+
+
+@pytest.fixture
+def folds_env(tmp_path: Path, env: dict[str, str]) -> dict[str, str]:
+    """Launch logs of six runs, the fold 0 pair and a repo copy that has the scoring module."""
+    logs = tmp_path / "data/launches/adr0015"
+    logs.mkdir(parents=True)
+    for arm in ("mm", "img"):
+        for k in (1, 2, 3):
+            (logs / f"{arm}_fold{k}.log").write_text(
+                f"building\nlaunching run r{k} (volume path x)\n"
+            )
+        run = tmp_path / f"data/runs/train/{arm}_fold0/20261231T035303Z_d1237c1"
+        run.mkdir(parents=True)
+        (run / "oof.csv").write_text("k")
+    module = tmp_path / "repo/src/prostatedx/evaluate/fusion_nested.py"
+    module.parent.mkdir(parents=True)
+    module.touch()
+    return env
+
+
+def _folds(env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(FOLDS)], env=env, cwd=cwd, capture_output=True, text=True)
+
+
+def test_score_folds_packs_all_folds_and_the_comparison(
+    tmp_path: Path, folds_env: dict[str, str]
+) -> None:
+    done = _folds(folds_env, tmp_path / "repo")
+    assert done.returncode == 0, done.stderr
+    calls = Path(folds_env["LOG"]).read_text().splitlines()
+    nested = next(c for c in calls if "fusion_nested " in c)
+    main, compare = nested.split("--compare-run-dir")
+    assert [main.count(f"/img_fold{k}/") for k in range(4)] == [1] * 4 and "/mm_" not in main
+    assert [compare.count(f"/mm_fold{k}/") for k in range(4)] == [1] * 4 and "/img_" not in compare
+    with tarfile.open(tmp_path / "scores_folds123.tar.gz") as tar:
+        names = [Path(m.name).name for m in tar if m.isfile()]
+    assert sum(n.endswith(".db") for n in names) == 6
+    assert names.count("metrics.json") == 7 and "oof.csv" not in names
+    assert (tmp_path / "data/runs/fusion_nested/n1/metrics.json").exists()
+    assert not list((tmp_path / "data/runs/train").glob(".folds.*"))
+
+
+def test_score_folds_names_what_is_missing(tmp_path: Path, folds_env: dict[str, str]) -> None:
+    assert "git pull first" in _folds(folds_env, tmp_path).stderr
+    (tmp_path / "data/launches/adr0015/img_fold2.log").write_text("no login")
+    done = _folds(folds_env, tmp_path / "repo")
+    assert done.returncode == 1 and "No launch of img_fold2" in done.stderr
+    assert not Path(folds_env["LOG"]).exists()

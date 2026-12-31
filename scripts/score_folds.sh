@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Fetch, score and pack the six fold 1-3 runs of ADR-0015 (`make score-folds`). Free (CPU only).
+# The run names come from the logs that `make train-folds` left behind. Finished steps are skipped,
+# so the same command can be repeated after an interruption. Aggregates only in the bundle.
+set -euo pipefail
+
+data=${PROSTATEDX_DATA:?}
+runs=$data/runs/train
+logs=$data/launches/adr0015
+out=${SCORE_OUT:-$PWD}/scores_folds123.tar.gz
+fold0=20261231T035303Z_d1237c1  # the fold 0 pair that ADR-0015 names
+stop() { echo "$1" >&2; exit 1; }
+
+[ -f src/prostatedx/evaluate/fusion_nested.py ] || stop "The across-folds scoring (make fusion-nested) is not in this copy of the repo: merge its pull request and git pull first."
+[ -z "$(git status --porcelain --untracked-files=no)" ] || stop "Uncommitted changes in the repo: commit or undo them first (git status)."
+main=("$runs/img_fold0/$fold0") compare=("$runs/mm_fold0/$fold0")
+for d in "${main[@]}" "${compare[@]}"; do [ -f "$d/oof.csv" ] || stop "Missing $d/oof.csv"; done
+
+run_of() {  # <experiment> -> <experiment>/<run name>, from its launch log
+  local name
+  name=$(sed -n 's/^launching run \([A-Za-z0-9_]*\).*/\1/p' "$logs/$1.log" 2>/dev/null | tail -n 1)
+  [ -n "$name" ] || return 1
+  echo "$1/$name"
+}
+mm=() img=()
+for k in 1 2 3; do
+  mm+=("$(run_of "mm_fold$k")") || stop "No launch of mm_fold$k in $logs: run make train-folds first."
+  img+=("$(run_of "img_fold$k")") || stop "No launch of img_fold$k in $logs: run make train-folds first."
+done
+
+work=$(mktemp -d "$runs/.folds.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+bundle=$work/bundle
+mkdir -p "$bundle"
+for i in 0 1 2; do
+  echo "Fold $((i + 1)) of 3: ${mm[$i]} and ${img[$i]}"
+  SCORE_OUT=$work bash "$(dirname "$0")/score_runs.sh" "${mm[$i]}" "${img[$i]}"
+  tar xzf "$work/scores_${mm[$i]%/*}_${mm[$i]#*/}.tar.gz" -C "$bundle"
+  main+=("$runs/${img[$i]}") compare+=("$runs/${mm[$i]}")
+done
+
+python -m prostatedx.evaluate.fusion_nested --run-dir "${main[@]}" --compare-run-dir "${compare[@]}" --out "$work/nested"
+nested=("$work"/nested/fusion_nested/*/)
+mkdir -p "$data/runs/fusion_nested"
+cp -R "${nested[0]%/}" "$data/runs/fusion_nested/"
+python -m prostatedx.publish "$data/runs/fusion_nested/$(basename "${nested[0]}")" --results-root "$bundle/results"
+tar czf "$out" -C "$bundle" .
+echo "Scored and packed: $(basename "$out") in the repo folder."
