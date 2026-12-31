@@ -77,7 +77,7 @@ class ModelConfig:
         detach_lesion_summary: same for the lesion-map summary and the lesion head.
         detach_image_features: same for the pooled bottleneck features and the encoder. The case
             head then reads features trained by the segmentation losses only (ADR-0010
-            amendment 2, proposed).
+            amendment 2).
         dropout: dropout in the fusion MLP.
     """
 

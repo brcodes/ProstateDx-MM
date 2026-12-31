@@ -1,6 +1,9 @@
 # @package _global_
 # img_fold0 (image-only) with the case loss kept out of the image encoder (ADR-0010 amendment 2).
+# Its own seed: both image networks learn from the same losses, so the lesion AP gap to
+# mm_fold0_detach shows run-to-run variation.
 defaults:
   - img_fold0
+seed: 20261218
 model:
   detach_image_features: true

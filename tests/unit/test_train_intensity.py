@@ -76,10 +76,12 @@ def test_both_fold0_experiments_use_the_same_recipe() -> None:
     assert mm.trainer.max_epochs == 40 and mm.data.augment.baseline_intensity
 
 
-def test_detach_experiments_change_only_the_case_gradient() -> None:
-    """ADR-0010 amendment 2: one change, the same for both models."""
-    for name in ("mm_fold0", "img_fold0"):
+def test_detach_experiments_change_only_the_case_gradient_and_one_seed() -> None:
+    """ADR-0010 amendment 2: the same change for both models; image-only gets its own seed."""
+    for name, seed in (("mm_fold0", 20261217), ("img_fold0", 20261218)):
         base, new = compose_config(name, []), compose_config(f"{name}_detach", [])
         assert not base.model.detach_image_features and new.model.detach_image_features
+        assert new.seed == seed
         new.model.detach_image_features = False
+        new.seed = base.seed
         assert new == base
