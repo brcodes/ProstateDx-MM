@@ -61,7 +61,9 @@ the GATE 3 limits (ADR-0014).
 `make modal-upload-dry` prints the number and size of the files first and uploads nothing.
 Modal builds the **last** stage of `docker/Dockerfile` (it has no `target` option), so `dev` must
 stay last. Jobs reserve 8 CPU cores and 24 GiB (billed on top of the GPU, in the estimate) and run
-detached: they continue if the Mac disconnects.
+detached and spawned, so they should continue if the Mac disconnects. Both parts are needed: Modal cancels a waiting `.remote()` call
+within two minutes after its caller disappears, even in a detached app ([docs](https://modal.com/docs/guide/function-invocation-methods)). That ended the
+first launch of folds 1-3 on 31 Dec 2026. `make train-folds` now tests it on a small CPU container before it starts anything paid.
 
 **Preemption.** Modal can stop any GPU job and restart it with the same input. The launcher fixes
 `run_name`, so the restart continues from `checkpoints/last.ckpt` (written every

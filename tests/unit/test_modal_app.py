@@ -96,3 +96,29 @@ def test_live_mlflow_db_backup_is_readable(tmp_path: Path) -> None:
     mod._backup_db(src, dest)  # while the writer is still open
     con.close()
     assert sqlite3.connect(dest).execute("select x from t").fetchall() == [(7,)]
+
+
+def test_a_paid_job_is_spawned_so_a_lost_client_cannot_cancel_it(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Modal cancels a ``.remote()`` call within two minutes after its client disappears."""
+    from prostatedx.utils import provenance
+
+    class Call:
+        object_id = "fc-1"
+
+        def get(self) -> dict[str, str]:
+            return {"wall_seconds": "3600"}
+
+    class Fn:  # no ``remote``: using it would fail here
+        def spawn(self, *args: object) -> Call:
+            return Call()
+
+    mod = _load()
+    monkeypatch.setattr(mod.train_remote, "with_options", lambda **_: Fn())
+    monkeypatch.setattr(provenance, "require_clean_tree", lambda _: None)
+    mod.train.info.raw_f(experiment="mm_fold1", dry_run=False, confirm_cost=True)
+    out = capsys.readouterr().out
+    assert (
+        out.index("launching run") < out.index("function call fc-1") < out.index("done in 1.00 h")
+    )

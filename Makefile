@@ -30,7 +30,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check score-runs modal-upload-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check fusion-nested score-runs score-folds modal-upload-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -154,7 +154,7 @@ modal-train-dry:  ## dry-run cost estimate for a Modal training job: EXP=mm_fold
 modal-train:  ## PAID GPU job on Modal, only after B approved the dry-run estimate: EXP=mm_fold0 (ARGS="--confirm-cost" above 1 GPU-h or $$5); keeps running if this Mac disconnects
 	$(RUN) modal run --detach infra/modal_app.py::train --experiment=$(EXP) --no-dry-run $(ARGS)
 
-train-folds:  ## PAID: the six fold 1-3 runs of ADR-0015, side by side, once each; prints the estimate only, unless ARGS="--confirm-cost" (after B approved it)
+train-folds:  ## PAID: the six fold 1-3 runs of ADR-0015, side by side, once each, after a survival test that costs under a cent; prints the estimate only, unless ARGS="--confirm-cost" (after B approved it)
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) bash scripts/train_folds.sh $(ARGS)
 
@@ -175,11 +175,20 @@ fusion-check:  ## exploratory: do age, PSA and model PSAD add to the lesion map 
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) python -m prostatedx.evaluate.fusion_check --run-dir $(addprefix /data/,$(or $(RUNS),$(FUSION_RUNS))) $(ARGS)
 
+fusion-nested:  ## across folds, CPU, minutes: case equations fitted on the other folds' out-of-fold rows: RUNS="runs/train/<exp>/<run> ..." (one image-only run per fold) [COMPARE="..." learned heads on the same folds] -> runs/fusion_nested/<stamp>/metrics.json (ADR-0015)
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	@test -n "$(RUNS)" || (echo 'Set RUNS="runs/train/<experiment>/<run name> ..." (one run per fold)' && exit 1)
+	$(RUN) python -m prostatedx.evaluate.fusion_nested --run-dir $(addprefix /data/,$(RUNS)) $(if $(COMPARE),--compare-run-dir $(addprefix /data/,$(COMPARE)),) $(ARGS)
+
 # One command after a pair of Modal runs. REFS: finished runs whose fusion_check.json goes in too.
 score-runs:  ## fetch, score (eval-fold + fusion-check) and pack a pair of runs, about an hour, free: MM=<exp>/<run name> IMG=<exp>/<run name> -> scores_<mm exp>_<run name>.tar.gz in the repo folder
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	@test -n "$(MM)" -a -n "$(IMG)" || (echo "Set MM=<experiment>/<run name> IMG=<experiment>/<run name>" && exit 1)
 	$(RUN) bash scripts/score_runs.sh $(MM) $(IMG) $(if $(REFS),$(REFS),$(patsubst runs/train/%,%,$(FUSION_RUNS)))
+
+score-folds:  ## fetch, score and pack the six fold 1-3 runs of ADR-0015, about 3 hours, free; run names come from make train-folds (an approved repeat: ARGS="mm_fold2=<run name>") -> scores_folds123.tar.gz in the repo folder
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(RUN) bash scripts/score_folds.sh $(ARGS)
 
 modal-upload-dry:  ## count and size of what modal-upload-data would send; uploads nothing
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)

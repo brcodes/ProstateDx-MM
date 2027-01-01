@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -28,9 +29,17 @@ case $2 in
   *.fold) b=${6%/*}
     echo "{\\"a\\": \\"${b##*/}/${6##*/}\\", \\"git_sha\\": \\"$SHA\\", \\"n_boot\\": 2000}" \\
       > "$4/metrics.json" ;;
-  *.publish) [ -z "${REFUSE:-}" ] || exit 1
+  *.fusion_nested) out=${*: -1}/fusion_nested/n1_${SHA:0:7}
+    mkdir -p "$out"
+    for a in "$@"; do
+      case $a in */runs/train/*) echo "\\"${a##*/runs/train/}\\"" ;; esac
+    done > "$out/metrics.json"
+    echo '{"n_boot": 2000}' > "$out/provenance.json" ;;
+  *.publish) case "${REFUSE_NESTED:-}$3" in 1*fusion_nested*) exit 1 ;; esac
+    [ -z "${REFUSE:-}" ] || exit 1
     [ "${6:-}" != --dry-run ] || exit 0
-    mkdir -p "$5/$(basename "$3")"; cp "$3/metrics.json" "$5/$(basename "$3")/" ;;
+    d=$5/$(basename "$(dirname "$3")")/$(basename "$3")
+    mkdir -p "$d"; cp "$3/metrics.json" "$d/" ;;
 esac
 """
 
@@ -133,3 +142,97 @@ def test_blockers_are_found_before_any_work(env: dict[str, str]) -> None:
 def test_a_run_that_cannot_be_published_stops_before_scoring(env: dict[str, str]) -> None:
     assert _run({**env, "REFUSE": "1"}, MM, IMG).returncode != 0
     assert "evaluate" not in Path(env["LOG"]).read_text()
+
+
+FOLDS = Path(__file__).parents[2] / "scripts" / "score_folds.sh"
+
+
+@pytest.fixture
+def folds_env(tmp_path: Path, env: dict[str, str]) -> dict[str, str]:
+    """Launch logs of six runs, the fold 0 pair and a repo copy that has the scoring module."""
+    logs = tmp_path / "data/launches/adr0015-attempt2"
+    logs.mkdir(parents=True)
+    for arm in ("mm", "img"):
+        for k in (1, 2, 3):
+            (logs / f"{arm}_fold{k}.log").write_text(
+                f"building\nlaunching run r{k} (volume path x)\n"
+            )
+        run = tmp_path / f"data/runs/train/{arm}_fold0/20261231T035303Z_d1237c1"
+        run.mkdir(parents=True)
+        (run / "oof.csv").write_text("k")
+    module = tmp_path / "repo/src/prostatedx/evaluate/fusion_nested.py"
+    module.parent.mkdir(parents=True)
+    module.touch()
+    return env
+
+
+def _folds(env: dict[str, str], cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(FOLDS), *args], env=env, cwd=cwd, capture_output=True, text=True
+    )
+
+
+def test_score_folds_packs_all_folds_and_the_comparison(
+    tmp_path: Path, folds_env: dict[str, str]
+) -> None:
+    done = _folds(folds_env, tmp_path / "repo")
+    assert done.returncode == 0, done.stderr
+    calls = Path(folds_env["LOG"]).read_text().splitlines()
+    nested = next(c for c in calls if "fusion_nested " in c)
+    main, compare = nested.split("--compare-run-dir")
+    assert [main.count(f"/img_fold{k}/") for k in range(4)] == [1] * 4 and "/mm_" not in main
+    assert [compare.count(f"/mm_fold{k}/") for k in range(4)] == [1] * 4 and "/img_" not in compare
+    with tarfile.open(tmp_path / "scores_folds123.tar.gz") as tar:
+        names = [Path(m.name).name for m in tar if m.isfile()]
+    assert sum(n.endswith(".db") for n in names) == 6
+    assert names.count("metrics.json") == 7 and "oof.csv" not in names
+    assert (tmp_path / "data/runs/fusion_nested/n1_aaaaaaa/metrics.json").exists()
+    assert not list((tmp_path / "data/runs/train").glob(".folds.*"))
+
+
+def test_score_folds_names_what_is_missing(tmp_path: Path, folds_env: dict[str, str]) -> None:
+    assert "git pull first" in _folds(folds_env, tmp_path).stderr
+    (tmp_path / "data/launches/adr0015-attempt2/img_fold2.log").write_text("no login")
+    done = _folds(folds_env, tmp_path / "repo")
+    assert done.returncode == 1 and "No launch of img_fold2" in done.stderr
+    assert not Path(folds_env["LOG"]).exists()
+
+
+def test_score_folds_checks_every_run_before_scoring_any(
+    tmp_path: Path, folds_env: dict[str, str]
+) -> None:
+    bad = tmp_path / "data/runs/train/img_fold3/r3"  # half copied: no timing.json, no checkpoint
+    bad.mkdir(parents=True)
+    done = _folds(folds_env, tmp_path / "repo")
+    assert done.returncode == 1 and "incomplete copy" in done.stderr
+    assert "evaluate" not in Path(folds_env["LOG"]).read_text()
+
+
+def test_score_folds_repeats_nothing_and_takes_a_named_repeat(
+    tmp_path: Path, folds_env: dict[str, str]
+) -> None:
+    repo, log = tmp_path / "repo", Path(folds_env["LOG"])
+    assert _folds(folds_env, repo).returncode == 0
+    log.write_text("")
+    assert _folds(folds_env, repo).returncode == 0
+    assert "fusion_nested " not in log.read_text() and "evaluate.fold " not in log.read_text()
+    trial = tmp_path / "data/runs/fusion_nested/n1_aaaaaaa/provenance.json"
+    trial.write_text('{"n_boot": 50}')  # a quick check must not pass for the official result
+    (trial.parent).rename(trial.parent.with_name("n0_aaaaaaa"))
+    assert _folds(folds_env, repo).returncode == 0
+    assert "fusion_nested " in log.read_text()
+    log.write_text("")
+    shutil.rmtree(tmp_path / "data/runs/fusion_nested")
+    done = _folds(folds_env, repo, "mm_fold2=r9")
+    assert done.returncode == 0, done.stderr
+    nested = next(c for c in log.read_text().splitlines() if "fusion_nested " in c)
+    assert "/mm_fold2/r9" in nested and "/mm_fold2/r2" not in nested
+    assert _folds(folds_env, repo, "mm_fold4=r1").returncode == 1
+
+
+def test_score_folds_does_not_keep_a_refused_comparison(
+    tmp_path: Path, folds_env: dict[str, str]
+) -> None:
+    done = _folds({**folds_env, "REFUSE_NESTED": "1"}, tmp_path / "repo")
+    assert done.returncode != 0
+    assert not (tmp_path / "data/runs/fusion_nested").exists()

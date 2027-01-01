@@ -12,3 +12,4 @@ Hard budget **$500**; alert at **$350** (CLAUDE.md rule 11). Log every paid run 
 | 2026-12-31 | train img_fold0 @ d1237c1 | L40S | 0.64 h | ~1.64 (list rates; dashboard figure to confirm) | img_fold0/20261231T035303Z_d1237c1 | ~12.22 |
 | 2026-12-31 | train mm_fold0_detach @ 9d71de9 | L40S | 0.65 h | ~1.66 (list rates; dashboard figure to confirm) | mm_fold0_detach/20261231T181139Z_9d71de9 | ~13.88 |
 | 2026-12-31 | train img_fold0_detach @ 9d71de9 | L40S | 0.64 h | ~1.64 (list rates; dashboard figure to confirm) | img_fold0_detach/20261231T181139Z_9d71de9 | ~15.52 |
+| 2026-12-31 | train mm_fold1-3 and img_fold1-3, first attempt, cancelled by Modal after the launching Mac lost contact (ADR-0015) | 6 × L40S | ~0.27 h each | ~4.10 (from start and cancel times at list rates; dashboard figure to confirm) | no result | ~19.62 |
