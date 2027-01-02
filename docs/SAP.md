@@ -42,11 +42,13 @@ D4, D6, D9 and D10 change PROJECT_PLAN §2.6 and §6 and need an ADR once decide
 
 - **Unlock:** environment flag plus tag `sap-v1` (`utils.test_lock`). Both sets are scored in one session with the same frozen code, and the
   results of one do not change anything about the other.
-- **Exclusions, fold 4:** the preprocessing QC rule of ADR-0011 as already applied in the v1.2.0 run, which measures DWI coverage inside the supplied gland
-  mask. All 296 studies passed (`docs/STATUS.md`), so all 296 are analysed. The service has no such mask and measures coverage over a central box,
-  so it might refuse other studies. Those are counted, and a sensitivity analysis treats each as a positive call.
-- **Exclusions, Prostate158:** the same rule with the service's central box. A failing study is listed with its reason. For the case-level analysis, a
-  sensitivity analysis counts it as a positive call, so excluding it cannot flatter the model.
+- **Who is scored, fold 4:** the governing QC is the ADR-0011 rule as already applied in the v1.2.0 run, which measures DWI coverage inside the supplied gland mask. All
+  296 studies passed (`docs/STATUS.md`), so all 296 are scored and every AUROC uses all 296. The service has no such mask and measures coverage over
+  a central box, so it might refuse some of them. In the evaluation that check only sets a flag and does not stop the scoring. The number flagged is reported.
+- **Who is scored, Prostate158:** the governing QC is the service's rule (central box). AUROC, AP and the gland measures use the studies that pass; the number refused is
+  listed with reasons.
+- **What refusals would do.** *Referral policy:* sensitivity, specificity and biopsies avoided are repeated with every refused or flagged study sent to biopsy. This
+  describes a way of working; it is not a lower bound. *Bound, Prostate158 case level only:* AUROC with the refused studies ranked in the worst possible way.
 - Tier 1 mask flags (ADR-0013) may be computed on fold 4 after the unlock and are descriptive. They exclude nothing.
 
 ## 4. Scores
@@ -54,8 +56,9 @@ D4, D6, D9 and D10 change PROJECT_PLAN §2.6 and §6 and need an ADR once decide
 **Networks.** The image-only network of ADR-0015 (40 epochs, frozen), one per development fold and seed. None has seen a locked study.
 
 **Case scores.** The two logistic equations of ADR-0015, `image` and `image_clinical_psad`, fitted once on the out-of-fold rows of folds 0-3.
-Each network's numbers go through the equation and the log-odds are averaged. With several seeds, the numbers of each study are averaged over seeds before
-the equations are fitted. Because the equations are linear, averaging their inputs or their log-odds gives the same result.
+Each network's numbers go through the equation and the log-odds are averaged. With several seeds, each network's numbers are first put in the form the equation uses
+(logarithms of volumes and PSA density, `fusion_check.build_features`) and only then averaged over seeds, before the equations are fitted. Raw volumes are never averaged. On this form the
+equations are linear, so averaging their inputs or their log-odds gives the same result.
 
 **One crop for all networks.** The gland is found as in the service (centre crop, predict, re-centre, at most three predictions), using the mean
 gland map of all networks at each step. All networks then see the same crop, so their maps share one grid.
@@ -118,7 +121,7 @@ given beside each difference as a check and decides nothing.
 8. **Subgroups,** AUROC and multimodal minus MRI-only: centre, age (< 60, 60-69, ≥ 70), PSA (< 4, 4 to < 10, 10 to < 20, ≥ 20 ng/mL), model gland volume (< 40, 40 to < 80,
    ≥ 80 mL), PSA present or missing, PI-RADS 3. Groups with fewer than 5 positives or 5 negatives get counts only. PI-RADS only forms groups and is never a competitor.
 9. **Gland:** Dice and HD95 against the AI-made masks (not verified by a radiologist) and volume against the report (Bland-Altman).
-10. **Sensitivity analyses:** crop from the supplied masks instead of D6; imputed PSA instead of D7; excluded studies counted as positive calls.
+10. **Sensitivity analyses:** crop from the supplied masks instead of D6; imputed PSA instead of D7; the referral policy of section 3.
 
 No correction for the number of secondary analyses. They are described, not tested.
 
