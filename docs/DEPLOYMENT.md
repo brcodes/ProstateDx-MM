@@ -171,7 +171,8 @@ One-time: add to `.env` `PROSTATEDX_API_TOKEN` and `ORTHANC_PASSWORD` (e.g.
 make export-dummy     # dev image: untrained full-size bundle -> $PROSTATEDX_DATA/models/dummy-untrained
                       # (re-run after any PREPROCESS_VERSION bump: the service refuses a bundle made
                       #  with another preprocessing version, e.g. 1.1.0 bundles under 1.2.0)
-make serve            # builds the serve image; starts orthanc + api; waits until healthy
+make serve            # builds the serve image; checks the bundle from inside a container (the Mac
+                      # Terminal may not read the data drive); starts orthanc + api; waits until healthy
 make demo             # 1 ProstateX study -> Orthanc -> /v1/predict/dicomweb -> SEG + SR back
 make demo ARGS="--limit 3"
 make serve-logs
