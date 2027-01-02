@@ -168,6 +168,8 @@ fold 0 was known. Its one official run is `docs/RESULTS.md` R4 (1 Jan 2027).
 
 ## Choices the SAP must freeze (current defaults are proposals)
 
+The draft plan is `docs/SAP.md` (2 Jan 2027, not approved, not frozen). Where the two differ, the plan goes first.
+
 | Choice | Proposed default | Where |
 |---|---|---|
 | Bootstrap replicates / CI | 2,000, percentile 95% | `bootstrap.N_BOOT_DEFAULT` |
@@ -182,7 +184,7 @@ fold 0 was known. Its one official run is `docs/RESULTS.md` R4 (1 Jan 2027).
 | PSAD-rule comparison threshold | model threshold matched to the rule's OOF sensitivity, plus the 90% / 95% points | `clinical_utility.threshold_matching_rule` |
 | HD95 definition | max of the two directed 95th-percentile surface distances (MONAI's) | `gland.hd95` |
 | Gland volume agreement scale | difference (mL) primary; log-ratio secondary | `gland.bland_altman` |
-| Case score for the ranking score | case-head probability | `detection.evaluate_detection` |
+| Case score for the ranking score | case-head probability in code; the draft SAP proposes the multimodal equation score (ADR-0015) | `detection.evaluate_detection` |
 | Non-inferiority margin, multimodal vs image-only case score (ΔAUROC) | 0.02 (suggestion; B decides) | not in code; `fusion_nested` reports the interval |
 
 ## Tests
