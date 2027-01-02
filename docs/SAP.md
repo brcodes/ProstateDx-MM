@@ -4,8 +4,9 @@
 > `sap-v1`. The locked data (PI-CAI fold 4, Prostate158) stay closed until then. Everything marked **Proposed** is a recommendation.
 > Research use only.
 
-Written 2 Jan 2027, after the development results R1 to R4 were known and before any locked image, label beyond the published fold counts, or
-score was seen. The proposals are therefore informed by development data, and only by development data.
+Written 2 Jan 2027, after the development results R1 to R4 were known and before any model score on locked data existed. Two things about fold 4 were
+already known: its counts (`docs/LABELS.md` §4), and its share in the single-variable figures that PROJECT_PLAN §1.2 gives for all 1,500 PI-CAI studies
+(AUROC of PSA density, PSA, age and volume for csPCa). Those figures were made before the fold was locked in code and cannot be undone. The proposals below rest on the development results.
 
 ## 1. Choices for B
 
@@ -21,7 +22,9 @@ score was seen. The proposals are therefore informed by development data, and on
 | D8 | Prostate158 high-b image | Its b = 1000 image goes into the high-b channel, with the mismatch stated | Leave the channel out: the network was never trained without it |
 | D9 | Model that is released | The one that was tested | Refit on all 1,500 studies as in PROJECT_PLAN §6: more data, but the released weights would have no internal test result |
 
-D4, D6 and D9 change PROJECT_PLAN §2.6 and §6 and need an ADR once decided.
+| D10 | The `picai_eval` permutation test of PROJECT_PLAN §2.6 | Drop it: it compares separately trained methods, and both main scores here come from the same networks | Keep it for the multimodal against the image-only network: needs D5 with both networks (16 runs) |
+
+D4, D6, D9 and D10 change PROJECT_PLAN §2.6 and §6 and need an ADR once decided.
 
 ## 2. Questions
 
@@ -40,8 +43,11 @@ D4, D6 and D9 change PROJECT_PLAN §2.6 and §6 and need an ADR once decided.
 
 - **Unlock:** environment flag plus tag `sap-v1` (`utils.test_lock`). Both sets are scored in one session with the same frozen code, and the
   results of one do not change anything about the other.
-- **Exclusions:** only the preprocessing QC rule of ADR-0011. All 296 fold 4 studies passed it in the v1.2.0 run (`docs/STATUS.md`). A
-  study that fails is listed with its reason. A sensitivity analysis counts it as a positive call, so excluding a study cannot flatter the model.
+- **Exclusions, fold 4:** the preprocessing QC rule of ADR-0011 as already applied in the v1.2.0 run, which measures DWI coverage inside the supplied gland
+  mask. All 296 studies passed (`docs/STATUS.md`), so all 296 are analysed. The service has no such mask and measures coverage over a central box,
+  so it might refuse other studies. Those are counted, and a sensitivity analysis treats each as a positive call.
+- **Exclusions, Prostate158:** the same rule with the service's central box. A failing study is listed with its reason. For the case-level analysis, a
+  sensitivity analysis counts it as a positive call, so excluding it cannot flatter the model.
 - Tier 1 mask flags (ADR-0013) may be computed on fold 4 after the unlock and are descriptive. They exclude nothing.
 
 ## 4. Scores
@@ -52,11 +58,16 @@ D4, D6 and D9 change PROJECT_PLAN §2.6 and §6 and need an ADR once decided.
 Each network's numbers go through the equation and the log-odds are averaged. With several seeds, the numbers of each study are averaged over seeds before
 the equations are fitted. Because the equations are linear, averaging their inputs or their log-odds gives the same result.
 
-**Lesion map.** The mean of the networks' probability maps, then lesion extraction with `threshold="dynamic"`. Gland volume for reporting: from the mean gland
+**One crop for all networks.** The gland is found as in the service (centre crop, predict, re-centre, at most three predictions), using the mean
+gland map of all networks at each step. All networks then see the same crop, so their maps share one grid.
+
+**Lesion map.** The mean of the networks' probability maps on that crop, then lesion extraction with `threshold="dynamic"`. Gland volume for reporting: from the mean gland
 map. The volume inside the equation stays the per-network value, as in fitting.
 
 **Calibration.** Platt scaling fitted on the nested out-of-fold log-odds of folds 0-3. Averaging networks can make scores less extreme than the
-out-of-fold scores they were calibrated on; the calibration slope on fold 4 will show this, and nothing is refitted.
+out-of-fold scores they were calibrated on. This affects the calibration **and the cut-offs**: the sensitivity reached with a "90 %" cut-off can differ from 90 % for this
+reason alone. With several seeds, part of the shift can be measured on development data before the tag (one seed against the average of three). The averaging over
+folds cannot be checked there, because each development study is unseen by only one fold's networks. Nothing is refitted after the unlock.
 
 **Comparators**, fitted on folds 0-3:
 
@@ -95,7 +106,7 @@ given beside each difference as a check and decides nothing.
    | Multimodal | to be filled from a logged development run before the tag | to be filled |
    | MRI-only | to be filled | to be filled |
 
-   The sensitivity reached on fold 4 is whatever it turns out to be.
+   The sensitivity reached on fold 4 is whatever it turns out to be, also because of the averaging (section 4).
 2. **MRI-only score** AUROC; multimodal minus the report-based clinical model; multimodal minus the learned head.
 3. **AUPRC**, next to the share of positives.
 4. **Lesions:** AP, sensitivity at 0.25, 0.5 and 1 false positives per study, overlap IoU ≥ 0.10, and the ranking score (AUROC + AP) / 2 with the multimodal score as
@@ -128,7 +139,8 @@ State with every result: one centre, two Siemens 3T scanners, b = 1000, images c
 
 - **Once.** One run per locked set, from the tagged commit, all results published (`make publish-results`), good or bad.
 - **A crash before any result is visible** may be rerun with the same code and is logged. If a fault is found after results are seen, both the original and the
-  corrected results are published, with the reason.
+  corrected results are published, with the reason. The publisher (`prostatedx.publish`) and hard rule 3 allow one published run per locked set today, so this needs B's
+  agreement and a code change before the tag (section 11). The original record is never replaced.
 - **After the unlock** no network, equation, threshold, calibration or rule changes. Anything not in this plan is labelled **post hoc**.
 - No fold 4 image appears in public figures, except two per outcome group (true and false positives and negatives) at the main cut-off, picked as the studies with the
   median score of their group. No Prostate158 image is ever shown.
@@ -163,14 +175,16 @@ last, and why the development result (R4) stays the main evidence for the size o
 3. The clinical gain can only be tested on fold 4, because Prostate158 has no PSA.
 4. The margin was proposed after the development gain was known.
 5. Intervals hold the trained networks fixed.
+6. Single-variable figures on all 1,500 studies, fold 4 included, were known before this plan (see the top of this page).
 
 ## 11. Before the tag
 
-- [ ] B decides D1 to D9; an ADR records D4, D6 and D9
+- [ ] B decides D1 to D10; an ADR records D4, D6, D9 and D10
 - [ ] Extra seeds trained and scored, if approved (D5)
 - [ ] Development folds scored with the service's crop (D6). **All results so far used the crop from the supplied masks**, so the equations, calibration and
       thresholds must be refitted on service-style crops, and any loss reported, before they are applied to the test sets
 - [ ] Final equations, calibration and thresholds fitted in one logged run and entered in section 6
 - [ ] The evaluation command written and rehearsed on development folds and synthetic Prostate158 cases, including averaging of networks
+- [ ] B decides whether a corrected run may be published beside the original; if so, the publisher and the rule are changed
 - [ ] Leave-one-centre-out analysis and the planned ablations run, or dropped by ADR (PROJECT_PLAN §6, WS4)
 - [ ] B approves the final text; commit, then tag `sap-v1`
