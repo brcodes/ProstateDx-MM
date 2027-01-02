@@ -27,6 +27,9 @@ from prostatedx.utils import provenance, test_lock
 
 OFF_CENTRE = PhantomSpec(gland_center_mm=(12.0, -10.0, 3.0), t2w_size_xyz=(256, 256, 24))
 
+#: 3.6 mm slices: the annotation's grid is not a multiple of the 3.0 mm crop grid.
+THICK = PhantomSpec(t2w_size_xyz=(192, 192, 20), t2w_spacing_xyz=(0.6, 0.6, 3.6))
+
 
 class Reader(torch.nn.Module):
     """A stand-in network that reads the phantom: bright DWI = gland, dark ADC there = lesion."""
@@ -158,7 +161,7 @@ def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, list[Pa
         rs.NetworkEnsemble, "load", classmethod(lambda cls, c: _ensemble(*[Reader() for _ in c]))
     )
     labels = tmp_path / "labels"
-    spec = PhantomSpec()
+    spec = THICK
     phantoms = {1: make_phantom(spec), 0: make_phantom(spec.with_(lesion_radius_mm=0.1))}
     net = _ensemble(Reader())
     numbers = {}
@@ -245,10 +248,30 @@ def test_lesion_cut_by_the_crop_is_measured(data: tuple[Path, list[Path]]) -> No
     key = dev_folds()[1][1]
     task = rs.Task(key, 1, LesionSource.HUMAN_RESAMPLED.value)
     facts, maps = rs.score_study(task, inputs, _ensemble(Reader()))
-    assert facts["lesion_inside"] > 0.9 and maps["lesion"].any()
-    ref = make_phantom(PhantomSpec()).t2w
+    assert maps["lesion"].any()
+    assert facts["lesion_inside"] == 1.0  # exact: no resampling error in the share
+    ref = make_phantom(THICK).t2w
     away = sitk.Image(ref)
     away.SetOrigin([o + 500 for o in ref.GetOrigin()])
-    target, inside = rs._lesion_target(task, inputs, away)
+    target, inside = rs._lesion_target(task, inputs, away, ref)
     assert inside == 0.0 and target is not None and not target.any()
-    assert rs._lesion_target(rs.Task(key, 1, None), inputs, ref) == (None, None)
+    half = sitk.RegionOfInterest(ref, [ref.GetWidth(), ref.GetHeight(), 10], [0, 0, 0])
+    _, inside = rs._lesion_target(task, inputs, half, ref)
+    assert inside is not None and 0.2 < inside < 0.8
+    assert rs._lesion_target(rs.Task(key, 1, None), inputs, ref, ref) == (None, None)
+
+
+def test_gland_outside_the_crop_counts_as_missed() -> None:
+    """A crop that cuts the gland must not look like perfect agreement."""
+    inside = np.zeros((2, 4, 4), bool)
+    inside[0] = True  # 16 voxels predicted and in the mask, 16 more of the mask were cut off
+    assert rs.whole_gland_agreement(inside, inside, 16) == 1.0
+    assert rs.whole_gland_agreement(inside, inside, 32) == pytest.approx(2 / 3)
+
+
+def test_a_repo_that_changes_during_the_run_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    prov = {"git_sha": provenance.git_sha(), "git_dirty": provenance.git_dirty()}
+    rs.check_code_unchanged(prov)
+    monkeypatch.setattr(provenance, "git_sha", lambda: "b" * 40)
+    with pytest.raises(RuntimeError, match="repo changed"):
+        rs.check_code_unchanged(prov)

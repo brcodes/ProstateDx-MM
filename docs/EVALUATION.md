@@ -187,7 +187,7 @@ written: R4, and nothing about the new crop.
   prediction and does not lower the AP. The lesions cut (over 10 % outside) or missed are therefore counted.
 - **Control:** before each fold, three studies are scored on the training crop and must reproduce the run's own
   `oof.csv` (case logit within 0.1). It shows that checkpoint, data and preprocessing are the same.
-- **Descriptive:** gland Dice and volume, distance between the two crop centres, share of the gland outside the crop,
+- **Descriptive:** gland Dice and volume against the whole supplied mask (gland outside the crop counts as missed), distance between the two crop centres, share of the gland outside the crop,
   number of gland predictions, and how many studies the service's field-of-view check (central box) would flag
   or refuse. All are scored: the governing check is the one of the v1.2.0 run (SAP section 3).
 - Several seeds per fold are supported: one crop from the mean gland map, numbers averaged after the

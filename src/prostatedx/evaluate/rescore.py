@@ -77,8 +77,9 @@ from prostatedx.evaluate.fusion_nested import (
     nested_scores,
 )
 from prostatedx.evaluate.fusion_nested import summarize as summarize_nested
-from prostatedx.evaluate.gland import bland_altman, dice, volume_ml
+from prostatedx.evaluate.gland import bland_altman, volume_ml
 from prostatedx.io.mha import read_gland_mask, read_picai_study
+from prostatedx.preprocess import geometry as geo
 from prostatedx.preprocess.config import PREPROCESS_VERSION, CropStrategy, PreprocessConfig
 from prostatedx.preprocess.run import GLAND_SUBDIR
 from prostatedx.train.targets import lesion_on_crop_grid
@@ -120,19 +121,29 @@ class Task:
 
 # ------------------------------------------------------------------------------ one study
 def _lesion_target(
-    task: Task, inputs: Inputs, reference: sitk.Image
+    task: Task, inputs: Inputs, reference: sitk.Image, grid: sitk.Image
 ) -> tuple[np.ndarray | None, float | None]:
-    """Target on the new crop (None = no usable target) and the share of the lesion inside it."""
+    """Target on the new crop (None = no usable target) and the share of the lesion inside it.
+
+    ``grid`` is the uncropped grid that ``reference`` (the crop) is cut from: counting voxels on
+    both gives exactly the part the crop removes, without resampling error.
+    """
     if task.source is None:
         shape = reference.GetSize()[::-1]
         return (np.zeros(shape, np.uint8), None) if task.y == 0 else (None, None)
     src = LesionSource(task.source)
     lesion = sitk.ReadImage(str(inputs.labels / LESION_DIR / src.value / f"{task.key}.nii.gz"))
     target = lesion_on_crop_grid(lesion, src, reference)
-    # the same operation on the annotation's own grid: the whole lesion, nothing cut off
-    whole = lesion_on_crop_grid(lesion, src, lesion).sum() * float(np.prod(lesion.GetSpacing()))
-    inside = target.sum() * float(np.prod(reference.GetSpacing()))
-    return target, None if whole == 0 else min(1.0, float(inside / whole))
+    whole = int(lesion_on_crop_grid(lesion, src, grid).sum())
+    return target, None if whole == 0 else float(target.sum() / whole)
+
+
+def whole_gland_agreement(
+    predicted: np.ndarray, mask_in_crop: np.ndarray, whole_voxels: int
+) -> float:
+    """Dice against the whole supplied mask: gland outside the crop counts as missed."""
+    total = int(predicted.sum()) + whole_voxels
+    return 1.0 if total == 0 else float(2 * np.sum(predicted & mask_in_crop) / total)
 
 
 def score_study(
@@ -149,9 +160,8 @@ def score_study(
         "warnings": pre.qc.warnings,
         "service_fov": service_fov_issues(raw, inputs.cfg),
     }
-    if out is None or pre.reference is None:
+    if out is None or pre.reference is None or raw.t2w is None:
         return facts, {}
-    spacing = inputs.cfg.spacing_zyx
     facts |= {
         "networks": [asdict(n) for n in out.numbers],
         "case_logits": list(out.case_logits),
@@ -160,12 +170,19 @@ def score_study(
         "crop_center_lps_mm": pre.sidecar["crop"]["center_lps_mm"],
         "gland_fraction_outside": pre.sidecar["crop"].get("gland_fraction_outside"),
     }
-    if "gland" in pre.masks:
-        facts["gland_dice"] = dice(out.gland_prob > 0.5, pre.masks["gland"] > 0)
-        facts["mask_volume_ml"] = volume_ml(pre.masks["gland"] > 0, spacing)
-    target, inside = _lesion_target(task, inputs, pre.reference)
-    facts["lesion_inside"] = inside
-    if target is None or crop != "two_pass":
+    if crop != "two_pass":  # the control needs the networks' numbers only
+        return facts, {}
+    spacing = inputs.cfg.spacing_zyx
+    grid = geo.resample_to_spacing(raw.t2w, spacing, geo.NEAREST)  # the grid crops are cut from
+    if mask is not None and "gland" in pre.masks:
+        on_t2w = geo.resample_to_reference(mask, raw.t2w, geo.NEAREST, 0)
+        whole = sitk.GetArrayFromImage(geo.resample_to_spacing(on_t2w, spacing, geo.NEAREST)) > 0
+        facts["mask_volume_ml"] = volume_ml(whole, spacing)
+        facts["gland_dice"] = whole_gland_agreement(
+            out.gland_prob > 0.5, pre.masks["gland"] > 0, int(whole.sum())
+        )
+    target, facts["lesion_inside"] = _lesion_target(task, inputs, pre.reference, grid)
+    if target is None:
         return facts, {}
     det = detection_map_from_softmax(out.lesion_prob).astype(np.float32)
     return facts, {"det": det, "lesion": target}
@@ -455,6 +472,16 @@ def group_runs(run_dirs: Sequence[Path]) -> dict[int, list[tuple[Path, pd.DataFr
     return dict(sorted(out.items()))
 
 
+def check_code_unchanged(prov: dict[str, Any]) -> None:
+    """Refuse to go on if the repo was pulled or edited since the run began."""
+    now = (provenance.git_sha(), provenance.git_dirty())
+    if now != (prov["git_sha"], prov["git_dirty"]):
+        raise RuntimeError(
+            "the repo changed while this was running, so the result could not be tied to one "
+            "version of the code. Repeat the command and leave the repo alone until it ends"
+        )
+
+
 def trial_keys(oof: pd.DataFrame, limit: int) -> list[str]:
     """The first ``limit`` studies, half of each label, so that a small trial can be fitted."""
     half = max(1, limit // 2)
@@ -516,7 +543,11 @@ def rescore(
         check_official(described, {f: runs[0][1] for f, runs in groups.items()})
     marksheet = load_marksheet(labels_dir / "clinical_information" / "marksheet.csv")
     marksheet = marksheet.loc[[k for runs in groups.values() for k in runs[0][1].index]]
-    sha = provenance.git_sha()
+    # taken before the hours of scoring: this is the code that runs
+    prov = provenance.collect(
+        experiment, SEED, {"n_boot": n_boot, "preprocess_version": PREPROCESS_VERSION}
+    )
+    sha = str(prov["git_sha"])
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
     service: dict[int, list[pd.DataFrame]] = {}
@@ -538,6 +569,7 @@ def rescore(
         tag = stamp if scratch else hashlib.sha256("".join([sha, *shas]).encode()).hexdigest()[:12]
         kept = (out_base or root) if scratch else root
         cases = kept / "rescored" / f"v{PREPROCESS_VERSION}" / f"fold{f}_{tag}"
+        check_code_unchanged(prov)  # worker processes import the code again for every fold
         gap = score_fold_studies(f, tasks, oofs, ckpts, inputs, cases, workers)
         facts = [json.loads((cases / f"{k}.json").read_text()) for k in keys]
         refused = sum(bool(x["errors"]) for x in facts)
@@ -580,9 +612,8 @@ def rescore(
             "headline_folds": list(HEADLINE_FOLDS),
         },
     }
-    prov = provenance.collect(
-        experiment, SEED, {"n_boot": n_boot, "preprocess_version": PREPROCESS_VERSION}
-    )
+    check_code_unchanged(prov)
+    prov["created_utc"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = provenance.run_dir(out_base or root / "runs", experiment, sha)
     pd.concat([t for tables in service.values() for t in tables]).to_csv(out / "networks.csv")
     (out / "metrics.json").write_text(json.dumps(result, indent=2))
