@@ -14,8 +14,9 @@ repeats the out-of-fold scoring of folds 0-3 from the raw images with that crop
   ``kept`` = the whole interval is above -:data:`MARGIN`; ``worse`` = the whole interval is below
   it; otherwise ``undetermined``.
 * :func:`next_step`: if both scores are ``kept`` and the mean lesion AP of folds 1-3 is at most
-  :data:`MAX_AP_DROP` lower, the recipe stays as it is and the extra seeds may start. Anything
-  else stops the plan: the causes are looked at and B decides.
+  :data:`MAX_AP_DROP` lower than on the mask crop, the recipe stays as it is and the extra seeds
+  may start. Anything else stops the plan: the causes are looked at and B decides. Lesions of both
+  crops are judged on the uncropped grid, so a lesion that a crop misses counts as missed.
 
 Everything else is descriptive: gland Dice and volume, distance between the two crop centres,
 share of the gland outside the crop, lesions cut by the crop, and how many studies the service's
@@ -63,7 +64,15 @@ from prostatedx.evaluate.detection import (
     evaluate_detection,
     summarize,
 )
-from prostatedx.evaluate.ensemble import NetworkEnsemble, score_raw_study, service_fov_issues
+from prostatedx.evaluate.ensemble import (
+    EnsembleOutput,
+    NetworkEnsemble,
+    full_grid,
+    paste,
+    score_raw_study,
+    service_fov_issues,
+    trim,
+)
 from prostatedx.evaluate.fold import MAX_LOGIT_GAP
 from prostatedx.evaluate.fusion_check import build_features, read_oof
 from prostatedx.evaluate.fusion_nested import (
@@ -78,7 +87,7 @@ from prostatedx.evaluate.fusion_nested import (
 )
 from prostatedx.evaluate.fusion_nested import summarize as summarize_nested
 from prostatedx.evaluate.gland import bland_altman, volume_ml
-from prostatedx.io.mha import read_gland_mask, read_picai_study
+from prostatedx.io.mha import read_gland_mask, read_picai_study, study_paths
 from prostatedx.preprocess import geometry as geo
 from prostatedx.preprocess.config import PREPROCESS_VERSION, CropStrategy, PreprocessConfig
 from prostatedx.preprocess.run import GLAND_SUBDIR
@@ -123,19 +132,52 @@ class Task:
 def _lesion_target(
     task: Task, inputs: Inputs, reference: sitk.Image, grid: sitk.Image
 ) -> tuple[np.ndarray | None, float | None]:
-    """Target on the new crop (None = no usable target) and the share of the lesion inside it.
+    """Target on the uncropped ``grid`` (None = no usable target) and the lesion's share inside
+    the crop ``reference``.
 
-    ``grid`` is the uncropped grid that ``reference`` (the crop) is cut from: counting voxels on
-    both gives exactly the part the crop removes, without resampling error.
+    The crop is cut from ``grid``, so counting voxels on both gives exactly the part the crop
+    removes, without resampling error.
     """
     if task.source is None:
-        shape = reference.GetSize()[::-1]
+        shape = grid.GetSize()[::-1]
         return (np.zeros(shape, np.uint8), None) if task.y == 0 else (None, None)
     src = LesionSource(task.source)
-    lesion = sitk.ReadImage(str(inputs.labels / LESION_DIR / src.value / f"{task.key}.nii.gz"))
-    target = lesion_on_crop_grid(lesion, src, reference)
-    whole = int(lesion_on_crop_grid(lesion, src, grid).sum())
-    return target, None if whole == 0 else float(target.sum() / whole)
+    lesion = sitk.ReadImage(str(_lesion_file(task, inputs)))
+    target = lesion_on_crop_grid(lesion, src, grid)
+    whole = int(target.sum())
+    inside = int(lesion_on_crop_grid(lesion, src, reference).sum())
+    return target, None if whole == 0 else inside / whole
+
+
+def _lesion_file(task: Task, inputs: Inputs) -> Path:
+    return inputs.labels / LESION_DIR / str(task.source) / f"{task.key}.nii.gz"
+
+
+def fingerprint(task: Task, inputs: Inputs) -> str:
+    """Identifies what a kept study was made from: its label, annotation, gland mask and images.
+
+    The two small label files are hashed. The images (md5-verified at download) go in by name,
+    size and modification time, so the check stays cheap.
+    """
+    parts = [task.key, str(task.y), str(task.source)]
+    small = [inputs.glands / f"{task.key}.nii.gz"]
+    if task.source is not None:
+        small.append(_lesion_file(task, inputs))
+    parts += [_sha256(p) if p.is_file() else "missing" for p in small]
+    for seq, p in sorted(study_paths(inputs.images, task.key).items()):
+        st = p.stat() if p.is_file() else None
+        parts.append(f"{seq} {st.st_size} {st.st_mtime_ns}" if st else f"{seq} missing")
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def finished(task: Task, inputs: Inputs, cases: Path) -> bool:
+    """Was this study kept in full, from the same inputs?"""
+    path = cases / f"{task.key}.json"
+    if not path.is_file():
+        return False
+    facts = json.loads(path.read_text())
+    maps_there = not facts["has_maps"] or (cases / f"{task.key}.npz").is_file()
+    return maps_there and facts["inputs"] == fingerprint(task, inputs)
 
 
 def whole_gland_agreement(
@@ -149,7 +191,7 @@ def whole_gland_agreement(
 def score_study(
     task: Task, inputs: Inputs, networks: NetworkEnsemble, crop: CropStrategy = "two_pass"
 ) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
-    """Everything kept about one study: JSON-ready facts, and detection map + lesion target."""
+    """Everything kept about one study: JSON-ready facts, and detection maps + lesion target."""
     raw = read_picai_study(inputs.images, task.key)  # refuses locked fold 4
     mask = read_gland_mask(inputs.glands, task.key)
     pre, out = score_raw_study(raw, networks, inputs.cfg, crop=crop, gland_mask=mask)
@@ -173,7 +215,7 @@ def score_study(
     if crop != "two_pass":  # the control needs the networks' numbers only
         return facts, {}
     spacing = inputs.cfg.spacing_zyx
-    grid = geo.resample_to_spacing(raw.t2w, spacing, geo.NEAREST)  # the grid crops are cut from
+    grid = full_grid(raw.t2w, inputs.cfg)
     if mask is not None and "gland" in pre.masks:
         on_t2w = geo.resample_to_reference(mask, raw.t2w, geo.NEAREST, 0)
         whole = sitk.GetArrayFromImage(geo.resample_to_spacing(on_t2w, spacing, geo.NEAREST)) > 0
@@ -184,8 +226,19 @@ def score_study(
     target, facts["lesion_inside"] = _lesion_target(task, inputs, pre.reference, grid)
     if target is None:
         return facts, {}
+    # Lesions of both crops are judged on the uncropped grid against one target, so a lesion that
+    # a crop misses is a missed lesion.
+    maps = {"lesion": target, "det": _detection_on(grid, out, pre.reference)}
+    pre_mask, out_mask = score_raw_study(raw, networks, inputs.cfg, crop="gland", gland_mask=mask)
+    if out_mask is None or pre_mask.reference is None:
+        raise ValueError("the supplied-mask crop was refused by the quality check")
+    maps["det_mask_crop"] = _detection_on(grid, out_mask, pre_mask.reference)
+    return facts, trim(maps)
+
+
+def _detection_on(grid: sitk.Image, out: EnsembleOutput, reference: sitk.Image) -> np.ndarray:
     det = detection_map_from_softmax(out.lesion_prob).astype(np.float32)
-    return facts, {"det": det, "lesion": target}
+    return paste(det, reference, grid)
 
 
 _WORKER: dict[str, Any] = {}
@@ -201,11 +254,13 @@ def _start_worker(checkpoints: list[Path], inputs: Inputs, threads: int) -> None
 
 def _work(task: Task, cases: Path) -> str:
     """Score one study and keep it; the JSON is written last, so it marks a finished study."""
+    made_from = fingerprint(task, _WORKER["inputs"])  # before reading, so a change is noticed
     facts, maps = score_study(task, _WORKER["inputs"], _WORKER["networks"])
+    facts |= {"inputs": made_from, "has_maps": bool(maps)}
     if maps:
         tmp = cases / f".{task.key}.npz"
         with tmp.open("wb") as f:
-            np.savez_compressed(f, det=maps["det"], lesion=maps["lesion"])
+            np.savez_compressed(f, **maps)  # type: ignore[arg-type]
         os.replace(tmp, cases / f"{task.key}.npz")
     tmp = cases / f".{task.key}.json"
     tmp.write_text(json.dumps(facts))
@@ -229,7 +284,7 @@ def check_control(facts: Sequence[dict[str, Any]], oofs: Sequence[pd.DataFrame])
             raise ValueError("a control study was refused by the quality check")
         for logit, oof in zip(f["case_logits"], oofs, strict=True):
             gaps.append(abs(logit - float(oof.loc[f["study_key"], "case_logit"])))
-    worst = float(max(gaps))
+    worst = float(np.max(gaps))  # NaN if any gap is NaN, which the check below refuses
     if not worst <= MAX_LOGIT_GAP:
         raise ValueError(
             f"on the training crop the networks differ from their own out-of-fold file by up to "
@@ -250,7 +305,7 @@ def score_fold_studies(
     """Score every study of one fold that is not finished yet; returns the control's gap."""
     assert_none_locked([t.key for t in tasks], "service-crop rescoring")
     cases.mkdir(parents=True, exist_ok=True)
-    todo = [t for t in tasks if not (cases / f"{t.key}.json").is_file()]
+    todo = [t for t in tasks if not finished(t, inputs, cases)]
     threads = max(1, (os.cpu_count() or 1) // max(1, workers))
     init: dict[str, Any] = {
         "initializer": _start_worker,
@@ -416,13 +471,15 @@ def describe_fold(
     }
 
 
-def detection_of_fold(cases: Path, keys: list[str], n_boot: int) -> dict[str, Any]:
-    """Lesion AP of one fold on the service crop, targets re-made on the same crop."""
+def detection_of_fold(
+    cases: Path, keys: list[str], n_boot: int, det: str = "det"
+) -> dict[str, Any]:
+    """Lesion AP of one fold on the uncropped grid; ``det`` names the crop's detection map."""
     used = [k for k in keys if (cases / f"{k}.npz").is_file()]
     dets, lesions = [], []
     for k in used:
         with np.load(cases / f"{k}.npz") as z:
-            dets.append(z["det"])
+            dets.append(z[det])
             lesions.append(z["lesion"])
     metrics = evaluate_detection(dets, lesions, used)
     ci = bootstrap_detection(
@@ -438,22 +495,21 @@ def detection_of_fold(cases: Path, keys: list[str], n_boot: int) -> dict[str, An
     }
 
 
-def mask_crop_ap(run_dirs: Sequence[Path]) -> float | None:
-    """Lesion AP that ``make eval-fold`` measured on the mask crop (single network only)."""
+def eval_fold_ap(run_dirs: Sequence[Path]) -> float | None:
+    """Lesion AP of ``make eval-fold`` (target cut to the mask crop; single network only)."""
     path = run_dirs[0] / "metrics.json"
     if len(run_dirs) != 1 or not path.is_file():
         return None
     return float(json.loads(path.read_text())["detection"]["lesion_ap"])
 
 
-def ap_change(service: dict[int, float], mask: dict[int, float | None]) -> float | None:
-    """Mean change of the lesion AP over the headline folds, None if a fold has no reference."""
+def ap_change(service: dict[int, float], mask: dict[int, float]) -> float | None:
+    """Mean change of the lesion AP over the headline folds, None if a fold is missing."""
     diffs = []
     for f in HEADLINE_FOLDS:
-        reference = mask.get(f)
-        if f not in service or reference is None:
+        if f not in service or f not in mask:
             return None
-        diffs.append(service[f] - reference)
+        diffs.append(service[f] - mask[f])
     return float(np.mean(diffs))
 
 
@@ -554,7 +610,7 @@ def rescore(
     mask: dict[int, list[pd.DataFrame]] = {}
     per_fold: dict[str, Any] = {}
     ap_service: dict[int, float] = {}
-    ap_mask: dict[int, float | None] = {}
+    ap_mask: dict[int, float] = {}
     checkpoints: dict[str, str] = {}
     for f, runs in groups.items():
         dirs = [d for d, _ in runs]
@@ -581,10 +637,13 @@ def rescore(
             if (p := root / "preprocessed" / f"v{PREPROCESS_VERSION}" / f"{k}.json").is_file()
         }
         detection = detection_of_fold(cases, keys, n_boot)
-        ap_service[f], ap_mask[f] = detection["lesion_ap"], mask_crop_ap(dirs)
+        on_mask = detection_of_fold(cases, keys, n_boot, "det_mask_crop")
+        ap_service[f], ap_mask[f] = detection["lesion_ap"], on_mask["lesion_ap"]
         per_fold[str(f)] = {
             **describe_fold(facts, centers),
-            "detection": {**detection, "lesion_ap_mask_crop": ap_mask[f]},
+            "detection": detection,
+            "detection_mask_crop": on_mask,
+            "lesion_ap_eval_fold": eval_fold_ap(dirs),
             "control_max_logit_gap": gap,
         }
         service[f] = network_rows(facts, dirs, f)

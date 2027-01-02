@@ -183,8 +183,11 @@ written: R4, and nothing about the new crop.
 - **Consequence:** if both scores are `kept` and the mean lesion AP of folds 1-3 falls by at most 0.03
   (a judgement, not derived from data), the recipe is unchanged and the extra seeds may start. Anything else
   stops the plan: the causes are looked at and B decides. A new recipe would need its own amendment.
-- Lesion targets are re-made on the new crop, so a lesion the crop misses is in neither target nor
-  prediction and does not lower the AP. The lesions cut (over 10 % outside) or missed are therefore counted.
+- **Lesion AP:** both crops are scored in this run and judged on the uncropped grid against the same target, so a
+  lesion that a crop misses counts as missed. (Changed before the first real run, after review: the first version
+  used targets cut to each crop, which hides such lesions.) The AP of `make eval-fold`, whose target is cut to the mask crop,
+  is listed for reference. Lesions cut (over 10 % outside) or missed by the service's crop are also counted.
+- **Resuming:** a kept study is reused only if its label, annotation, gland mask and images are unchanged and its maps are there.
 - **Control:** before each fold, three studies are scored on the training crop and must reproduce the run's own
   `oof.csv` (case logit within 0.1). It shows that checkpoint, data and preprocessing are the same.
 - **Descriptive:** gland Dice and volume against the whole supplied mask (gland outside the crop counts as missed), distance between the two crop centres, share of the gland outside the crop,

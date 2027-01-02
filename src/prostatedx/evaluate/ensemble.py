@@ -144,10 +144,35 @@ def service_fov_issues(raw: RawStudy, cfg: PreprocessConfig | None = None) -> li
     if raw.t2w is None:
         return []
     roi = geo.central_roi(raw.t2w)
-    lowest = min(
-        (geo.coverage(img, raw.t2w, roi) for img in (raw.adc, raw.hbv) if img is not None),
-        default=1.0,
-    )
-    if lowest < cfg.min_fov_coverage:
-        return [Reason.FOV_MISMATCH.value]
-    return [Reason.PARTIAL_DWI_COVERAGE.value] if lowest < cfg.warn_fov_coverage else []
+    found = set()
+    for img in (raw.adc, raw.hbv):  # each sequence gets its own code, as in preprocess_study
+        share = 1.0 if img is None else geo.coverage(img, raw.t2w, roi)
+        if share < cfg.min_fov_coverage:
+            found.add(Reason.FOV_MISMATCH.value)
+        elif share < cfg.warn_fov_coverage:
+            found.add(Reason.PARTIAL_DWI_COVERAGE.value)
+    return sorted(found)
+
+
+def full_grid(t2w: sitk.Image, cfg: PreprocessConfig) -> sitk.Image:
+    """The uncropped grid that every crop of a study is cut from."""
+    return geo.resample_to_spacing(t2w, cfg.spacing_zyx, geo.NEAREST)
+
+
+def paste(arr: np.ndarray, reference: sitk.Image, grid: sitk.Image) -> np.ndarray:
+    """Put a map made on a crop (``reference``) back on the uncropped grid, 0 outside the crop."""
+    img = sitk.GetImageFromArray(arr)
+    img.CopyInformation(reference)
+    return np.asarray(sitk.GetArrayFromImage(geo.resample_to_reference(img, grid, geo.NEAREST, 0)))
+
+
+def trim(maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Cut maps of one grid to the box that holds every non-zero voxel of any of them.
+
+    Lesion matching is unaffected (only common background goes); it saves most of the memory.
+    """
+    used = np.any([m != 0 for m in maps.values()], axis=0)
+    if not used.any():
+        return {k: m[:1, :1, :1].copy() for k, m in maps.items()}
+    box = tuple(slice(int(i.min()), int(i.max()) + 1) for i in np.nonzero(used))
+    return {k: m[box].copy() for k, m in maps.items()}

@@ -18,8 +18,16 @@ from prostatedx.data.labels import LESION_DIR, LesionSource
 from prostatedx.data.marksheet import EXPECTED_COLUMNS
 from prostatedx.data.splits import dev_folds
 from prostatedx.evaluate import rescore as rs
-from prostatedx.evaluate.ensemble import NetworkEnsemble, score_raw_study, service_fov_issues
+from prostatedx.evaluate.ensemble import (
+    NetworkEnsemble,
+    full_grid,
+    paste,
+    score_raw_study,
+    service_fov_issues,
+    trim,
+)
 from prostatedx.io.synthetic import PhantomSpec, make_phantom, write_picai_layout
+from prostatedx.preprocess import geometry as geo
 from prostatedx.preprocess.config import PreprocessConfig
 from prostatedx.preprocess.run import GLAND_SUBDIR
 from prostatedx.publish import check_aggregate
@@ -106,6 +114,13 @@ def test_the_service_field_of_view_check_is_the_services(scale: float) -> None:
     assert bool(pre.qc.errors) == (scale < 1)
 
 
+def test_each_sequence_gets_its_own_field_of_view_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    shares = iter([0.80, 0.90])  # ADC refused, high-b only warned about
+    monkeypatch.setattr(geo, "coverage", lambda *_: next(shares))
+    got = service_fov_issues(make_phantom(OFF_CENTRE).raw())
+    assert got == ["FOV_MISMATCH", "PARTIAL_DWI_COVERAGE"]
+
+
 def test_averaged_inputs_are_those_of_the_shared_case_score() -> None:
     key = dev_folds()[1][0]
     ms = pd.DataFrame({"patient_age": [60.0], "psa": [7.0]}, index=pd.Index([key]))
@@ -136,6 +151,9 @@ def test_reading_and_next_step() -> None:
 def test_a_checkpoint_that_does_not_reproduce_its_rows_is_refused() -> None:
     oof = pd.DataFrame({"case_logit": [1.0]}, index=["a"])
     assert rs.check_control([{"study_key": "a", "case_logits": [1.05]}], [oof]) < 0.1
+    with pytest.raises(ValueError, match="not the same checkpoint"):  # a NaN after a finite gap
+        good = {"study_key": "a", "case_logits": [1.0]}
+        rs.check_control([good, {"study_key": "a", "case_logits": [float("nan")]}, good], [oof])
     for bad in (1.2, float("nan")):
         with pytest.raises(ValueError, match="not the same checkpoint"):
             rs.check_control([{"study_key": "a", "case_logits": [bad]}], [oof])
@@ -208,7 +226,8 @@ def test_whole_command_writes_aggregates_and_resumes(
     assert m["crop_effect"]["folds"] == [1, 2, 3]
     for s in m["crop_effect"]["scores"].values():
         assert s["delta"] == 0.0 and s["reading"] == "kept"  # the reader finds every gland
-    assert m["lesion_ap_change"] == pytest.approx(0.1)
+    assert m["lesion_ap_change"] == 0.0
+    assert m["per_fold"]["1"]["lesion_ap_eval_fold"] == 0.9  # listed, not compared
     assert m["next_step"] == "recipe_unchanged"
     fold = m["per_fold"]["1"]
     assert fold["n_studies"] == 4 and fold["detection"]["n_lesions"] == 2
@@ -223,6 +242,46 @@ def test_whole_command_writes_aggregates_and_resumes(
     with pytest.raises(FileExistsError):  # same second, same folder name: never overwritten
         monkeypatch.setattr(rs.provenance, "run_dir", lambda *_: out.mkdir())
         rs.rescore(runs, workers=0, n_boot=10)
+
+
+def test_only_complete_and_unchanged_studies_are_reused(data: tuple[Path, list[Path]]) -> None:
+    root, _ = data
+    inputs = rs.Inputs(root / "images", root / "labels" / GLAND_SUBDIR, root / "labels",
+                       PreprocessConfig())  # fmt: skip
+    task = rs.Task(dev_folds()[1][1], 1, LesionSource.HUMAN_RESAMPLED.value)
+    cases = root / "cases"
+    cases.mkdir()
+    rs._WORKER.update(inputs=inputs, networks=_ensemble(Reader()))
+    assert not rs.finished(task, inputs, cases)
+    rs._work(task, cases)
+    assert rs.finished(task, inputs, cases)
+    assert not rs.finished(rs.Task(task.key, 1, LesionSource.HUMAN_POOCH25.value), inputs, cases)
+    maps = cases / f"{task.key}.npz"
+    maps.rename(maps.with_suffix(".away"))
+    assert not rs.finished(task, inputs, cases)
+    maps.with_suffix(".away").rename(maps)
+    lesion = rs._lesion_file(task, inputs)
+    sitk.WriteImage(sitk.ReadImage(str(lesion)) * 0, str(lesion))
+    assert not rs.finished(task, inputs, cases)
+
+
+def test_a_lesion_outside_the_crop_counts_as_missed(tmp_path: Path) -> None:
+    ph = make_phantom(THICK)
+    grid = full_grid(ph.t2w, PreprocessConfig())
+    on_grid = sitk.GetArrayFromImage(geo.resample_to_reference(ph.lesion, grid, geo.NEAREST, 0))
+    size, at = list(grid.GetSize()), [0, 0, 0]
+    size[0] = int(np.nonzero(on_grid)[2].min())  # a crop that ends where the lesion begins
+    crop = sitk.RegionOfInterest(grid, size, at)
+    half = np.zeros(crop.GetSize()[::-1], np.float32)
+    half[2:4, 2:5, 2:5] = 0.3  # a false alarm inside that crop
+    for name, det in (("det", paste(half, crop, grid)), ("det_mask_crop", on_grid * 0.9)):
+        assert det.shape == on_grid.shape
+        maps = {"lesion": on_grid, name: det.astype(np.float32)}
+        np.savez(tmp_path / f"{name}.npz", **trim(maps))
+    missed = rs.detection_of_fold(tmp_path, ["det"], 5)
+    found = rs.detection_of_fold(tmp_path, ["det_mask_crop"], 5, "det_mask_crop")
+    assert (missed["lesion_ap"], missed["n_lesions"]) == (0.0, 1)
+    assert found["lesion_ap"] == 1.0
 
 
 def test_a_trial_must_be_scratch_and_fold_4_is_refused(
@@ -254,7 +313,7 @@ def test_lesion_cut_by_the_crop_is_measured(data: tuple[Path, list[Path]]) -> No
     away = sitk.Image(ref)
     away.SetOrigin([o + 500 for o in ref.GetOrigin()])
     target, inside = rs._lesion_target(task, inputs, away, ref)
-    assert inside == 0.0 and target is not None and not target.any()
+    assert inside == 0.0 and target is not None and target.any()  # still in the target
     half = sitk.RegionOfInterest(ref, [ref.GetWidth(), ref.GetHeight(), 10], [0, 0, 0])
     _, inside = rs._lesion_target(task, inputs, half, ref)
     assert inside is not None and 0.2 < inside < 0.8
