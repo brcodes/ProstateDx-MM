@@ -6,7 +6,7 @@
 
 Written 2 Jan 2027, after the development results R1 to R4 were known and before any model score on locked data existed. Two things about fold 4 were
 already known: its counts (`docs/LABELS.md` §4), and its share in the single-variable figures that PROJECT_PLAN §1.2 gives for all 1,500 PI-CAI studies
-(AUROC of PSA density, PSA, age and volume for csPCa). Those figures were made before the fold was locked in code and cannot be undone. The proposals below rest on the development results.
+(AUROC of PSA density, PSA, age and volume for csPCa). That cannot be undone. The proposals below rest on the development results.
 
 ## 1. Choices for B
 
@@ -21,7 +21,6 @@ already known: its counts (`docs/LABELS.md` §4), and its share in the single-va
 | D7 | Studies without PSA | Scored with the MRI-only equation | Imputed median PSA, as in the R4 main analysis. R4 found no visible difference, with few such studies |
 | D8 | Prostate158 high-b image | Its b = 1000 image goes into the high-b channel, with the mismatch stated | Leave the channel out: the network was never trained without it |
 | D9 | Model that is released | The one that was tested | Refit on all 1,500 studies as in PROJECT_PLAN §6: more data, but the released weights would have no internal test result |
-
 | D10 | The `picai_eval` permutation test of PROJECT_PLAN §2.6 | Drop it: it compares separately trained methods, and both main scores here come from the same networks | Keep it for the multimodal against the image-only network: needs D5 with both networks (16 runs) |
 
 D4, D6, D9 and D10 change PROJECT_PLAN §2.6 and §6 and need an ADR once decided.
