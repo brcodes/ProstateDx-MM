@@ -4,9 +4,11 @@
 > `sap-v1`. The locked data (PI-CAI fold 4, Prostate158) stay closed until then. Everything marked **Proposed** is a recommendation.
 > Research use only.
 
-Written 2 Jan 2027, after the development results R1 to R4 were known and before any model score on locked data existed. Two things about fold 4 were
-already known: its counts (`docs/LABELS.md` §4), and its share in the single-variable figures that PROJECT_PLAN §1.2 gives for all 1,500 PI-CAI studies
-(AUROC of PSA density, PSA, age and volume for csPCa). That cannot be undone. The proposals below rest on the development results.
+Written 2 Jan 2027, after the development results R1 to R4 were known and before any model score on locked data existed. Three things about fold 4 were
+already known: its counts (`docs/LABELS.md` §4); its preprocessing QC results; and its share in the single-variable figures that PROJECT_PLAN §1.2 gives for all 1,500 PI-CAI studies
+(AUROC of PSA density, PSA, age and volume for csPCa). That cannot be undone. On QC: an early run rejected a
+fold 4 study for thick slices, and the first full run rejected five for a tilted scan plane. Both limits were later relaxed for every study alike (ADR-0011), without reading fold 4 labels, and all
+296 studies now pass. The proposals below rest on the development results.
 
 ## 1. Choices for B
 
@@ -23,6 +25,7 @@ already known: its counts (`docs/LABELS.md` §4), and its share in the single-va
 | D9 | Model that is released | The one that was tested | Refit on all 1,500 studies as in PROJECT_PLAN §6: more data, but the released weights would have no internal test result |
 | D10 | The `picai_eval` permutation test of PROJECT_PLAN §2.6 | Drop it: it compares separately trained methods, and both main scores here come from the same networks | Keep it for the multimodal against the image-only network: needs D5 with both networks (16 runs) |
 | D11 | Key secondary result | Specificity at 90 % sensitivity, multimodal against MRI-only (section 6, first item) | Keep it among the other secondary analyses |
+| D12 | Public PI-CAI baseline as a comparator (PROJECT_PLAN §2.4) | Include it only if, before the tag, its licence allows it and we can confirm which of its networks never saw fold 4; only that network may score fold 4. Otherwise drop it by ADR | Drop it now: less work, but no outside yardstick on the same patients |
 
 D4, D6, D9 and D10 change PROJECT_PLAN §2.6 and §6 and need an ADR once decided.
 
@@ -64,6 +67,9 @@ equations are linear, so averaging their inputs or their log-odds gives the same
 **One crop for all networks.** The gland is found as in the service (centre crop, predict, re-centre, at most three predictions), using the mean
 gland map of all networks at each step. All networks then see the same crop, so their maps share one grid.
 
+**Studies without PSA.** If D7 is accepted, "the multimodal score" means `image_clinical_psad_psa_fallback` of `prostatedx.evaluate.fusion_nested` everywhere in this plan: the MRI-only
+log-odds for a study without PSA, the multimodal equation for all others. Calibration, cut-offs and every comparison use this one version, on development and test data alike.
+
 **Lesion map.** The mean of the networks' probability maps on that crop, then lesion extraction with `threshold="dynamic"`. Gland volume for reporting: from the mean gland
 map. The volume inside the equation stays the per-network value, as in fitting.
 
@@ -78,8 +84,10 @@ folds cannot be checked there, because each development study is unseen by only 
 |---|---|---|
 | Age and PSA (`lr_age_psa`) | the clinical inputs the multimodal score also gets | step 1 of the main claim |
 | Report-based clinical model (`lr_report`) | age, PSA, report PSA density and volume | important secondary |
+| Age, PSA and the model's own PSA density and volume (`clinical_model_psad`) | as the multimodal score, without the lesion map | secondary: what the lesion map adds |
 | PSA density rules | report PSA density ≥ 0.10, 0.15, 0.20; missing means biopsy | biopsies avoided |
 | Learned head of the multimodal network | end-to-end fusion | descriptive |
+| Public PI-CAI baseline network (D12) | MRI | descriptive: AUROC and lesion AP |
 
 The report-based model is the harder opponent (0.765 against 0.671, R1). It is not in step 1, because it needs a radiologist's volume, which is missing at
 almost every study of one centre, and because 296 studies are too few for a fair chance (section 9). Its result is reported beside step 1 whichever way it goes.
@@ -125,7 +133,8 @@ Other secondary analyses:
    | MRI-only | to be filled | to be filled |
 
    The sensitivity reached on fold 4 is whatever it turns out to be, also because of the averaging (section 4).
-2. **MRI-only score** AUROC; multimodal minus the report-based clinical model; multimodal minus the learned head.
+2. **MRI-only score** AUROC; multimodal minus the report-based clinical model; multimodal minus
+   the clinical model with the model's own PSA density; multimodal minus the learned head.
 3. **AUPRC**, next to the share of positives.
 4. **Lesions:** AP, sensitivity at 0.25, 0.5 and 1 false positives per study, overlap IoU ≥ 0.10, and the ranking score (AUROC + AP) / 2 with the multimodal score as
    case score.
@@ -135,7 +144,8 @@ Other secondary analyses:
 7. **Biopsy-verified studies only:** AUROC of both scores and their difference. R4 found clearly lower values there, so this is reported next to the
    headline. This group is selected by MRI and PSA, so it is not an unbiased estimate either.
 8. **Subgroups,** AUROC and multimodal minus MRI-only: centre, age (< 60, 60-69, ≥ 70), PSA (< 4, 4 to < 10, 10 to < 20, ≥ 20 ng/mL), model gland volume (< 40, 40 to < 80,
-   ≥ 80 mL), PSA present or missing, PI-RADS 3. Groups with fewer than 5 positives or 5 negatives get counts only. PI-RADS only forms groups and is never a competitor.
+   ≥ 80 mL), PSA present or missing, scanner vendor, PI-RADS 3, and the
+   image-quality warnings of ADR-0011 (thick slices, partial DWI coverage, oblique T2W). Groups with fewer than 5 positives or 5 negatives get counts only. PI-RADS only forms groups and is never a competitor.
 9. **Gland:** Dice and HD95 against the AI-made masks (not verified by a radiologist) and volume against the report (Bland-Altman).
 10. **Sensitivity analyses:** crop from the supplied masks instead of D6; imputed PSA instead of D7; the referral policy of section 3.
 
@@ -193,11 +203,12 @@ last, and why the development result (R4) stays the main evidence for the size o
 3. The clinical gain can only be tested on fold 4, because Prostate158 has no PSA.
 4. The margin was proposed after the development gain was known.
 5. Intervals hold the trained networks fixed.
-6. Single-variable figures on all 1,500 studies, fold 4 included, were known before this plan (see the top of this page).
+6. Fold 4 was not fully unseen: single-variable figures on all 1,500 studies and its QC results were known before this plan, and two QC limits were relaxed after studies
+   failed them, some in fold 4 (see the top of this page).
 
 ## 11. Before the tag
 
-- [ ] B decides D1 to D11; an ADR records D4, D6, D9 and D10
+- [ ] B decides D1 to D12; an ADR records D4, D6, D9, D10 and, if dropped, D12
 - [ ] Extra seeds trained and scored, if approved (D5)
 - [ ] Development folds scored with the service's crop (D6). **All results so far used the crop from the supplied masks**, so the equations, calibration and
       thresholds must be refitted on service-style crops, and any loss reported, before they are applied to the test sets
