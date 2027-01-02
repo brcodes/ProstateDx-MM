@@ -22,6 +22,7 @@ already known: its counts (`docs/LABELS.md` §4), and its share in the single-va
 | D8 | Prostate158 high-b image | Its b = 1000 image goes into the high-b channel, with the mismatch stated | Leave the channel out: the network was never trained without it |
 | D9 | Model that is released | The one that was tested | Refit on all 1,500 studies as in PROJECT_PLAN §6: more data, but the released weights would have no internal test result |
 | D10 | The `picai_eval` permutation test of PROJECT_PLAN §2.6 | Drop it: it compares separately trained methods, and both main scores here come from the same networks | Keep it for the multimodal against the image-only network: needs D5 with both networks (16 runs) |
+| D11 | Key secondary result | Specificity at 90 % sensitivity, multimodal against MRI-only (section 6, first item) | Keep it among the other secondary analyses |
 
 D4, D6, D9 and D10 change PROJECT_PLAN §2.6 and §6 and need an ADR once decided.
 
@@ -100,6 +101,21 @@ the chance of any false claim stays at about 5 % without further correction; lat
 given beside each difference as a check and decides nothing.
 
 ## 6. Secondary analyses (fold 4, no claims)
+
+**Key secondary result (D11): specificity at 90 % sensitivity, multimodal minus MRI-only**, with its 95 % interval. It answers a practical question: at equal
+sensitivity, how many men without csPCa does each score spare a biopsy? For this comparison each score's threshold is set on fold 4 itself, at 90 % sensitivity, and again in every bootstrap
+replicate, because fixed cut-offs would reach different sensitivities and make the pair incomparable. These thresholds are for the comparison only and are never
+used or released as cut-offs. What is known from development (R4, within-fold, image-only network):
+
+| | Fold 1 | Fold 2 | Fold 3 |
+|---|---|---|---|
+| MRI-only / multimodal | 0.149 / 0.489 | 0.112 / 0.481 | 0.095 / 0.577 |
+| Difference (95 % CI) | +0.339 (−0.145 to 0.514) | +0.369 (−0.157 to 0.516) | +0.482 (0.068 to 0.592) |
+
+The intervals are very wide and only one excludes 0. Fold 4 is about as large as one of these folds, so a similarly wide interval is expected. The result is reported with
+its interval and carries no claim.
+
+Other secondary analyses:
 
 1. **Cut-offs (D3).** Sensitivity, specificity, predictive values and biopsies avoided at the two thresholds. Each score has its own pair.
 
@@ -181,12 +197,17 @@ last, and why the development result (R4) stays the main evidence for the size o
 
 ## 11. Before the tag
 
-- [ ] B decides D1 to D10; an ADR records D4, D6, D9 and D10
+- [ ] B decides D1 to D11; an ADR records D4, D6, D9 and D10
 - [ ] Extra seeds trained and scored, if approved (D5)
 - [ ] Development folds scored with the service's crop (D6). **All results so far used the crop from the supplied masks**, so the equations, calibration and
       thresholds must be refitted on service-style crops, and any loss reported, before they are applied to the test sets
 - [ ] Final equations, calibration and thresholds fitted in one logged run and entered in section 6
 - [ ] The evaluation command written and rehearsed on development folds and synthetic Prostate158 cases, including averaging of networks
+- [ ] Robustness checks on the existing development predictions, by rules written before they are run (separate pull request): PSA and gland volume
+      entered 10 to 20 % off; results by hospital, by image-quality warning and among biopsy-verified patients; and which cancers the MRI-only score misses. They describe the
+      model and do not change the recipe, the equations or this plan's claims
+- [ ] The service demo run on the Mac with real ProstateX DICOM, from Orthanc to the returned SEG and SR (`make serve`, `make demo`), and its outcome recorded in
+      `docs/DEPLOYMENT.md`
 - [ ] B decides whether a corrected run may be published beside the original; if so, the publisher and the rule are changed
 - [ ] Leave-one-centre-out analysis and the planned ablations run, or dropped by ADR (PROJECT_PLAN §6, WS4)
 - [ ] B approves the final text; commit, then tag `sap-v1`
