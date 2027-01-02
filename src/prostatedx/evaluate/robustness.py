@@ -16,22 +16,33 @@ across-folds result (``docs/RESULTS.md`` R4) was known; none of the numbers belo
   which has at most ten coefficients.
 * Check 1, cut-off transfer: sensitivity and specificity of both scores on the held-out folds
   at that cut-off, with a 95 % patient bootstrap within folds (cut-offs held fixed).
+* Checks 2 and 3 concern the multimodal score and **only studies with a PSA** (a study without
+  one has no PSA or density to get wrong; its imputed values would not move). The count of
+  studies left out is reported. Values are changed on the log scale, so the floors of
+  ``build_features`` (PSA 0.01 ng/mL, volume 1 mL) are not re-applied.
 * Check 2, systematic input error: PSA, or the model's gland volume, multiplied by each factor
   of :data:`FACTORS` for every study, equations and cut-offs unchanged. A common factor shifts
-  every score by the same amount, so the AUROC cannot change; reported are sensitivity,
-  specificity and the share of studies whose call flips.
+  the score of every study with a PSA by the same amount, so their AUROC cannot change;
+  reported are sensitivity, specificity and the share of studies whose call flips.
 * Check 3, random input error: each study's PSA, or volume, multiplied by its own log-normal
   factor (standard deviation of the log in :data:`NOISE_SD`, median 1), :data:`NOISE_DRAWS`
-  seeded draws. Reported: mean and 2.5-97.5 percentile range of the AUROC change and of the
-  share of flipped calls.
+  seeded draws. Reported: mean and 2.5-97.5 percentile range over the draws (a spread, not a
+  confidence interval) of the AUROC change, sensitivity, specificity and share of flipped
+  calls.
 * Check 4, subgroups: AUROC of both scores and their difference in strata by center, label
   verification, PSA band, age band, model gland volume band and, when a QC table is given, each
   preprocessing warning. A stratum counts in a fold only with at least
   :data:`MIN_PER_CLASS` studies of each class there; the mean is over the folds that count.
-  No intervals: these are small and many, and are read as a pattern, not one by one.
+  No intervals: these are small and many, and are read as a pattern, not one by one. The
+  histology stratum is selected on the outcome's pathway (biopsy was decided from MRI and PSA),
+  so its AUROC is biased and is given only next to the all-studies value.
 * Check 5, missed cancers: positives below the cut-off of the ``image`` score, by ISUP grade
   group, with medians of PSA, model volume and the lesion map's highest probability, next to
-  the positives it calls, and how many of the misses the multimodal score calls.
+  the positives it calls; how many of the misses the multimodal score calls, and how many
+  positives the image score calls but the multimodal score misses. A median over fewer than
+  :data:`MIN_CELL` studies is withheld.
+* Studies without PSA are scored with imputed values here (the R4 main analysis), not with the
+  image-equation fallback.
 
 Marksheet columns that must never be model inputs (``center``, ``histopath_type``,
 ``case_ISUP``) are used here only to form strata of finished predictions (hard rule 4 concerns
@@ -43,6 +54,7 @@ Usage: ``make robustness RUNS="runs/train/<exp>/<run> ..."``
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,7 +68,7 @@ from prostatedx.clinical.baseline import make_model
 from prostatedx.data.labels import verification
 from prostatedx.data.manifests import data_root, load_sources
 from prostatedx.data.marksheet import labels, load_marksheet
-from prostatedx.data.splits import patient_of
+from prostatedx.data.splits import dev_study_keys, patient_of
 from prostatedx.evaluate.bootstrap import N_BOOT_DEFAULT, cluster_resamples, percentile_ci
 from prostatedx.evaluate.fusion_check import LADDER, PRIMARY, build_features
 from prostatedx.evaluate.fusion_nested import (
@@ -82,6 +94,7 @@ FACTORS = (0.8, 0.9, 1.1, 1.2)
 NOISE_SD = (0.1, 0.2)
 NOISE_DRAWS = 200
 MIN_PER_CLASS = 10
+MIN_CELL = 5
 SCORES = PRIMARY  # ("image", "image_clinical_psad")
 INPUTS = ("psa", "volume")
 ISUP_GROUPS = (2, 3, 4, 5)
@@ -169,41 +182,63 @@ def _mean(values: list[float]) -> float:
     return float(np.mean(values)) if values else float("nan")
 
 
+def _fold_mean(values: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Mean over the fold axis (1); NaN where any fold is undefined."""
+    return np.asarray(values.mean(axis=1), dtype=np.float64)
+
+
 def cutoff_transfer(
     fits: dict[int, FoldFit], rng: np.random.Generator, n_boot: int
 ) -> dict[str, Any]:
-    """Check 1: sensitivity and specificity on held-out folds at the transferred cut-offs."""
+    """Check 1: sensitivity and specificity on held-out folds at the transferred cut-offs.
+
+    A bootstrap replicate in which a fold has no positive (or no negative) study is left out
+    of that rate's interval; ``n_used`` counts the replicates that remain.
+    """
     draws = {f: list(cluster_resamples(fit.groups, rng, n_boot)) for f, fit in fits.items()}
     out: dict[str, Any] = {}
     for name in SCORES:
         called = {f: fit.score(name) >= fit.thresholds[name] for f, fit in fits.items()}
-        per_fold = {f: _rates(fit.y, called[f]) for f, fit in fits.items()}
+        point = np.array([[_rates(fit.y, called[f]) for f, fit in fits.items()]])
         boot = np.array(
             [
-                np.nanmean([_rates(fits[f].y[d[b]], called[f][d[b]]) for f, d in draws.items()], 0)
+                [_rates(fits[f].y[d[b]], called[f][d[b]]) for f, d in draws.items()]
                 for b in range(n_boot)
             ]
-        ).reshape(n_boot, 2)
+        )
         entry: dict[str, Any] = {"per_fold": {}}
         for j, key in enumerate(("sensitivity", "specificity")):
-            lo, hi = percentile_ci(boot[:, j][np.isfinite(boot[:, j])].tolist())
-            entry[key] = {"mean_of_folds": _mean([r[j] for r in per_fold.values()]), "lo": lo}
-            entry[key]["hi"] = hi
-        for f, (sens, spec) in per_fold.items():
-            entry["per_fold"][str(f)] = {"sensitivity": sens, "specificity": spec}
+            values = _fold_mean(boot[:, :, j])
+            used = values[np.isfinite(values)]
+            lo, hi = percentile_ci(used.tolist())
+            entry[key] = {
+                "mean_of_folds": float(_fold_mean(point[:, :, j])[0]),
+                "lo": lo,
+                "hi": hi,
+                "n_boot": n_boot,
+                "n_used": len(used),
+            }
+        for i, f in enumerate(fits):
+            entry["per_fold"][str(f)] = {
+                "sensitivity": float(point[0, i, 0]),
+                "specificity": float(point[0, i, 1]),
+            }
         out[name] = entry
     return out
 
 
 def _effect(fits: dict[int, FoldFit], changed: dict[int, pd.DataFrame]) -> dict[str, float]:
-    """Mean over folds of the multimodal score's AUROC change, rates and flipped calls."""
+    """Multimodal score, studies with a PSA: mean over folds of the AUROC change, the rates at
+    the fixed cut-off and the share of flipped calls."""
     name = PRIMARY[1]
     auroc = METRICS["auroc"]
     d_auc, sens, spec, flips = [], [], [], []
     for f, fit in fits.items():
-        base, new = fit.score(name), fit.score(name, changed[f])
-        d_auc.append(auroc(fit.y, new) - auroc(fit.y, base))
-        s, p = _rates(fit.y, new >= fit.thresholds[name])
+        has = fit.feats["log_psa"].notna().to_numpy()
+        y = fit.y[has]
+        base, new = fit.score(name)[has], fit.score(name, changed[f])[has]
+        d_auc.append(auroc(y, new) - auroc(y, base))
+        s, p = _rates(y, new >= fit.thresholds[name])
         sens.append(s)
         spec.append(p)
         flips.append(
@@ -313,17 +348,21 @@ def subgroups(fits: dict[int, FoldFit], strata: pd.DataFrame) -> dict[str, Any]:
     return out
 
 
-def _medians(feats: pd.DataFrame) -> dict[str, float]:
-    if feats.empty:
-        return {
-            "psa_ng_ml": float("nan"),
-            "model_volume_ml": float("nan"),
-            "lesion_max_prob": float("nan"),
-        }
+def _medians(feats: pd.DataFrame) -> dict[str, Any]:
+    """Medians of a group of positives; withheld below :data:`MIN_CELL` studies with a value."""
+
+    def median(values: pd.Series, log: bool) -> float | None:
+        values = values.dropna()
+        if len(values) < MIN_CELL:
+            return None
+        return float(np.exp(values.median()) if log else values.median())
+
     return {
-        "psa_ng_ml": float(np.exp(feats["log_psa"].median())),
-        "model_volume_ml": float(np.exp(feats["log_volume_model"].median())),
-        "lesion_max_prob": float(feats["lesion_max_prob"].median()),
+        "n": len(feats),
+        "n_with_psa": int(feats["log_psa"].notna().sum()) if len(feats) else 0,
+        "psa_ng_ml": median(feats["log_psa"], True),
+        "model_volume_ml": median(feats["log_volume_model"], True),
+        "lesion_max_prob": median(feats["lesion_max_prob"], False),
     }
 
 
@@ -374,6 +413,9 @@ def analyse(
         "folds": list(fits),
         "n_studies": int(sum(len(fit.y) for fit in fits.values())),
         "n_pos": int(sum(fit.y.sum() for fit in fits.values())),
+        "n_without_psa_left_out_of_input_error": int(
+            sum(fit.feats["log_psa"].isna().sum() for fit in fits.values())
+        ),
         "cutoff_transfer": cutoff_transfer(fits, rng, n_boot),
         "systematic_input_error": systematic_error(fits),
         "random_input_error": random_error(fits, rng),
@@ -383,11 +425,25 @@ def analyse(
 
 
 def read_qc_table(path: Path) -> pd.DataFrame:
-    """The preprocessing QC table indexed by study key (warning codes only are used)."""
-    qc = pd.read_csv(path, dtype=str).set_index("study_key")
-    if "warnings" not in qc.columns:
-        raise ValueError(f"{path.name} has no warnings column")
-    return qc
+    """Warning codes of the preprocessing QC table for development studies, by study key.
+
+    Rows of any other study (fold 4, unknown keys) are dropped as the file is read; nothing is
+    computed on them. The table holds no labels.
+    """
+    qc = pd.read_csv(path, dtype=str, usecols=["study_key", "warnings"])
+    qc = qc[qc["study_key"].isin(set(dev_study_keys()))]
+    return qc.set_index("study_key")
+
+
+def strict_json(value: Any) -> Any:
+    """``value`` with every non-finite number replaced by ``None`` (strict JSON has no NaN)."""
+    if isinstance(value, dict):
+        return {k: strict_json(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [strict_json(v) for v in value]
+    if isinstance(value, float) and not np.isfinite(value):
+        return None
+    return value
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -412,6 +468,8 @@ def main(argv: list[str] | None = None) -> None:
     runs = [describe_run(p) for p in args.run_dir]
     if args.experiment != SCRATCH:
         check_official(runs, folds)
+    if args.qc_table and not args.qc_table.is_file():
+        raise SystemExit(f"QC table not found: {args.qc_table.name} (run make preprocess first)")
     qc = read_qc_table(args.qc_table) if args.qc_table else None
     result = analyse(folds, marksheet, qc, args.n_boot)
     result["runs"] = runs
@@ -422,11 +480,14 @@ def main(argv: list[str] | None = None) -> None:
         "noise_sd": list(NOISE_SD),
         "noise_draws": NOISE_DRAWS,
         "min_per_class": MIN_PER_CLASS,
-        "qc_table": bool(args.qc_table),
+        "min_cell": MIN_CELL,
+        "qc_table_sha256": (
+            hashlib.sha256(args.qc_table.read_bytes()).hexdigest() if args.qc_table else None
+        ),
     }
     prov = provenance.collect(args.experiment, SEED, {"n_boot": args.n_boot})
     out = provenance.run_dir(args.out or data_root() / "runs", args.experiment, prov["git_sha"])
-    (out / RESULT_FILE).write_text(json.dumps(result, indent=2))
+    (out / RESULT_FILE).write_text(json.dumps(strict_json(result), indent=2, allow_nan=False))
     (out / "provenance.json").write_text(json.dumps(prov, indent=2))
     transfer = result["cutoff_transfer"]
     log.info(

@@ -90,9 +90,9 @@ def test_cutoffs_come_from_the_other_folds_only() -> None:
 
 def test_a_common_factor_cannot_change_the_auroc_but_moves_the_calls() -> None:
     folds, ms = _data()
-    out = rb.systematic_error(
-        {f: fit for f, fit in rb.fit_folds(folds, ms).items() if f in rb.HEADLINE_FOLDS}
-    )
+    ms.loc[ms.index[::15], "psa"] = np.nan  # some studies without PSA, as in the real marksheet
+    fits = {f: fit for f, fit in rb.fit_folds(folds, ms).items() if f in rb.HEADLINE_FOLDS}
+    out = rb.systematic_error(fits)
     for which in rb.INPUTS:
         for factor in rb.FACTORS:
             assert out[which][str(factor)]["delta_auroc"] == pytest.approx(0.0, abs=1e-12)
@@ -100,6 +100,59 @@ def test_a_common_factor_cannot_change_the_auroc_but_moves_the_calls() -> None:
     assert low["sensitivity"] <= high["sensitivity"]  # PSA is higher in positives here
     assert low["specificity"] >= high["specificity"]
     assert high["share_of_calls_flipped"] > 0
+    noisy = rb.random_error(fits, np.random.default_rng(0))["psa"]["0.2"]
+    assert noisy["share_of_calls_flipped"]["mean"] > 0
+
+
+def test_cutoff_reaches_the_target_on_its_fitting_rows() -> None:
+    folds, ms = _data()
+    fit = rb.fit_folds(folds, ms)[1]
+    others = [f for f in folds if f != 1]
+    x = pd.concat([rb.build_features(folds[f], ms) for f in others])
+    y = np.concatenate([folds[f]["y"].to_numpy() for f in others])
+    for name in rb.SCORES:
+        called = fit.score(name, x) >= fit.thresholds[name]
+        assert called[y == 1].mean() >= rb.TARGET_SENSITIVITY
+
+
+def test_small_groups_get_no_median_and_the_output_is_strict_json() -> None:
+    folds, ms = _data()
+    feats = rb.build_features(folds[1], ms)
+    one = rb._medians(feats.iloc[:1])
+    assert one["n"] == 1 and one["psa_ng_ml"] is None and one["lesion_max_prob"] is None
+    assert rb._medians(feats.iloc[: rb.MIN_CELL])["psa_ng_ml"] is not None
+    assert rb._medians(feats.iloc[:0]) == {
+        "n": 0, "n_with_psa": 0, "psa_ng_ml": None, "model_volume_ml": None, "lesion_max_prob": None
+    }  # fmt: skip
+    out = rb.strict_json({"a": float("nan"), "b": [1.0, float("inf")], "c": {"d": 2}})
+    assert out == {"a": None, "b": [1.0, None], "c": {"d": 2}}
+    json.dumps(rb.strict_json(rb.analyse(folds, ms, None, n_boot=5)), allow_nan=False)
+
+
+def test_qc_table_reader_drops_every_non_development_row(tmp_path: Path) -> None:
+    dev, locked = dev_folds()[1][0], sorted(test_lock.locked_study_keys())[0]
+    rows = [
+        {"study_key": dev, "fold4_locked": "False", "passed": "True", "warnings": "A;B"},
+        {"study_key": locked, "fold4_locked": "True", "passed": "True", "warnings": "A"},
+        {"study_key": "99999_9999999", "fold4_locked": "False", "passed": "True", "warnings": ""},
+    ]
+    path = tmp_path / "qc_table.csv"
+    pd.DataFrame(rows).to_csv(path, index=False)
+    qc = rb.read_qc_table(path)
+    assert list(qc.index) == [dev]
+    assert list(qc.columns) == ["warnings"]
+
+
+def test_one_class_replicates_are_left_out_of_the_interval() -> None:
+    folds, ms = _data()
+    fits = {f: fit for f, fit in rb.fit_folds(folds, ms).items() if f in rb.HEADLINE_FOLDS}
+    fit = fits[1]
+    keep = np.r_[np.flatnonzero(fit.y == 1)[:1], np.flatnonzero(fit.y == 0)[:6]]
+    fits[1] = rb.FoldFit(
+        fit.y[keep], fit.groups[keep], fit.feats.iloc[keep], fit.models, fit.thresholds
+    )
+    sens = rb.cutoff_transfer(fits, np.random.default_rng(0), 80)["image"]["sensitivity"]
+    assert sens["n_boot"] == 80 and 0 < sens["n_used"] < 80
 
 
 def test_analyse_known_structure_and_counts() -> None:
@@ -112,6 +165,7 @@ def test_analyse_known_structure_and_counts() -> None:
     transfer = out["cutoff_transfer"]["image_clinical_psad"]["sensitivity"]
     assert transfer["lo"] <= transfer["mean_of_folds"] <= transfer["hi"]
     assert 0.75 < transfer["mean_of_folds"] <= 1.0  # the cut-off aims at 0.90 on other folds
+    assert transfer["n_used"] == 20
     noise = out["random_input_error"]["psa"]
     assert (
         noise["0.2"]["share_of_calls_flipped"]["mean"]
@@ -123,6 +177,7 @@ def test_analyse_known_structure_and_counts() -> None:
     assert groups["verification"]["mri_only"]["n_pos"] == 0
     assert groups["verification"]["mri_only"]["folds_counted"] == 0
     assert np.isnan(groups["verification"]["mri_only"]["image"])
+    assert out["n_without_psa_left_out_of_input_error"] == 0
     assert set(groups["qc_OBLIQUE_T2W"]) == {"yes", "no"}
     missed = out["missed_cancers"]
     assert missed["positives"] == out["n_pos"]
@@ -179,5 +234,7 @@ def test_main_writes_aggregates_only(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert sorted(p.name for p in out.iterdir()) == [rb.RESULT_FILE, "provenance.json"]
     text = (out / rb.RESULT_FILE).read_text()
     doc = json.loads(text)
-    assert doc["rule"]["qc_table"] is True
+    assert len(doc["rule"]["qc_table_sha256"]) == 64
+    assert doc["subgroups"]["verification"]["mri_only"]["image"] is None  # strict JSON, no NaN
+    assert "NaN" not in text
     assert not any(key in text for key in ms.index)
