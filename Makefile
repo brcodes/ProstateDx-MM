@@ -229,9 +229,14 @@ serve-build:  ## build the slim serve image (linux/amd64, non-root, no torch)
 	$(COMPOSE) build api
 
 serve:  ## Orthanc (DICOMweb + OHIF) + inference API on 127.0.0.1:8042 / :8000
-	@test -f "$(PROSTATEDX_MODEL_HOST_DIR)/bundle.json" || \
+	@test -n "$(DATA)" || test "$(PROSTATEDX_MODEL_HOST_DIR)" != "/models/dummy-untrained" || \
+	  (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(COMPOSE) build api
+	@# Looked up inside a container: the Mac Terminal may not read the data drive, Docker can.
+	@$(COMPOSE) run --rm --no-deps -T --entrypoint python api -c \
+	  "import pathlib, sys; sys.exit(not pathlib.Path('/model/bundle.json').is_file())" || \
 	  (echo "No bundle in $(PROSTATEDX_MODEL_HOST_DIR); run make export-dummy" && exit 1)
-	$(COMPOSE) up -d --build --wait orthanc api
+	$(COMPOSE) up -d --wait orthanc api
 
 serve-down:  ## stop the sandbox (keeps the Orthanc volume; add ARGS=-v to delete it)
 	$(COMPOSE) down $(ARGS)
