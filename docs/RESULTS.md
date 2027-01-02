@@ -390,17 +390,27 @@ changed because of this (ADR-0015 point 5).
 
 ### Within-fold secondary analyses, image-only network
 
-From each run's `fusion_check.json`. These equations are cross-fitted inside one fold, so they differ from the scores above.
+From each run's `fusion_check.json`. These equations are cross-fitted inside one fold, on far fewer studies, so they differ from
+the scores above. Compare rows only within this table.
 
 | | Fold 1 | Fold 2 | Fold 3 |
 |---|---|---|---|
+| All studies (positives) | 298 (77) | 302 (88) | 303 (83) |
+| ... image / multimodal equation AUROC | 0.792 / 0.823 | 0.757 / 0.814 | 0.736 / 0.845 |
+| ... difference | +0.031 (0.004 to 0.063) | +0.057 (0.017 to 0.100) | +0.109 (0.062 to 0.160) |
 | Biopsy-verified studies (positives) | 189 (77) | 208 (88) | 206 (83) |
 | ... image / multimodal equation AUROC | 0.724 / 0.740 | 0.683 / 0.718 | 0.692 / 0.781 |
 | ... difference | +0.016 (−0.017 to 0.046) | +0.035 (−0.010 to 0.082) | +0.089 (0.041 to 0.141) |
 | Image-equivocal third, difference | +0.050 (−0.042 to 0.147) | +0.061 (−0.034 to 0.152) | −0.018 (−0.117 to 0.070) |
+| Specificity at 90 % sensitivity, image / multimodal equation | 0.149 / 0.489 | 0.112 / 0.481 | 0.095 / 0.577 |
+| ... difference | +0.339 (−0.145 to 0.514) | +0.369 (−0.157 to 0.516) | +0.482 (0.068 to 0.592) |
 
-**Both scores are clearly lower among biopsy-verified studies** than over all studies. Many negatives are MRI-negative and were never biopsied, and those are
-the easier ones. Specificity at 90 % sensitivity is in the files; its intervals are too wide to use.
+- **Both scores are lower among biopsy-verified studies** than over all studies of the same fold, by 0.044 to 0.074 (image) and 0.064 to 0.096
+  (multimodal). Many negatives are MRI-negative and were never biopsied, and those are the easier ones.
+- **At 90 % sensitivity the image score alone spares few negatives** (specificity 0.10 to 0.15). The multimodal equation reaches 0.48 to 0.58. The
+  intervals are very wide, and only fold 3 excludes 0.
+- The fold 3 image equation does much worse when fitted inside the fold (0.736) than when fitted across folds (0.815), which inflates every fold 3
+  difference in this table. The word "gain" that the tool prints for these runs is not a finding; the reading comes from the primary comparison only.
 
 ### Limitations
 
