@@ -263,6 +263,8 @@ def test_only_complete_and_unchanged_studies_are_reused(data: tuple[Path, list[P
     lesion = rs._lesion_file(task, inputs)
     sitk.WriteImage(sitk.ReadImage(str(lesion)) * 0, str(lesion))
     assert not rs.finished(task, inputs, cases)
+    rs._work(rs.Task(task.key, 1, None), cases)  # the annotation is gone: its old maps go too
+    assert not maps.exists()
 
 
 def test_a_lesion_outside_the_crop_counts_as_missed(tmp_path: Path) -> None:

@@ -257,6 +257,7 @@ def _work(task: Task, cases: Path) -> str:
     made_from = fingerprint(task, _WORKER["inputs"])  # before reading, so a change is noticed
     facts, maps = score_study(task, _WORKER["inputs"], _WORKER["networks"])
     facts |= {"inputs": made_from, "has_maps": bool(maps)}
+    (cases / f"{task.key}.npz").unlink(missing_ok=True)  # of an attempt with other inputs
     if maps:
         tmp = cases / f".{task.key}.npz"
         with tmp.open("wb") as f:
