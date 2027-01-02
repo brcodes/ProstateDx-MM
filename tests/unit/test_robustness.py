@@ -121,6 +121,17 @@ def test_small_groups_get_no_median_and_the_output_is_strict_json() -> None:
     one = rb._medians(feats.iloc[:1])
     assert one["n"] == 1 and one["psa_ng_ml"] is None and one["lesion_max_prob"] is None
     assert rb._medians(feats.iloc[: rb.MIN_CELL])["psa_ng_ml"] is not None
+    even = pd.DataFrame(
+        {
+            "log_psa": np.log([1.0, 2.0, 4.0, 16.0, 32.0, 64.0]),
+            "log_volume_model": np.log([10.0, 20.0, 40.0, 60.0, 80.0, 100.0]),
+            "lesion_max_prob": [0.1, 0.2, 0.3, 0.5, 0.6, 0.7],
+        }
+    )
+    medians = rb._medians(even)  # in original units, not the geometric mean of the middle two
+    assert medians["psa_ng_ml"] == pytest.approx(10.0)
+    assert medians["model_volume_ml"] == pytest.approx(50.0)
+    assert medians["lesion_max_prob"] == pytest.approx(0.4)
     assert rb._medians(feats.iloc[:0]) == {
         "n": 0, "n_with_psa": 0, "psa_ng_ml": None, "model_volume_ml": None, "lesion_max_prob": None
     }  # fmt: skip
@@ -173,6 +184,11 @@ def test_analyse_known_structure_and_counts() -> None:
     )
     groups = out["subgroups"]
     assert set(groups["center"]) == {"RUMC", "ZGT"}
+    everyone = groups["all_studies"]["all"]
+    assert everyone["n"] == 450 and everyone["folds_counted"] == 3
+    assert everyone["difference"] == pytest.approx(
+        everyone["image_clinical_psad"] - everyone["image"]
+    )
     assert sum(v["n"] for v in groups["center"].values()) == 450
     assert groups["verification"]["mri_only"]["n_pos"] == 0
     assert groups["verification"]["mri_only"]["folds_counted"] == 0
@@ -235,6 +251,7 @@ def test_main_writes_aggregates_only(tmp_path: Path, monkeypatch: pytest.MonkeyP
     text = (out / rb.RESULT_FILE).read_text()
     doc = json.loads(text)
     assert len(doc["rule"]["qc_table_sha256"]) == 64
+    assert len(doc["rule"]["marksheet_sha256"]) == 64
     assert doc["subgroups"]["verification"]["mri_only"]["image"] is None  # strict JSON, no NaN
     assert "NaN" not in text
     assert not any(key in text for key in ms.index)

@@ -192,7 +192,7 @@ result is fragile.
   (median 1, standard deviation of the log 0.1 or 0.2), 200 seeded draws: mean and 2.5-97.5
   percentile range over the draws (a spread, not a confidence interval) of the AUROC change,
   sensitivity, specificity and share of flipped calls.
-- **4. Subgroups.** AUROC of both scores and their difference by center, label verification
+- **4. Subgroups.** AUROC of both scores and their difference over all studies and by center, label verification
   (histology or MRI only), PSA band, age band, model volume band and each preprocessing warning. A
   stratum counts in a fold only with at least 10 studies of each class; the mean is over the folds
   that count, and the counts are given. No intervals: the strata are many and small, and are read

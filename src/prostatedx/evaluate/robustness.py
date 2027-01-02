@@ -29,7 +29,8 @@ across-folds result (``docs/RESULTS.md`` R4) was known; none of the numbers belo
   seeded draws. Reported: mean and 2.5-97.5 percentile range over the draws (a spread, not a
   confidence interval) of the AUROC change, sensitivity, specificity and share of flipped
   calls.
-* Check 4, subgroups: AUROC of both scores and their difference in strata by center, label
+* Check 4, subgroups: AUROC of both scores and their difference over all studies and in
+  strata by center, label
   verification, PSA band, age band, model gland volume band and, when a QC table is given, each
   preprocessing warning. A stratum counts in a fold only with at least
   :data:`MIN_PER_CLASS` studies of each class there; the mean is over the folds that count.
@@ -299,6 +300,7 @@ def strata_table(
     volume = pd.concat([oof["gland_volume_ml"] for oof in folds.values()]).astype(float)
     table = pd.DataFrame(
         {
+            "all_studies": "all",
             "center": ms["center"].astype(str),
             "verification": verification(ms),
             "psa_band": band(pd.to_numeric(ms["psa"], errors="coerce"), PSA_EDGES, "ng/mL"),
@@ -355,7 +357,7 @@ def _medians(feats: pd.DataFrame) -> dict[str, Any]:
         values = values.dropna()
         if len(values) < MIN_CELL:
             return None
-        return float(np.exp(values.median()) if log else values.median())
+        return float((np.exp(values) if log else values).median())  # median in original units
 
     return {
         "n": len(feats),
@@ -481,6 +483,7 @@ def main(argv: list[str] | None = None) -> None:
         "noise_draws": NOISE_DRAWS,
         "min_per_class": MIN_PER_CLASS,
         "min_cell": MIN_CELL,
+        "marksheet_sha256": hashlib.sha256(ms_path.read_bytes()).hexdigest(),
         "qc_table_sha256": (
             hashlib.sha256(args.qc_table.read_bytes()).hexdigest() if args.qc_table else None
         ),
