@@ -111,8 +111,13 @@ def nested_scores(
     folds: dict[int, pd.DataFrame],
     marksheet: pd.DataFrame,
     compare: dict[int, pd.DataFrame] | None = None,
+    feats: dict[int, pd.DataFrame] | None = None,
 ) -> FoldScores:
-    """Scores of every rung for every fold, each from equations fitted on the other folds."""
+    """Scores of every rung for every fold, each from equations fitted on the other folds.
+
+    ``feats`` replaces the equations' inputs computed from ``folds``, for inputs averaged over
+    several networks of a fold (:mod:`prostatedx.evaluate.rescore`).
+    """
     for f, oof in folds.items():
         absent = oof.index.difference(marksheet.index)
         if len(absent):
@@ -121,7 +126,10 @@ def nested_scores(
             raise ValueError(f"the out-of-fold file of fold {f} has an empty case_logit")
     if compare is not None and set(compare) != set(folds):
         raise ValueError("the comparator runs must cover exactly the folds of the main runs")
-    feats = {f: build_features(oof, marksheet) for f, oof in folds.items()}
+    if feats is None:
+        feats = {f: build_features(oof, marksheet) for f, oof in folds.items()}
+    if any(not feats[f].index.equals(oof.index) for f, oof in folds.items()):
+        raise ValueError("the equations' inputs and the out-of-fold rows differ in studies")
     ys: dict[int, npt.NDArray[Any]] = {}
     groups: dict[int, npt.NDArray[Any]] = {}
     for f, oof in folds.items():
