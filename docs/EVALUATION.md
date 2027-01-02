@@ -196,6 +196,51 @@ written: R4, and nothing about the new crop.
 The case score itself (average, equation, calibration, cut-offs) is `prostatedx.clinical.case_score`: plain
 numbers and NumPy, shared by this rescoring, the locked evaluation and the service.
 
+## Robustness checks on the development result (rule written 2 Jan 2027, before their first run)
+
+`prostatedx.evaluate.robustness`, `make robustness`. Descriptive checks of the two main case scores
+of ADR-0015 (the `image` and `image_clinical_psad` equations on the image-only networks), folds 1-3,
+development data only. The across-folds result (`docs/RESULTS.md` R4) was known when this was
+written; none of the numbers these checks produce were. Nothing here carries a reading, changes the
+recipe or the equations, or is a claim. Their purpose is to show before the locked tests where the
+result is fragile.
+
+- **Equations:** fitted for fold *k* on the other three development folds, as in `fusion_nested`.
+- **Cut-off:** per fold and score, the highest threshold with at least 90 % sensitivity on the
+  fitting rows, applied unchanged to the held-out fold.
+- **1. Cut-off transfer.** Sensitivity and specificity on the held-out folds at that cut-off, mean
+  of folds, 95 % patient bootstrap within folds with the cut-offs fixed. It shows whether a frozen
+  cut-off keeps its sensitivity on new patients.
+- **Checks 2 and 3** concern the multimodal score and only studies with a PSA: a study without one
+  has no PSA or density to get wrong, and its imputed values would not move. The number left out is
+  reported.
+- **2. Systematic input error.** PSA, or the model's gland volume, multiplied by 0.8, 0.9, 1.1 or
+  1.2 for every study (for example another assay, or a gland head that measures small). A common
+  factor moves the score of every study with a PSA equally, so their AUROC cannot change;
+  sensitivity, specificity and the share of flipped calls are reported.
+- **3. Random input error.** Each study's PSA, or volume, multiplied by its own log-normal factor
+  (median 1, standard deviation of the log 0.1 or 0.2), 200 seeded draws: mean and 2.5-97.5
+  percentile range over the draws (a spread, not a confidence interval) of the AUROC change,
+  sensitivity, specificity and share of flipped calls.
+- **4. Subgroups.** AUROC of both scores and their difference over all studies and by center, label verification
+  (histology or MRI only), PSA band, age band, model volume band and each preprocessing warning. A
+  stratum counts in a fold only with at least 10 studies of each class; the mean is over the folds
+  that count, and the counts are given. No intervals: the strata are many and small, and are read
+  as a pattern. The histology stratum is selected on the outcome's pathway (biopsy was decided from
+  MRI and PSA), so its AUROC is biased and is read only next to the all-studies value.
+- **5. Missed cancers.** Positives below the image score's cut-off: how many, by ISUP grade group,
+  with median PSA, model volume and highest lesion-map probability next to the positives it calls,
+  how many of them the multimodal score calls, and how many positives the image score calls but the
+  multimodal score misses. A median over fewer than 5 studies is withheld.
+- Studies without PSA are scored with imputed values here, as in the R4 main analysis, not with the
+  image-equation fallback.
+
+`center`, `histopath_type` and `case_ISUP` are used only to form strata of finished predictions;
+they never enter an equation (hard rule 4). PI-RADS is not used. The output holds counts and summary
+statistics only. Not covered here: the crop found by the model instead of the supplied masks (a
+rescoring of the networks, done separately), retraining variation (needs more seeds) and image
+perturbations.
+
 ## Choices the SAP must freeze (current defaults are proposals)
 
 The draft plan is `docs/SAP.md` (2 Jan 2027, not approved, not frozen). Where the two differ, the plan goes first.
@@ -218,6 +263,8 @@ The draft plan is `docs/SAP.md` (2 Jan 2027, not approved, not frozen). Where th
 | Non-inferiority margin, multimodal vs image-only case score (ΔAUROC) | 0.02 (suggestion; B decides) | not in code; `fusion_nested` reports the interval |
 
 ## Tests
+
+`tests/unit/test_robustness.py`: density moves with PSA and against volume; cut-offs never use the held-out fold; a common factor leaves the AUROC of studies with a PSA unchanged, also when other studies lack one; the cut-off reaches 90 % on its fitting rows; medians of small groups are withheld; the output is strict JSON; fold-4 rows of the QC table are dropped; counts add up; refusals name no study; the command writes aggregates only.
 
 `tests/unit/test_fusion_nested.py`: a planted gain is found across folds; the headline leaves fold 0 out of scoring but not of fitting; a fold's labels never change its own scores; intervals do not depend on the comparator; studies without PSA get the image equation's score; refusals (repeated, single or locked folds, shared patients, label or study mismatch, runs that are not official) name no study; the command writes aggregates only.
 

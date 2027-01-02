@@ -30,7 +30,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check fusion-nested rescore-folds score-runs score-folds modal-upload-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check fusion-nested rescore-folds robustness score-runs score-folds modal-upload-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -186,6 +186,11 @@ rescore-folds:  ## free, CPU, a few hours: dev folds 0-3 scored again from the r
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	$(RUN) bash scripts/rescore_folds.sh $(or $(WORKERS),5) $(addprefix /data/,$(or $(RUNS),$(IMG_RUNS)))
 
+robustness:  ## descriptive, CPU, minutes: input error, cut-off transfer, subgroups and missed cancers for the two case equations: RUNS="runs/train/<exp>/<run> ..." (the four image-only runs) -> runs/robustness/<stamp>/metrics.json
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	@test -n "$(RUNS)" || (echo 'Set RUNS="runs/train/<experiment>/<run name> ..." (one run per fold)' && exit 1)
+	$(RUN) python -m prostatedx.evaluate.robustness --run-dir $(addprefix /data/,$(RUNS)) --qc-table /data/$(or $(QC),preprocessed/v1.2.0/qc_table.csv) $(ARGS)
+
 # One command after a pair of Modal runs. REFS: finished runs whose fusion_check.json goes in too.
 score-runs:  ## fetch, score (eval-fold + fusion-check) and pack a pair of runs, about an hour, free: MM=<exp>/<run name> IMG=<exp>/<run name> -> scores_<mm exp>_<run name>.tar.gz in the repo folder
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
@@ -230,9 +235,14 @@ serve-build:  ## build the slim serve image (linux/amd64, non-root, no torch)
 	$(COMPOSE) build api
 
 serve:  ## Orthanc (DICOMweb + OHIF) + inference API on 127.0.0.1:8042 / :8000
-	@test -f "$(PROSTATEDX_MODEL_HOST_DIR)/bundle.json" || \
+	@test -n "$(DATA)" || test "$(PROSTATEDX_MODEL_HOST_DIR)" != "/models/dummy-untrained" || \
+	  (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	$(COMPOSE) build api
+	@# Looked up inside a container: the Mac Terminal may not read the data drive, Docker can.
+	@$(COMPOSE) run --rm --no-deps -T --entrypoint python api -c \
+	  "import pathlib, sys; sys.exit(not pathlib.Path('/model/bundle.json').is_file())" || \
 	  (echo "No bundle in $(PROSTATEDX_MODEL_HOST_DIR); run make export-dummy" && exit 1)
-	$(COMPOSE) up -d --build --wait orthanc api
+	$(COMPOSE) up -d --wait orthanc api
 
 serve-down:  ## stop the sandbox (keeps the Orthanc volume; add ARGS=-v to delete it)
 	$(COMPOSE) down $(ARGS)
