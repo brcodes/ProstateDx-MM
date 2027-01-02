@@ -112,7 +112,7 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   on folds 0-3 on 1 Jan 2027 (R4). `make robustness` (2 Jan 2027, rule in `docs/EVALUATION.md`, not yet run on real data): descriptive checks of
   the two case equations against input error, cut-off transfer, subgroups and missed cancers. Exploratory `make fusion-check` (rule in `docs/EVALUATION.md`): does clinical data add to
   the lesion map within one fold (R3, R4). Open: WS4 4-fold CV × 3 seeds (one seed done; more need B's approval) and ablations, the
-  CV/OOF driver that writes these outputs with provenance, `docs/SAP.md` (draft of 2 Jan 2027; twelve choices open for B, nothing frozen) freezing the
+  CV/OOF driver that writes these outputs with provenance, `make rescore-folds` (folds 0-3 on the service's crop; built 2 Jan 2027, not yet run on real data), `docs/SAP.md` (draft of 2 Jan 2027; twelve choices open for B, nothing frozen) freezing the
   choices listed in EVALUATION.md, `sap-v1`; WS5 the one-time runs after unlock.
 - **WS6** — done (provisional on GATE 5; synthetic DICOM and an untrained random-init model
   only): ONNX export with torch-vs-ONNX Runtime parity and a hash-pinned model bundle

@@ -22,6 +22,7 @@ before any unlock.
 | `case_level` | One-call bundle per model (AUROC/AUPRC with clustered and DeLong CIs, frozen operating points, calibration) and pairwise model comparisons | case level |
 | `plots` | ROC (with bootstrap band), PR, reliability, decision curve, forest, Bland–Altman PNGs | figures |
 | `fusion_check` | Exploratory (`make fusion-check`): do age, PSA and model PSAD add to the lesion map of a finished fold run? Cross-fitted logistic ladder, paired ΔAUROC; rule below | exploration, not a gate |
+| `ensemble`, `rescore` | Scoring of raw studies with one or more image-only networks on the crop they find themselves, and the comparison of that crop with the supplied-mask crop on folds 0-3 (`make rescore-folds`); rule below | SAP D4, D6 |
 | `fold` | GATE 3 scoring of one trained fold (`make eval-fold`): case AUROC, lesion AP, gland Dice and volume agreement, paired ΔAUROC to another run, checked against the limits in ADR-0014 | GATE 3 |
 | `metrics` | WS1 helpers kept for the clinical baseline; `cluster_bootstrap_ci` now delegates to `bootstrap` (same random draws, same output) | — |
 
@@ -166,6 +167,38 @@ fold 0 was known. Its one official run is `docs/RESULTS.md` R4 (1 Jan 2027).
   if clinical data help a little, so superiority of the multimodal score is not a claim to
   pre-specify; a non-inferiority margin is a SAP choice (below) and is not applied by the tool.
 
+## Development scores on the service's crop (rule written 2 Jan 2027, before the first real run)
+
+`prostatedx.evaluate.rescore`, `make rescore-folds`. Free, CPU. SAP decision D6 and section 11: every
+development score so far used a crop centred on the supplied gland mask, which the service does not have.
+Folds 0-3 are scored again from the raw images with the service's crop (the network finds the gland), and
+the case equations are refitted across folds on the new numbers. What was known when the rule was
+written: R4, and nothing about the new crop.
+
+- **Compared:** the `image` equation and the multimodal equation with the image fallback for studies without
+  PSA. Each is fitted on its own crop's rows, as it would be used.
+- **Headline:** mean AUROC of folds 1-3, service crop minus mask crop, same studies, 95 % paired patient
+  bootstrap. `kept` = the whole interval is above -0.02; `worse` = the whole interval is below -0.02;
+  otherwise `undetermined`. 0.02 is the margin proposed in the SAP (D2).
+- **Consequence:** if both scores are `kept` and the mean lesion AP of folds 1-3 falls by at most 0.03
+  (a judgement, not derived from data), the recipe is unchanged and the extra seeds may start. Anything else
+  stops the plan: the causes are looked at and B decides. A new recipe would need its own amendment.
+- **Lesion AP:** both crops are scored in this run and judged on the uncropped grid against the same target, so a
+  lesion that a crop misses counts as missed. (Changed before the first real run, after review: the first version
+  used targets cut to each crop, which hides such lesions.) The AP of `make eval-fold`, whose target is cut to the mask crop,
+  is listed for reference. Lesions cut (over 10 % outside) or missed by the service's crop are also counted.
+- **Resuming:** a kept study is reused only if its label, annotation, gland mask and images are unchanged and its maps are there.
+- **Control:** before each fold, three studies are scored on the training crop and must reproduce the run's own
+  `oof.csv` (case logit within 0.1). It shows that checkpoint, data and preprocessing are the same.
+- **Descriptive:** gland Dice and volume against the whole supplied mask (gland outside the crop counts as missed), distance between the two crop centres, share of the gland outside the crop,
+  number of gland predictions, and how many studies the service's field-of-view check (central box) would flag
+  or refuse. All are scored: the governing check is the one of the v1.2.0 run (SAP section 3).
+- Several seeds per fold are supported: one crop from the mean gland map, numbers averaged after the
+  transformation (SAP section 4). The rule above is for one network per fold.
+
+The case score itself (average, equation, calibration, cut-offs) is `prostatedx.clinical.case_score`: plain
+numbers and NumPy, shared by this rescoring, the locked evaluation and the service.
+
 ## Robustness checks on the development result (rule written 2 Jan 2027, before their first run)
 
 `prostatedx.evaluate.robustness`, `make robustness`. Descriptive checks of the two main case scores
@@ -237,6 +270,8 @@ The draft plan is `docs/SAP.md` (2 Jan 2027, not approved, not frozen). Where th
 `tests/unit/test_robustness.py`: density moves with PSA and against volume; cut-offs never use the held-out fold; a common factor leaves the AUROC of studies with a PSA unchanged, also when other studies lack one; the cut-off reaches 90 % on its fitting rows; medians of small groups are withheld; the output is strict JSON; fold-4 rows of the QC table are dropped; counts add up; refusals name no study; the command writes aggregates only.
 
 `tests/unit/test_fusion_nested.py`: a planted gain is found across folds; the headline leaves fold 0 out of scoring but not of fitting; a fold's labels never change its own scores; intervals do not depend on the comparator; studies without PSA get the image equation's score; refusals (repeated, single or locked folds, shared patients, label or study mismatch, runs that are not official) name no study; the command writes aggregates only.
+
+`tests/unit/test_rescore.py`, `test_case_score.py`: the crop follows the network and never the supplied mask; networks share one crop; the service's field-of-view verdict equals the pipeline's without a mask; averaged inputs equal the shared case score; the plain-number equations equal the fitted pipelines, missing values included; a checkpoint that does not reproduce its rows is refused; fold 4 is refused; aggregates only.
 
 `tests/unit/test_fusion_check.py`: a planted clinical gain is found, no planted gain is not read as gain, report columns are never read, locked or mixed-fold files are refused.
 
