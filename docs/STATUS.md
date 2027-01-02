@@ -13,8 +13,8 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
 | WS0 | Foundation: scaffold, data, licenses | 90% | gate passed | — | GATE 0 | `ws0-data-manifests` | 2026-12-17 |
 | WS1 | Labels, splits, clinical baseline | 100% | gate passed | GATE 0 (passed) | GATE 1 | `ws1-results` | 2026-12-17 |
 | WS2 | Imaging I/O, preprocessing, DICOM conformance | 100% | gate passed | GATE 0 (passed) | GATE 2 | `claude/project-thread-vm2i5c` | 2026-12-30 |
-| WS3 | Model and training | 90% | gate passed | GATE 2 (passed); GPU spend still needs B's approval | GATE 3 | `claude/project-thread-lctkf1` | 2026-12-31 |
-| WS4 | CV, ablations, SAP | 10% | in progress | GATE 3 (passed); GPU spend still needs B's approval | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2026-12-31 |
+| WS3 | Model and training | 90% | gate passed | GATE 2 (passed); GPU spend still needs B's approval | GATE 3 | `claude/project-thread-lctkf1` | 2027-01-02 |
+| WS4 | CV, ablations, SAP | 10% | in progress | GATE 3 (passed); GPU spend still needs B's approval | GATE 4 (`sap-v1`) | `ws4-eval` (eval toolkit) | 2027-01-02 |
 | WS5 | Locked internal + external evaluation | 20% | provisional | GATE 4; eval code can be built on dev-fold/synthetic data | GATE 5 | `ws4-eval` (eval toolkit) | 2026-12-17 |
 | WS6 | Serving and deployment | 60% | provisional | GATE 5 for real weights and release; service code can use dummy weights | GATE 6 | `ws6-serving` | 2026-12-17 |
 | WS7 | Docs and presentation | 40% | in progress (result cells provisional) | GATE 5 for any reported result | — | `ws7-docs` | 2026-12-17 |
@@ -98,17 +98,19 @@ test unlocks and releases wait for the upstream gate; code, tests and docs may r
   the gap between them is not a clean measure of the clinical inputs. GATE 3 passed on 31 Dec 2026 with the volume miss accepted by B (gate log).
   The image-first test on fold 0 (ADR-0010 amendment 2) is done (R3): it stopped the overfitting but failed two of its
   preset checks, so the training change is dropped. The case equation won rule 1, and ADR-0015 now makes
-  equations on the image-only network the case score. Fold 0 is closed for recipe choices. Open: folds 1-3 with the frozen recipe, six runs; the first attempt was
-  cancelled after 16 minutes by a launcher fault (sunk-cost log), and a repeat needs B's approval; their comparison rules are in ADR-0015, and the cross-fold scoring code must be merged before they are scored.
+  equations on the image-only network the case score. Fold 0 is closed for recipe choices. Folds 1-3 are trained once each with the frozen recipe (1 Jan 2027, second launch; the first was
+  cancelled by a launcher fault, sunk-cost log) and judged by the rules of ADR-0015 (R4): MRI-only score 0.810, with clinical data 0.838,
+  difference +0.027 (95 % CI 0.011 to 0.044), so clinical data add to the image score. Development result, one seed per fold. Open: the
+  export bundle and service must apply the case equations instead of the learned head (ADR-0015, Consequences).
 - **WS4 / WS5** — done (GATE 3 passed 31 Dec 2026; provisional on GATE 4 for any test
   number; synthetic data only): `prostatedx.evaluate` toolkit (`docs/EVALUATION.md`):
   patient-clustered bootstrap, DeLong, `picai_eval` wrappers (AP, ranking score, lesion
   sensitivity at FP/case, permutation test), OOF-fixed operating points, calibration, decision
   curves, subgroup / PSA-availability / PI-RADS 3 analyses, biopsies avoided vs the PSAD
   rule, gland Dice / HD95 / Bland–Altman, Prostate158 metrics per ADR-0007, figures; 56
-  known-answer unit tests. `make fusion-nested` (31 Dec 2026, across-folds case equations of ADR-0015, not yet run on
-  real data; needs the fold 1-3 runs). Exploratory `make fusion-check` (31 Dec 2026, rule in `docs/EVALUATION.md`,
-  not yet run on real data): does clinical data add to the lesion map of finished fold runs. Open: WS4 4-fold CV × 3 seeds and ablations (after GATE 3), the
+  known-answer unit tests. `make fusion-nested` (31 Dec 2026, across-folds case equations of ADR-0015) ran
+  on folds 0-3 on 1 Jan 2027 (R4). Exploratory `make fusion-check` (rule in `docs/EVALUATION.md`): does clinical data add to
+  the lesion map within one fold (R3, R4). Open: WS4 4-fold CV × 3 seeds (one seed done; more need B's approval) and ablations, the
   CV/OOF driver that writes these outputs with provenance, `docs/SAP.md` freezing the
   choices listed in EVALUATION.md, `sap-v1`; WS5 the one-time runs after unlock.
 - **WS6** — done (provisional on GATE 5; synthetic DICOM and an untrained random-init model
@@ -157,6 +159,13 @@ Fold-4 and Prostate158 results are published once, after `sap-v1`.
 | `img_fold0/20261231T035303Z_d1237c1` | WS3 | R2 | 2026-12-31 |
 | `mm_fold0_detach/20261231T181139Z_9d71de9` | WS3 | R3 | 2026-12-31 |
 | `img_fold0_detach/20261231T181139Z_9d71de9` | WS3 | R3 | 2026-12-31 |
+| `fusion_nested/20270101T065551Z_6980f93` | WS4 | R4 | 2027-01-02 |
+| `mm_fold1/20270101T022605Z_6980f93` | WS3 | R4 | 2027-01-02 |
+| `img_fold1/20270101T022622Z_6980f93` | WS3 | R4 | 2027-01-02 |
+| `mm_fold2/20270101T022622Z_6980f93` | WS3 | R4 | 2027-01-02 |
+| `img_fold2/20270101T022622Z_6980f93` | WS3 | R4 | 2027-01-02 |
+| `mm_fold3/20270101T022622Z_6980f93` | WS3 | R4 | 2027-01-02 |
+| `img_fold3/20270101T022622Z_6980f93` | WS3 | R4 | 2027-01-02 |
 
 ## Gate log (dated; passes and failures)
 

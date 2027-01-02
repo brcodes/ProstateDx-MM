@@ -128,7 +128,7 @@ and can understate what PSA adds. These data cannot remove that bias.
 `docs/adr/0015-image-only-network-and-case-equations.md`, which holds the rule; this section says
 how the tool applies it. The within-fold mode above is pinned by ADR-0010 amendment 2 and is
 unchanged. The tool had not been run on real data when this was written; the within-fold result on
-fold 0 was known.
+fold 0 was known. Its one official run is `docs/RESULTS.md` R4 (1 Jan 2027).
 
 - **Inputs, ladder, pipeline:** as above. `RUNS` = one image-only run per development fold.
 - **Nested fitting.** The equations for fold *k* are fitted on the out-of-fold rows of the other

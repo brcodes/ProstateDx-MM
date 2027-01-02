@@ -299,3 +299,124 @@ skewed. The change was dropped by the preset rules, not because it was shown to 
   intervals for the clinical difference include 0.
 
 **Limitations.** One seed per run and one fold that has now guided three recipes. The limitations of R2 apply.
+
+## R4 — Folds 1-3: what clinical data add to the MRI score (WS3/WS4, 2027-01-01)
+
+**Purpose:** the comparison of ADR-0015, whose rules were merged before the runs (PR 50). The 40-epoch recipe was frozen after fold 0
+and trained once on each of folds 1, 2 and 3. Both main scores are logistic equations on the **image-only** network.
+
+**Result: clinical data add to the image score.** Mean AUROC 0.838 against 0.810, difference **+0.027 (95 % CI 0.011 to 0.044)**.
+This is a development result with one seed per fold, not a test result.
+
+**Source.** Trained on Modal (L40S) and scored on the Mac mini (`make score-folds`) at `6980f93`, clean trees, seed 20261217, no resumed run.
+
+| | Multimodal | Image-only |
+|---|---|---|
+| Fold 1 | `results/mm_fold1/20270101T022605Z_6980f93/` | `results/img_fold1/20270101T022622Z_6980f93/` |
+| Fold 2 | `results/mm_fold2/20270101T022622Z_6980f93/` | `results/img_fold2/20270101T022622Z_6980f93/` |
+| Fold 3 | `results/mm_fold3/20270101T022622Z_6980f93/` | `results/img_fold3/20270101T022622Z_6980f93/` |
+| Fold 0 (secondary analysis and equation fitting) | `results/mm_fold0/20261231T035303Z_d1237c1/` | `results/img_fold0/20261231T035303Z_d1237c1/` |
+
+Comparison: `results/fusion_nested/20270101T065551Z_6980f93/`. Every number below comes from these folders unless a source is named.
+
+Cohort: folds 1-3, 903 studies, 248 csPCa-positive (fold 1: 298 / 77; fold 2: 302 / 88; fold 3: 303 / 83). Intervals are 95 %, 2,000 bootstrap
+replicates, patients resampled within folds, trained networks and fitted equations held fixed.
+
+### Headline and primary comparison
+
+| Score | Mean AUROC, folds 1-3 | Fold 1 | Fold 2 | Fold 3 |
+|---|---|---|---|---|
+| **Image-only** (three lesion-map numbers) | **0.810 (0.778 to 0.842)** | 0.827 | 0.789 | 0.815 |
+| **Multimodal** (+ age, log PSA, model PSA density, model volume) | **0.838 (0.809 to 0.867)** | 0.835 | 0.830 | 0.847 |
+| Difference | **+0.027 (0.011 to 0.044)** | +0.008 | +0.041 | +0.032 |
+
+The interval is entirely above 0, which ADR-0015 words as: *clinical data add to the image score*. Only this comparison carries a reading.
+Everything below is descriptive.
+
+### Where the difference comes from (folds 1-3)
+
+| Equation | Mean AUROC | Step |
+|---|---|---|
+| Age, PSA | 0.668 (0.629 to 0.706) | |
+| Age, PSA, model PSA density and volume | 0.790 (0.756 to 0.822) | |
+| Lesion map | 0.810 (0.778 to 0.842) | |
+| Lesion map, age, PSA | 0.819 (0.787 to 0.850) | +0.008 (−0.008 to 0.025) over the lesion map |
+| Lesion map, age, PSA, model PSA density and volume | 0.838 (0.809 to 0.867) | +0.019 (0.006 to 0.033) over the line above |
+
+Most of the difference appears when PSA is combined with the gland volume that the network measures. The volume itself is read from
+the MRI, so this step is not purely clinical information.
+
+### Other secondary analyses
+
+| | Folds 1-3 | All four folds |
+|---|---|---|
+| Image-only equation | 0.810 (0.778 to 0.842) | 0.820 (0.792 to 0.846) |
+| Multimodal equation | 0.838 (0.809 to 0.867) | 0.845 (0.821 to 0.868) |
+| Difference | +0.027 (0.011 to 0.044) | +0.025 (0.011 to 0.039) |
+| Learned head of the multimodal network | 0.797 (0.765 to 0.828) | 0.808 (0.781 to 0.834) |
+| ... minus the multimodal equation | −0.040 (−0.068 to −0.013) | −0.036 (−0.059 to −0.015) |
+| ... minus the image-only equation | −0.013 (−0.044 to 0.018) | −0.012 (−0.035 to 0.013) |
+| Learned head of the image-only network | 0.738 (0.699 to 0.778) | 0.736 (0.702 to 0.769) |
+| Image-only equation for studies without PSA, minus imputation | −0.000 (−0.002 to 0.001) | −0.000 (−0.002 to 0.001) |
+
+- Fold 0 guided the recipe, so the four-fold column is never the headline.
+- Comparisons with the multimodal network's learned head contain run-to-run variation, because that head belongs to another network.
+- PSA is missing in 24 of the 903 studies, too few to judge the fallback.
+- Pooled AUROC, all four folds: image-only 0.807, multimodal 0.842, learned multimodal head 0.803.
+
+### Lesion detection and gland volume per fold
+
+| | Fold 1 mm / img | Fold 2 mm / img | Fold 3 mm / img | GATE 3 limit (decides nothing here) |
+|---|---|---|---|---|
+| Lesion AP | 0.361 / 0.320 | 0.370 / 0.275 | 0.315 / 0.331 | ≥ 0.34 |
+| ... 95 % CI, mm | 0.257 to 0.482 | 0.272 to 0.490 | 0.217 to 0.441 | |
+| ... 95 % CI, img | 0.224 to 0.441 | 0.189 to 0.388 | 0.228 to 0.457 | |
+| Learned head AUROC | 0.808 / 0.729 | 0.812 / 0.734 | 0.772 / 0.751 | ≥ 0.80 |
+| Mean volume, model − report (mL) | −5.5 / −4.0 | −8.5 / −7.4 | −5.5 / −5.7 | within ±5 |
+| Limits of agreement, half-width (mL) | 29.8 / 30.3 | 31.9 / 31.2 | 30.8 / 30.8 | ≤ 34.2 / 34.6 / 34.8 |
+| Mean volume, model − training mask (mL) | −0.8 / +0.7 | −0.9 / +0.1 | −0.0 / −0.3 | none |
+| Mean gland Dice against the training masks | 0.921 / 0.917 | 0.916 / 0.915 | 0.911 / 0.911 | none |
+
+- **Lesion detection is the weak point.** Mean AP is 0.349 (multimodal) and 0.309 (image-only). The image-only network, whose lesion map feeds both
+  main scores, is below 0.34 in every fold.
+- Volumes again follow the AI-made training masks, which are 4.7, 7.6 and 5.4 mL smaller than the reports in folds 1, 2 and 3.
+
+### Overfitting
+
+The image-only learned head overfits in every fold, as on fold 0: its held-out case loss ends between 1.44 and 1.87 times its lowest value
+among epochs 5, 10, ... 40, and its AUROC ends below its value at epoch 20. The multimodal head's loss also rises late (1.30 to 1.63 times), which fold 0 did not
+show. Source: MLflow databases `$PROSTATEDX_DATA/mlflow/modal/<run name>_<experiment>.db`. The equations do not use either head, and the recipe is not
+changed because of this (ADR-0015 point 5).
+
+### Within-fold secondary analyses, image-only network
+
+From each run's `fusion_check.json`. These equations are cross-fitted inside one fold, on far fewer studies, so they differ from
+the scores above. Compare rows only within this table.
+
+| | Fold 1 | Fold 2 | Fold 3 |
+|---|---|---|---|
+| All studies (positives) | 298 (77) | 302 (88) | 303 (83) |
+| ... image / multimodal equation AUROC | 0.792 / 0.823 | 0.757 / 0.814 | 0.736 / 0.845 |
+| ... difference | +0.031 (0.004 to 0.063) | +0.057 (0.017 to 0.100) | +0.109 (0.062 to 0.160) |
+| Biopsy-verified studies (positives) | 189 (77) | 208 (88) | 206 (83) |
+| ... image / multimodal equation AUROC | 0.724 / 0.740 | 0.683 / 0.718 | 0.692 / 0.781 |
+| ... difference | +0.016 (−0.017 to 0.046) | +0.035 (−0.010 to 0.082) | +0.089 (0.041 to 0.141) |
+| Image-equivocal third, difference | +0.050 (−0.042 to 0.147) | +0.061 (−0.034 to 0.152) | −0.018 (−0.117 to 0.070) |
+| Specificity at 90 % sensitivity, image / multimodal equation | 0.149 / 0.489 | 0.112 / 0.481 | 0.095 / 0.577 |
+| ... difference | +0.339 (−0.145 to 0.514) | +0.369 (−0.157 to 0.516) | +0.482 (0.068 to 0.592) |
+
+- **Both scores are lower among biopsy-verified studies** than over all studies of the same fold, by 0.044 to 0.074 (image) and 0.064 to 0.096
+  (multimodal). Many negatives are MRI-negative and were never biopsied, and those are the easier ones.
+- **At 90 % sensitivity the image score alone spares few negatives** (specificity 0.10 to 0.15). The multimodal equation reaches 0.48 to 0.58. The
+  intervals are very wide, and only fold 3 excludes 0.
+- The fold 3 image equation does much worse when fitted inside the fold (0.736) than when fitted across folds (0.815), which inflates every fold 3
+  difference in this table. The word "gain" that the tool prints for these runs is not a finding; the reading comes from the primary comparison only.
+
+### Limitations
+
+1. **One seed per fold.** The intervals leave out training variation and are too narrow by that amount. GATE 4 asks for three seeds.
+2. Small optimistic bias from stacking: the networks that supply the fitting rows trained on the scored fold (ADR-0015 point 3).
+3. Fold 0, the exploration fold, guided the recipe and supplies a third of the fitting rows.
+4. Negatives without biopsy depend on an MRI reading, which favours image scores (`docs/LABELS.md` §1).
+5. No statement that clinical data do no harm is made here, and none about clinical use. The locked tests have not been opened.
+6. The gland masks are AI-made and not verified by a radiologist.

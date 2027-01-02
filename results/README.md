@@ -44,3 +44,10 @@ Research use only. Development-fold CV numbers are not test results.
 | `img_fold0/20261231T035303Z_d1237c1` | Image-only, fold 0, 40 epochs + full intensity augmentation (WS3) | R2 |
 | `mm_fold0_detach/20261231T181139Z_9d71de9` | Multimodal, fold 0, case loss kept out of the image encoder (WS3, ADR-0010 amendment 2) | R3 |
 | `img_fold0_detach/20261231T181139Z_9d71de9` | Image-only, fold 0, same change, own seed (WS3, ADR-0010 amendment 2) | R3 |
+| `fusion_nested/20270101T065551Z_6980f93` | Case equations across folds: MRI only against MRI + clinical data, primary comparison of ADR-0015 (WS4) | R4 |
+| `mm_fold1/20270101T022605Z_6980f93` | Multimodal, fold 1, frozen 40-epoch recipe (WS3, ADR-0015) | R4 |
+| `img_fold1/20270101T022622Z_6980f93` | Image-only, fold 1, same recipe (WS3, ADR-0015) | R4 |
+| `mm_fold2/20270101T022622Z_6980f93` | Multimodal, fold 2 (WS3, ADR-0015) | R4 |
+| `img_fold2/20270101T022622Z_6980f93` | Image-only, fold 2 (WS3, ADR-0015) | R4 |
+| `mm_fold3/20270101T022622Z_6980f93` | Multimodal, fold 3 (WS3, ADR-0015) | R4 |
+| `img_fold3/20270101T022622Z_6980f93` | Image-only, fold 3 (WS3, ADR-0015) | R4 |

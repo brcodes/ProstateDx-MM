@@ -1,0 +1,8 @@
+{
+  "data_setup_seconds": 4.236520054,
+  "device": "NVIDIA L40S",
+  "n_steps": 4520,
+  "peak_gpu_memory_gb": 15.767625216,
+  "sec_per_step_median": 0.4217609510000102,
+  "sec_per_step_wall": 0.42296745808571423
+}
