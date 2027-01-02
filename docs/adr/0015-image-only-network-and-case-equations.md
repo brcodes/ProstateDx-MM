@@ -69,6 +69,10 @@ no score was seen, so these rules are unchanged. A repeat needs B's approval und
 saved epochs, because a continued run restarts its shuffling and augmentation and would no longer be trained like fold 0. The training code is the same; only the launcher
 changed.
 
+**Outcome (added 2 Jan 2027; the rules above are unchanged).** B approved one new launch from zero on 31 Dec 2026; all six runs finished, once each, none
+resumed. Mean AUROC of folds 1-3: image-only 0.810, multimodal 0.838; difference +0.027 (95 % CI 0.011 to 0.044), entirely above 0. Wording by point 4:
+*clinical data add to the image score*. Details and limits: `docs/RESULTS.md` R4, `results/fusion_nested/20270101T065551Z_6980f93/`.
+
 ## What this can show
 On fold 0 the gain was 0.014 with an interval of −0.010 to 0.041 (300 studies; `docs/RESULTS.md` R3, from the `fusion_check.json` of `img_fold0/20261231T035303Z_d1237c1`, whose
 sha256 is given there), a standard error of about 0.013. Scaled by the square root of the

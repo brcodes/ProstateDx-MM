@@ -1,0 +1,466 @@
+{
+  "status": "development folds, one training seed per fold; not a test result",
+  "primary": "image_clinical_psad_minus_image",
+  "headline": {
+    "folds": [
+      1,
+      2,
+      3
+    ],
+    "auroc": {
+      "case_head": {
+        "mean_of_folds": 0.7381829074876278,
+        "lo": 0.6990972338445958,
+        "hi": 0.7779154434820404,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "clinical": {
+        "mean_of_folds": 0.6676491097481133,
+        "lo": 0.6291704621760768,
+        "hi": 0.705856894051039,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "clinical_model_psad": {
+        "mean_of_folds": 0.7896920509463313,
+        "lo": 0.7557552449315602,
+        "hi": 0.8222913456264681,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image": {
+        "mean_of_folds": 0.8104664483852208,
+        "lo": 0.7781439355323954,
+        "hi": 0.8418575652126485,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical": {
+        "mean_of_folds": 0.8188496255671223,
+        "lo": 0.7871434316314346,
+        "hi": 0.850076291998064,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad": {
+        "mean_of_folds": 0.8375173919926597,
+        "lo": 0.8093797130019783,
+        "hi": 0.8666436618722895,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_psa_fallback": {
+        "mean_of_folds": 0.8370514626542862,
+        "lo": 0.8088523185623268,
+        "hi": 0.8668055655462396,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "case_head_compare": {
+        "mean_of_folds": 0.7974320586777699,
+        "lo": 0.7648982412786031,
+        "hi": 0.8280291929581293,
+        "n_boot": 2000,
+        "n_used": 2000
+      }
+    },
+    "delta_auroc": {
+      "image_clinical_psad_minus_image": {
+        "delta": 0.027050943607438982,
+        "lo": 0.010519535566569324,
+        "hi": 0.04434678934720101,
+        "n_boot": 2000,
+        "n_used": 2000,
+        "reading": "gain"
+      },
+      "image_clinical_minus_image": {
+        "delta": 0.008383177181901477,
+        "lo": -0.007999297082767129,
+        "hi": 0.024957477652504178,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_minus_image_clinical": {
+        "delta": 0.018667766425537507,
+        "lo": 0.00601056642774561,
+        "hi": 0.03267706449022883,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_minus_clinical": {
+        "delta": 0.14281733863710752,
+        "lo": 0.09930713101106203,
+        "hi": 0.18634786212678423,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_minus_case_head": {
+        "delta": 0.072283540897593,
+        "lo": 0.04330729431782236,
+        "hi": 0.10210294808426248,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_minus_case_head": {
+        "delta": 0.09933448450503198,
+        "lo": 0.06974405410206239,
+        "hi": 0.12994614427560658,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_psa_fallback_minus_image_clinical_psad": {
+        "delta": -0.00046592933837349043,
+        "lo": -0.0020266332126508044,
+        "hi": 0.0010587247682322211,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_psa_fallback_minus_image": {
+        "delta": 0.026585014269065493,
+        "lo": 0.010445053960534646,
+        "hi": 0.04384532258405488,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "case_head_compare_minus_image": {
+        "delta": -0.013034389707450855,
+        "lo": -0.0435594357297201,
+        "hi": 0.017558077521059513,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "case_head_compare_minus_image_clinical_psad": {
+        "delta": -0.04008533331488984,
+        "lo": -0.06809345684913978,
+        "hi": -0.013469255713417455,
+        "n_boot": 2000,
+        "n_used": 2000
+      }
+    }
+  },
+  "all_folds_secondary": {
+    "folds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "auroc": {
+      "case_head": {
+        "mean_of_folds": 0.7355890450590861,
+        "lo": 0.7023541351251362,
+        "hi": 0.7686110658310317,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "clinical": {
+        "mean_of_folds": 0.6748774615269935,
+        "lo": 0.6417589719680693,
+        "hi": 0.7079366142956174,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "clinical_model_psad": {
+        "mean_of_folds": 0.7860389372977632,
+        "lo": 0.7580979069298728,
+        "hi": 0.8135312675861237,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image": {
+        "mean_of_folds": 0.8199538781646913,
+        "lo": 0.7924960144302207,
+        "hi": 0.8461665729932751,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical": {
+        "mean_of_folds": 0.8295060605762375,
+        "lo": 0.8033786131484306,
+        "hi": 0.8538884503734966,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad": {
+        "mean_of_folds": 0.8445996488728068,
+        "lo": 0.8209328074005862,
+        "hi": 0.8683805885922496,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_psa_fallback": {
+        "mean_of_folds": 0.8444660563830843,
+        "lo": 0.8207777970900549,
+        "hi": 0.8685160864173783,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "case_head_compare": {
+        "mean_of_folds": 0.8083230861539213,
+        "lo": 0.7805790633555885,
+        "hi": 0.8341934992462248,
+        "n_boot": 2000,
+        "n_used": 2000
+      }
+    },
+    "delta_auroc": {
+      "image_clinical_psad_minus_image": {
+        "delta": 0.024645770708115522,
+        "lo": 0.011334597766615663,
+        "hi": 0.039271465002878835,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_minus_image": {
+        "delta": 0.009552182411546206,
+        "lo": -0.0028865787769155387,
+        "hi": 0.022655586052069094,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_minus_image_clinical": {
+        "delta": 0.015093588296569316,
+        "lo": 0.003971672324685375,
+        "hi": 0.027321219342298687,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_minus_clinical": {
+        "delta": 0.1450764166376979,
+        "lo": 0.10572971833717557,
+        "hi": 0.18084598683198513,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_minus_case_head": {
+        "delta": 0.0843648331056053,
+        "lo": 0.05930149709966336,
+        "hi": 0.1099579630134198,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_minus_case_head": {
+        "delta": 0.10901060381372082,
+        "lo": 0.08442932192583866,
+        "hi": 0.13547859095190884,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_psa_fallback_minus_image_clinical_psad": {
+        "delta": -0.00013359248972258375,
+        "lo": -0.0015155826841839726,
+        "hi": 0.0013544371559999382,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "image_clinical_psad_psa_fallback_minus_image": {
+        "delta": 0.024512178218392938,
+        "lo": 0.011321916677981093,
+        "hi": 0.03942595829221119,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "case_head_compare_minus_image": {
+        "delta": -0.011630792010769997,
+        "lo": -0.035222325733344585,
+        "hi": 0.012593834015929183,
+        "n_boot": 2000,
+        "n_used": 2000
+      },
+      "case_head_compare_minus_image_clinical_psad": {
+        "delta": -0.03627656271888552,
+        "lo": -0.05881127500616487,
+        "hi": -0.015188189408811814,
+        "n_boot": 2000,
+        "n_used": 2000
+      }
+    }
+  },
+  "per_fold": {
+    "0": {
+      "n_studies": 300,
+      "n_pos": 87,
+      "n_patients": 295,
+      "auroc": {
+        "case_head": 0.7278074577734607,
+        "clinical": 0.6965625168636338,
+        "clinical_model_psad": 0.7750795963520587,
+        "image": 0.8484161675031029,
+        "image_clinical": 0.8614753656035833,
+        "image_clinical_psad": 0.865846419513248,
+        "image_clinical_psad_psa_fallback": 0.8667098375694782,
+        "case_head_compare": 0.8409961685823755
+      },
+      "n_psa_missing": 7
+    },
+    "1": {
+      "n_studies": 298,
+      "n_pos": 77,
+      "n_patients": 295,
+      "auroc": {
+        "case_head": 0.7293588764176999,
+        "clinical": 0.6653346653346655,
+        "clinical_model_psad": 0.7709349474055357,
+        "image": 0.8268202385849445,
+        "image_clinical": 0.8274078862314156,
+        "image_clinical_psad": 0.835106070400188,
+        "image_clinical_psad_psa_fallback": 0.8346359522830111,
+        "case_head_compare": 0.8084562496327202
+      },
+      "n_psa_missing": 7
+    },
+    "2": {
+      "n_studies": 302,
+      "n_pos": 88,
+      "n_patients": 295,
+      "auroc": {
+        "case_head": 0.7341493203058624,
+        "clinical": 0.6445677570093458,
+        "clinical_model_psad": 0.7971006796941376,
+        "image": 0.7891355140186916,
+        "image_clinical": 0.800499150382328,
+        "image_clinical_psad": 0.8301295666949873,
+        "image_clinical_psad_psa_fallback": 0.8300233644859814,
+        "case_head_compare": 0.8122079439252337
+      },
+      "n_psa_missing": 5
+    },
+    "3": {
+      "n_studies": 303,
+      "n_pos": 83,
+      "n_patients": 294,
+      "auroc": {
+        "case_head": 0.751040525739321,
+        "clinical": 0.6930449069003286,
+        "clinical_model_psad": 0.8010405257393209,
+        "image": 0.8154435925520263,
+        "image_clinical": 0.8286418400876232,
+        "image_clinical_psad": 0.847316538882804,
+        "image_clinical_psad_psa_fallback": 0.8464950711938664,
+        "case_head_compare": 0.7716319824753559
+      },
+      "n_psa_missing": 12
+    }
+  },
+  "pooled_auroc_secondary": {
+    "case_head": 0.7313415640690557,
+    "clinical": 0.6716916569227595,
+    "clinical_model_psad": 0.7849473829011624,
+    "image": 0.8066510764151592,
+    "image_clinical": 0.8244721094985901,
+    "image_clinical_psad": 0.842344727973038,
+    "image_clinical_psad_psa_fallback": 0.8420868010179517,
+    "case_head_compare": 0.8031690625214938
+  },
+  "runs": [
+    {
+      "run": "img_fold0/20261231T035303Z_d1237c1",
+      "oof_sha256": "6d59b49a492207c04a4238388ab6d9f4e5b827720b1f6b2a8c3630a2f550d777",
+      "git_sha": "d1237c125ac123b93bab8fe1297dc9ede6e3a262",
+      "git_dirty": false,
+      "seed": 20261217,
+      "clinical_inputs": false
+    },
+    {
+      "run": "img_fold1/20270101T022622Z_6980f93",
+      "oof_sha256": "bcb13ee2963f0ed6d3652c8c3e6c3e9fcf563a5fbb0071405e1747de9965fa5c",
+      "git_sha": "6980f936f12efc935a95a4266d0f3a67b4631cb8",
+      "git_dirty": false,
+      "seed": 20261217,
+      "clinical_inputs": false
+    },
+    {
+      "run": "img_fold2/20270101T022622Z_6980f93",
+      "oof_sha256": "22814641383847efa0fcc22e177f9ec8df2c080f37a18c36a4d2fbdc1905916a",
+      "git_sha": "6980f936f12efc935a95a4266d0f3a67b4631cb8",
+      "git_dirty": false,
+      "seed": 20261217,
+      "clinical_inputs": false
+    },
+    {
+      "run": "img_fold3/20270101T022622Z_6980f93",
+      "oof_sha256": "170b7daaddd799d087663a404767252057a700f887ce581bba54e5cd6e243982",
+      "git_sha": "6980f936f12efc935a95a4266d0f3a67b4631cb8",
+      "git_dirty": false,
+      "seed": 20261217,
+      "clinical_inputs": false
+    }
+  ],
+  "compare_runs": [
+    {
+      "run": "mm_fold0/20261231T035303Z_d1237c1",
+      "oof_sha256": "a317bdebc0444c3e065a01d02c09c140576ab19d3e349caa263ce711d00bee2f",
+      "git_sha": "d1237c125ac123b93bab8fe1297dc9ede6e3a262",
+      "git_dirty": false,
+      "seed": 20261217,
+      "clinical_inputs": true
+    },
+    {
+      "run": "mm_fold1/20270101T022605Z_6980f93",
+      "oof_sha256": "4459ee08c6aa0035ad033c60b6304573d3440c0e8e957b6da5de65f66b34961c",
+      "git_sha": "6980f936f12efc935a95a4266d0f3a67b4631cb8",
+      "git_dirty": false,
+      "seed": 20261217,
+      "clinical_inputs": true
+    },
+    {
+      "run": "mm_fold2/20270101T022622Z_6980f93",
+      "oof_sha256": "e0c069d3caf3d4495a2a0c6546979e2c4aabc655819e49b7bc5cf9e02d3fbfc1",
+      "git_sha": "6980f936f12efc935a95a4266d0f3a67b4631cb8",
+      "git_dirty": false,
+      "seed": 20261217,
+      "clinical_inputs": true
+    },
+    {
+      "run": "mm_fold3/20270101T022622Z_6980f93",
+      "oof_sha256": "cbe59beb74a5ae44028463a2e601aa58d83d855c4f5caac8b580ec388e66e3b6",
+      "git_sha": "6980f936f12efc935a95a4266d0f3a67b4631cb8",
+      "git_dirty": false,
+      "seed": 20261217,
+      "clinical_inputs": true
+    }
+  ],
+  "rule": {
+    "adr": "docs/adr/0015-image-only-network-and-case-equations.md",
+    "seed": 20261231,
+    "headline_folds": [
+      1,
+      2,
+      3
+    ],
+    "ladder": {
+      "clinical": [
+        "age",
+        "log_psa"
+      ],
+      "clinical_model_psad": [
+        "age",
+        "log_psa",
+        "log_psad_model",
+        "log_volume_model"
+      ],
+      "image": [
+        "lesion_max_prob",
+        "lesion_topk_prob",
+        "log1p_lesion_volume"
+      ],
+      "image_clinical": [
+        "lesion_max_prob",
+        "lesion_topk_prob",
+        "log1p_lesion_volume",
+        "age",
+        "log_psa"
+      ],
+      "image_clinical_psad": [
+        "lesion_max_prob",
+        "lesion_topk_prob",
+        "log1p_lesion_volume",
+        "age",
+        "log_psa",
+        "log_psad_model",
+        "log_volume_model"
+      ]
+    }
+  }
+}

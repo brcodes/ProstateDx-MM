@@ -1,0 +1,249 @@
+{
+  "fold": 3,
+  "n_studies": 303,
+  "n_patients": 294,
+  "n_pos": 83,
+  "n_psa_missing": 12,
+  "auroc": {
+    "case_head": {
+      "estimate": 0.7716319824753559,
+      "lo": 0.7110795056486556,
+      "hi": 0.8312686222831208,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "clinical": {
+      "estimate": 0.6801204819277108,
+      "lo": 0.6136930572241756,
+      "hi": 0.7427880254647486,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "clinical_model_psad": {
+      "estimate": 0.7852683461117196,
+      "lo": 0.7255233516483516,
+      "hi": 0.8401958354935145,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "image": {
+      "estimate": 0.7541621029572838,
+      "lo": 0.6807778871154124,
+      "hi": 0.8228032672966323,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "image_clinical": {
+      "estimate": 0.8214676889375684,
+      "lo": 0.7675393123636705,
+      "hi": 0.8744343631948192,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "image_clinical_psad": {
+      "estimate": 0.8435377875136911,
+      "lo": 0.7895526692906566,
+      "hi": 0.8879927906750577,
+      "n_boot": 2000,
+      "n_used": 2000
+    }
+  },
+  "delta_auroc": {
+    "image_clinical_psad_minus_image": {
+      "estimate_a": 0.7541621029572838,
+      "estimate_b": 0.8435377875136911,
+      "delta": 0.08937568455640732,
+      "lo": 0.048959906995366655,
+      "hi": 0.13346662633595474,
+      "p_value": 0.0,
+      "n_boot": 2000,
+      "n_used": 2000,
+      "reading": "gain"
+    },
+    "image_clinical_minus_image": {
+      "estimate_a": 0.7541621029572838,
+      "estimate_b": 0.8214676889375684,
+      "delta": 0.06730558598028458,
+      "lo": 0.0277157150403014,
+      "hi": 0.1095705963140174,
+      "p_value": 0.0,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "image_clinical_psad_minus_image_clinical": {
+      "estimate_a": 0.8214676889375684,
+      "estimate_b": 0.8435377875136911,
+      "delta": 0.022070098576122743,
+      "lo": 0.002527119016249419,
+      "hi": 0.0433957221972151,
+      "p_value": 0.038,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "image_minus_clinical": {
+      "estimate_a": 0.6801204819277108,
+      "estimate_b": 0.7541621029572838,
+      "delta": 0.07404162102957301,
+      "lo": -0.013022962362774601,
+      "hi": 0.1592334624127374,
+      "p_value": 0.092,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "image_minus_case_head": {
+      "estimate_a": 0.7716319824753559,
+      "estimate_b": 0.7541621029572838,
+      "delta": -0.017469879518072107,
+      "lo": -0.07810611070688214,
+      "hi": 0.043466278061159117,
+      "p_value": 0.598,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "image_clinical_psad_minus_case_head": {
+      "estimate_a": 0.7716319824753559,
+      "estimate_b": 0.8435377875136911,
+      "delta": 0.07190580503833521,
+      "lo": 0.019184046995956213,
+      "hi": 0.12509658218348965,
+      "p_value": 0.007,
+      "n_boot": 2000,
+      "n_used": 2000
+    }
+  },
+  "primary": "image_clinical_psad_minus_image",
+  "secondary_descriptive": {
+    "specificity_at_sensitivity": {
+      "target_sensitivity": 0.9,
+      "estimate_a": 0.09090909090909091,
+      "estimate_b": 0.5545454545454546,
+      "delta": 0.4636363636363636,
+      "lo": -0.05531239952845352,
+      "hi": 0.5675802563126506,
+      "p_value": 0.08,
+      "n_boot": 2000,
+      "n_used": 2000
+    },
+    "histology_verified": {
+      "n_studies": 206,
+      "n_pos": 83,
+      "auroc": {
+        "image": {
+          "estimate": 0.7123126652953276,
+          "lo": 0.6386949027377679,
+          "hi": 0.790220683398044,
+          "n_boot": 2000,
+          "n_used": 2000
+        },
+        "clinical_model_psad": {
+          "estimate": 0.7020276226858654,
+          "lo": 0.624470734872604,
+          "hi": 0.773243593690792,
+          "n_boot": 2000,
+          "n_used": 2000
+        },
+        "image_clinical_psad": {
+          "estimate": 0.7863649720834558,
+          "lo": 0.7174134768740031,
+          "hi": 0.8485812952047149,
+          "n_boot": 2000,
+          "n_used": 2000
+        }
+      },
+      "image_clinical_psad_minus_image": {
+        "estimate_a": 0.7123126652953276,
+        "estimate_b": 0.7863649720834558,
+        "delta": 0.07405230678812824,
+        "lo": 0.03128957878460588,
+        "hi": 0.11888537696345441,
+        "p_value": 0.0,
+        "n_boot": 2000,
+        "n_used": 2000
+      }
+    },
+    "image_equivocal_third": {
+      "n_studies": 101,
+      "n_pos": 15,
+      "auroc": {
+        "image": {
+          "estimate": 0.8984496124031007,
+          "lo": 0.8294097413318657,
+          "hi": 0.9537037037037037,
+          "n_boot": 2000,
+          "n_used": 2000
+        },
+        "clinical_model_psad": {
+          "estimate": 0.7713178294573644,
+          "lo": 0.6404978197674418,
+          "hi": 0.8904799107142857,
+          "n_boot": 2000,
+          "n_used": 2000
+        },
+        "image_clinical_psad": {
+          "estimate": 0.8736434108527131,
+          "lo": 0.7643841145312146,
+          "hi": 0.9597500668270516,
+          "n_boot": 2000,
+          "n_used": 2000
+        }
+      },
+      "image_clinical_psad_minus_image": {
+        "estimate_a": 0.8984496124031007,
+        "estimate_b": 0.8736434108527131,
+        "delta": -0.024806201550387597,
+        "lo": -0.11384634133825942,
+        "hi": 0.048108135972664,
+        "p_value": 0.574,
+        "n_boot": 2000,
+        "n_used": 2000
+      }
+    }
+  },
+  "exploratory": true,
+  "run": "mm_fold3/20270101T022622Z_6980f93",
+  "primary_run": false,
+  "rule": {
+    "n_splits": 5,
+    "repeats": 20,
+    "seed": 20261231,
+    "primary_run": "img_fold0/20261231T035303Z_d1237c1",
+    "ladder": {
+      "clinical": [
+        "age",
+        "log_psa"
+      ],
+      "clinical_model_psad": [
+        "age",
+        "log_psa",
+        "log_psad_model",
+        "log_volume_model"
+      ],
+      "image": [
+        "lesion_max_prob",
+        "lesion_topk_prob",
+        "log1p_lesion_volume"
+      ],
+      "image_clinical": [
+        "lesion_max_prob",
+        "lesion_topk_prob",
+        "log1p_lesion_volume",
+        "age",
+        "log_psa"
+      ],
+      "image_clinical_psad": [
+        "lesion_max_prob",
+        "lesion_topk_prob",
+        "log1p_lesion_volume",
+        "age",
+        "log_psa",
+        "log_psad_model",
+        "log_volume_model"
+      ]
+    }
+  },
+  "provenance": {
+    "git_sha": "6980f936f12efc935a95a4266d0f3a67b4631cb8",
+    "git_dirty": false,
+    "created_utc": "2027-01-01T06:49:36Z"
+  }
+}

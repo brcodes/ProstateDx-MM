@@ -1,0 +1,22 @@
+{
+  "experiment": "img_fold2",
+  "run_id": "20270101T022622Z_6980f93",
+  "source_run_dir": "20270101T022622Z_6980f93",
+  "git_sha": "6980f936f12efc935a95a4266d0f3a67b4631cb8",
+  "locked_cohorts": [],
+  "test_unlocked": false,
+  "published_utc": "2027-01-01T06:14:06Z",
+  "files_sha256": {
+    "fusion_check.json": "a497b1a9dca7e6d5ae152b8040642a280bb23023260689bad62497e42b70f9d3",
+    "metrics.json": "7cd900a19290f93f7941cf6d45ef51be89fc6299dae7d2d43a813a6058608d89",
+    "mlflow.json": "d226506684c615dd7626693c6b176a89ea970822e130847880279249aa8a5302",
+    "provenance.json": "214f32957f51b0d39cb9140746c8def573f54cc5156298d19fc057675a3863c2",
+    "timing.json": "0c7884a0e6fb98098d70167de295bbb49614e9467d16112c50d1e2a07757c72e"
+  },
+  "withheld_sha256": {
+    "checkpoints/": "directory",
+    "eval_cases.csv": "38c9db6045f9f5f8dd5bd082c21b3e9b8e959409b4b9caa686da408747a665cd",
+    "oof.csv": "22814641383847efa0fcc22e177f9ec8df2c080f37a18c36a4d2fbdc1905916a"
+  },
+  "note": "Aggregates only. Withheld files stay in $PROSTATEDX_DATA/runs (hard rule 1). Research use only."
+}
