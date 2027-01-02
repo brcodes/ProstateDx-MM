@@ -30,7 +30,7 @@ endif
 
 .PHONY: help build shell lint format test test-integration test-conformance \
         data-fetch data-fetch-p158 data-fetch-prostatex data-facts labels-flow clinical-baseline \
-        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check fusion-nested score-runs score-folds modal-upload-dry modal-upload-data hooks \
+        preprocess preprocess-verify qc-auto qc-spotcheck qc-spotcheck-expert qc-spotcheck-nonexpert qc-review-check train-targets train-smoke train-bringup modal-train-dry modal-train train-folds modal-fetch-run eval-fold fusion-check fusion-nested robustness score-runs score-folds modal-upload-dry modal-upload-data hooks \
         modal-setup modal-check modal-hello lock export-dummy serve-build serve serve-down \
         serve-logs demo publish-results
 
@@ -179,6 +179,11 @@ fusion-nested:  ## across folds, CPU, minutes: case equations fitted on the othe
 	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
 	@test -n "$(RUNS)" || (echo 'Set RUNS="runs/train/<experiment>/<run name> ..." (one run per fold)' && exit 1)
 	$(RUN) python -m prostatedx.evaluate.fusion_nested --run-dir $(addprefix /data/,$(RUNS)) $(if $(COMPARE),--compare-run-dir $(addprefix /data/,$(COMPARE)),) $(ARGS)
+
+robustness:  ## descriptive, CPU, minutes: input error, cut-off transfer, subgroups and missed cancers for the two case equations: RUNS="runs/train/<exp>/<run> ..." (the four image-only runs) -> runs/robustness/<stamp>/metrics.json
+	@test -n "$(DATA)" || (echo "Set PROSTATEDX_DATA in .env" && exit 1)
+	@test -n "$(RUNS)" || (echo 'Set RUNS="runs/train/<experiment>/<run name> ..." (one run per fold)' && exit 1)
+	$(RUN) python -m prostatedx.evaluate.robustness --run-dir $(addprefix /data/,$(RUNS)) --qc-table /data/preprocessed/v$(or $(PREPROCESS_VERSION),1.2.0)/qc_table.csv $(ARGS)
 
 # One command after a pair of Modal runs. REFS: finished runs whose fusion_check.json goes in too.
 score-runs:  ## fetch, score (eval-fold + fusion-check) and pack a pair of runs, about an hour, free: MM=<exp>/<run name> IMG=<exp>/<run name> -> scores_<mm exp>_<run name>.tar.gz in the repo folder
